@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `paint` commands.
 final class PaintCommands {
@@ -31,6 +32,20 @@ final class PaintCommands {
     <String, Object?>{'preset': preset},
     extra: extra,
   );
+
+  /// Brush Preset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {preset?: index | name}
+  ///
+  /// - [preset]: The key `preset`: preset?: index | name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep brushPresetStep({
+    ItemReference? preset,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('paint.brushPreset', <String, Object?>{
+    'preset': preset,
+  }, extra: extra);
 
   /// Paint Options.
   ///
@@ -138,6 +153,110 @@ final class PaintCommands {
         'reset': reset,
       }, extra: extra);
 
+  /// Paint Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {color?, background?, opacity?, flow?, mode?, channels?, durationMode?, customFrames?, eraseMode?, diameter?, angle?, roundness?, hardness?, spacing?, preset?, sizePressure?, minSize?, opacityPressure?, flowPressure?, clonePreset?, cloneSource?, clonePoint?, cloneOffset?, aligned?, lockSourceTime?, cloneTimeShift?, cloneTime?, showOverlay?, overlayOpacity?, overlayDifference?, reset?}
+  ///
+  /// - [color]: The key `color`: color?
+  /// - [background]: The key `background`: background?
+  /// - [opacity]: The key `opacity`: opacity?
+  /// - [flow]: The key `flow`: flow?
+  /// - [mode]: The key `mode`: mode?
+  /// - [channels]: The key `channels`: channels?
+  /// - [durationMode]: The key `durationMode`: durationMode?
+  /// - [customFrames]: The key `customFrames`: customFrames?
+  /// - [eraseMode]: The key `eraseMode`: eraseMode?
+  /// - [diameter]: The key `diameter`: diameter?
+  /// - [angle]: The key `angle`: angle?
+  /// - [roundness]: The key `roundness`: roundness?
+  /// - [hardness]: The key `hardness`: hardness?
+  /// - [spacing]: The key `spacing`: spacing?
+  /// - [preset]: The key `preset`: preset?
+  /// - [sizePressure]: The key `sizePressure`: sizePressure?
+  /// - [minSize]: The key `minSize`: minSize?
+  /// - [opacityPressure]: The key `opacityPressure`: opacityPressure?
+  /// - [flowPressure]: The key `flowPressure`: flowPressure?
+  /// - [clonePreset]: The key `clonePreset`: clonePreset?
+  /// - [cloneSource]: The key `cloneSource`: cloneSource?
+  /// - [clonePoint]: The key `clonePoint`: clonePoint?
+  /// - [cloneOffset]: The key `cloneOffset`: cloneOffset?
+  /// - [aligned]: The key `aligned`: aligned?
+  /// - [lockSourceTime]: The key `lockSourceTime`: lockSourceTime?
+  /// - [cloneTimeShift]: The key `cloneTimeShift`: cloneTimeShift?
+  /// - [cloneTime]: The key `cloneTime`: cloneTime?
+  /// - [showOverlay]: The key `showOverlay`: showOverlay?
+  /// - [overlayOpacity]: The key `overlayOpacity`: overlayOpacity?
+  /// - [overlayDifference]: The key `overlayDifference`: overlayDifference?
+  /// - [reset]: The key `reset`: reset?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep optionsStep({
+    Object? color,
+    Object? background,
+    Object? opacity,
+    Object? flow,
+    Object? mode,
+    Object? channels,
+    Object? durationMode,
+    Object? customFrames,
+    Object? eraseMode,
+    Object? diameter,
+    Object? angle,
+    Object? roundness,
+    Object? hardness,
+    Object? spacing,
+    Object? preset,
+    Object? sizePressure,
+    Object? minSize,
+    Object? opacityPressure,
+    Object? flowPressure,
+    Object? clonePreset,
+    Object? cloneSource,
+    Object? clonePoint,
+    Object? cloneOffset,
+    Object? aligned,
+    Object? lockSourceTime,
+    Object? cloneTimeShift,
+    Object? cloneTime,
+    Object? showOverlay,
+    Object? overlayOpacity,
+    Object? overlayDifference,
+    Object? reset,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('paint.options', <String, Object?>{
+    'color': color,
+    'background': background,
+    'opacity': opacity,
+    'flow': flow,
+    'mode': mode,
+    'channels': channels,
+    'durationMode': durationMode,
+    'customFrames': customFrames,
+    'eraseMode': eraseMode,
+    'diameter': diameter,
+    'angle': angle,
+    'roundness': roundness,
+    'hardness': hardness,
+    'spacing': spacing,
+    'preset': preset,
+    'sizePressure': sizePressure,
+    'minSize': minSize,
+    'opacityPressure': opacityPressure,
+    'flowPressure': flowPressure,
+    'clonePreset': clonePreset,
+    'cloneSource': cloneSource,
+    'clonePoint': clonePoint,
+    'cloneOffset': cloneOffset,
+    'aligned': aligned,
+    'lockSourceTime': lockSourceTime,
+    'cloneTimeShift': cloneTimeShift,
+    'cloneTime': cloneTime,
+    'showOverlay': showOverlay,
+    'overlayOpacity': overlayOpacity,
+    'overlayDifference': overlayDifference,
+    'reset': reset,
+  }, extra: extra);
+
   /// Brush Presets.
   ///
   /// The engine describes its parameters as: {}
@@ -149,6 +268,20 @@ final class PaintCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'paint.presets',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Brush Presets. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep presetsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'paint.presets',
     <String, Object?>{},
     extra: extra,
@@ -174,6 +307,23 @@ final class PaintCommands {
     extra: extra,
   );
 
+  /// Delete Paint Stroke. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, stroke: uid | name}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [stroke]: The key `stroke`: stroke: uid | name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStrokeStep({
+    Object? layer,
+    required ItemReference stroke,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('paint.removeStroke', <String, Object?>{
+    'layer': layer,
+    'stroke': stroke,
+  }, extra: extra);
+
   /// Set Clone Source.
   ///
   /// The engine describes its parameters as: {layer?, point: \[x,y\]}
@@ -193,6 +343,23 @@ final class PaintCommands {
     <String, Object?>{'layer': layer, 'point': point},
     extra: extra,
   );
+
+  /// Set Clone Source. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, point: \[x,y\]}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [point]: The key `point`: point: \[x,y\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setCloneSourceStep({
+    Object? layer,
+    required Vec2 point,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('paint.setCloneSource', <String, Object?>{
+    'layer': layer,
+    'point': point,
+  }, extra: extra);
 
   /// Paint Stroke.
   ///
@@ -290,6 +457,101 @@ final class PaintCommands {
         'opacityPressure': opacityPressure,
         'flowPressure': flowPressure,
       }, extra: extra);
+
+  /// Paint Stroke. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, kind?: brush|clone|eraser, points: \[\[x,y,pressure?\],…\] (effect space), time? (s) | frame?, duration? (s, drawing time for Write On), color?: \[r,g,b,a\], diameter?, angle?, hardness?, roundness?, spacing?, opacity?, flow?, mode?, channels?: RGBA|RGB|Alpha, durationMode?: constant|writeOn|singleFrame|custom, customFrames?, eraseMode?: layerSourceAndPaint|paintOnly|lastStrokeOnly, cloneSource?: layer id, clonePosition?: \[x,y\], cloneTimeShift? (s), lockSourceTime?, cloneTime? (s), sizePressure?, minSize?, opacityPressure?, flowPressure?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [kind]: The key `kind`: kind?: brush|clone|eraser
+  /// - [points]: The key `points`: points: \[\[x,y,pressure?\],…\] (effect space)
+  /// - [time]: The key `time`: time? (s) | frame?
+  /// - [frame]: The key `frame`: time? (s) | frame?
+  /// - [duration]: The key `duration`: duration? (s, drawing time for Write On)
+  /// - [color]: The key `color`: color?: \[r,g,b,a\]
+  /// - [diameter]: The key `diameter`: diameter?
+  /// - [angle]: The key `angle`: angle?
+  /// - [hardness]: The key `hardness`: hardness?
+  /// - [roundness]: The key `roundness`: roundness?
+  /// - [spacing]: The key `spacing`: spacing?
+  /// - [opacity]: The key `opacity`: opacity?
+  /// - [flow]: The key `flow`: flow?
+  /// - [mode]: The key `mode`: mode?
+  /// - [channels]: The key `channels`: channels?: RGBA|RGB|Alpha
+  /// - [durationMode]: The key `durationMode`: durationMode?: constant|writeOn|singleFrame|custom
+  /// - [customFrames]: The key `customFrames`: customFrames?
+  /// - [eraseMode]: The key `eraseMode`: eraseMode?: layerSourceAndPaint|paintOnly|lastStrokeOnly
+  /// - [cloneSource]: The key `cloneSource`: cloneSource?: layer id
+  /// - [clonePosition]: The key `clonePosition`: clonePosition?: \[x,y\]
+  /// - [cloneTimeShift]: The key `cloneTimeShift`: cloneTimeShift? (s)
+  /// - [lockSourceTime]: The key `lockSourceTime`: lockSourceTime?
+  /// - [cloneTime]: The key `cloneTime`: cloneTime? (s)
+  /// - [sizePressure]: The key `sizePressure`: sizePressure?
+  /// - [minSize]: The key `minSize`: minSize?
+  /// - [opacityPressure]: The key `opacityPressure`: opacityPressure?
+  /// - [flowPressure]: The key `flowPressure`: flowPressure?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep strokeStep({
+    Object? layer,
+    PaintStrokeKind? kind,
+    required Object points,
+    Object? time,
+    Object? frame,
+    Object? duration,
+    Object? color,
+    Object? diameter,
+    Object? angle,
+    Object? hardness,
+    Object? roundness,
+    Object? spacing,
+    Object? opacity,
+    Object? flow,
+    Object? mode,
+    PaintStrokeChannels? channels,
+    PaintStrokeDurationMode? durationMode,
+    Object? customFrames,
+    PaintStrokeEraseMode? eraseMode,
+    Object? cloneSource,
+    Vec2? clonePosition,
+    num? cloneTimeShift,
+    Object? lockSourceTime,
+    num? cloneTime,
+    Object? sizePressure,
+    Object? minSize,
+    Object? opacityPressure,
+    Object? flowPressure,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('paint.stroke', <String, Object?>{
+    'layer': layer,
+    'kind': kind,
+    'points': points,
+    'time': time,
+    'frame': frame,
+    'duration': duration,
+    'color': color,
+    'diameter': diameter,
+    'angle': angle,
+    'hardness': hardness,
+    'roundness': roundness,
+    'spacing': spacing,
+    'opacity': opacity,
+    'flow': flow,
+    'mode': mode,
+    'channels': channels,
+    'durationMode': durationMode,
+    'customFrames': customFrames,
+    'eraseMode': eraseMode,
+    'cloneSource': cloneSource,
+    'clonePosition': clonePosition,
+    'cloneTimeShift': cloneTimeShift,
+    'lockSourceTime': lockSourceTime,
+    'cloneTime': cloneTime,
+    'sizePressure': sizePressure,
+    'minSize': minSize,
+    'opacityPressure': opacityPressure,
+    'flowPressure': flowPressure,
+  }, extra: extra);
 }
 
 /// The `paint` commands.

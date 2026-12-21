@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `effect.plugins` commands.
 final class EffectPluginsCommands {
@@ -27,6 +28,20 @@ final class EffectPluginsCommands {
     extra: extra,
   );
 
+  /// List Effect Plug-ins. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → {api, wasm, helpers, plugins: \[{id, name, category, version, author, source, params, error}\]}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'effect.plugins.list',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Load Effect Plug-in.
   ///
   /// The engine describes its parameters as: {path (.wasm / .wat plug-in, WebAssembly ABI 1 or 2) | folder (loads every .wasm in it)}
@@ -46,4 +61,21 @@ final class EffectPluginsCommands {
     <String, Object?>{'path': path, 'folder': folder},
     extra: extra,
   );
+
+  /// Load Effect Plug-in. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.wasm / .wat plug-in, WebAssembly ABI 1 or 2) | folder (loads every .wasm in it)}
+  ///
+  /// - [path]: The key `path`: path (.wasm / .wat plug-in, WebAssembly ABI 1 or 2) | folder (loads every .wasm in it)
+  /// - [folder]: The key `folder`: path (.wasm / .wat plug-in, WebAssembly ABI 1 or 2) | folder (loads every .wasm in it)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep loadStep({
+    Object? path,
+    Object? folder,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.plugins.load', <String, Object?>{
+    'path': path,
+    'folder': folder,
+  }, extra: extra);
 }

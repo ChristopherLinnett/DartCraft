@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 import 'file_scripts_commands.dart';
 
 /// The `file` commands.
@@ -38,6 +39,24 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Apply Interpretation. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?|item?}
+  ///
+  /// - [items]: The key `items`: items?|item?
+  /// - [item]: The key `item`: items?|item?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyInterpretationStep({
+    Object? items,
+    Object? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'file.applyInterpretation',
+    <String, Object?>{'items': items, 'item': item},
+    extra: extra,
+  );
+
   /// Check Output File.
   ///
   /// The engine describes its parameters as: {path} → {path, blocked, source?: footage|proxy|project, reason?}: whether an export may be written to path (it may not replace a file the project reads)
@@ -56,6 +75,20 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Check Output File. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path} → {path, blocked, source?: footage|proxy|project, reason?}: whether an export may be written to path (it may not replace a file the project reads)
+  ///
+  /// - [path]: The key `path`: path
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep checkOutputStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.checkOutput', <String, Object?>{
+    'path': path,
+  }, extra: extra);
+
   /// Clear Recent Projects.
   ///
   /// The engine describes its parameters as: {}
@@ -67,6 +100,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.clearRecent',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Clear Recent Projects. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep clearRecentStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.clearRecent',
     <String, Object?>{},
     extra: extra,
@@ -88,6 +135,20 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Clear Recent Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep clearRecentFootageStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'file.clearRecentFootage',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Close.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -103,6 +164,20 @@ final class FileCommands {
     'comp': comp,
   }, extra: extra);
 
+  /// Close. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep closeStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.close', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Close Project.
   ///
   /// The engine describes its parameters as: {}
@@ -114,6 +189,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.closeProject',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Close Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep closeProjectStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.closeProject',
     <String, Object?>{},
     extra: extra,
@@ -137,6 +226,20 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Collect Files. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {folder}
+  ///
+  /// - [folder]: The key `folder`: folder
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep collectFilesStep({
+    required Object folder,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.collectFiles', <String, Object?>{
+    'folder': folder,
+  }, extra: extra);
+
   /// Consolidate All Footage.
   ///
   /// The engine describes its parameters as: {}
@@ -148,6 +251,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.consolidateFootage',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Consolidate All Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep consolidateFootageStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.consolidateFootage',
     <String, Object?>{},
     extra: extra,
@@ -188,6 +305,35 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Create Proxy. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind: still|movie, comp?|item?, path?|output? (template), resolution? (default 0.5)}
+  ///
+  /// - [kind]: The key `kind`: kind: still|movie
+  /// - [comp]: The key `comp`: comp?|item?
+  /// - [item]: The key `item`: comp?|item?
+  /// - [path]: The key `path`: path?|output? (template)
+  /// - [output]: The key `output`: path?|output? (template)
+  /// - [resolution]: The key `resolution`: resolution? (default 0.5)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep createProxyStep({
+    required FileCreateProxyKind kind,
+    Object? comp,
+    Object? item,
+    Object? path,
+    Object? output,
+    Object? resolution,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.createProxy', <String, Object?>{
+    'kind': kind,
+    'comp': comp,
+    'item': item,
+    'path': path,
+    'output': output,
+    'resolution': resolution,
+  }, extra: extra);
+
   /// Cycle Project Bit Depth.
   ///
   /// The engine describes its parameters as: {}
@@ -199,6 +345,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.cycleBitDepth',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Cycle Project Bit Depth. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cycleBitDepthStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.cycleBitDepth',
     <String, Object?>{},
     extra: extra,
@@ -230,6 +390,26 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Adobe After Effects Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.aep), allowLosses?: bool (export although parts cannot be exported), dryRun?: bool (only return the report)}
+  ///
+  /// - [path]: The key `path`: path (.aep)
+  /// - [allowLosses]: The key `allowLosses`: allowLosses?: bool (export although parts cannot be exported)
+  /// - [dryRun]: The key `dryRun`: dryRun?: bool (only return the report)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exportAepStep({
+    required Object path,
+    bool? allowLosses,
+    bool? dryRun,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.exportAep', <String, Object?>{
+    'path': path,
+    'allowLosses': allowLosses,
+    'dryRun': dryRun,
+  }, extra: extra);
+
   /// Lottie JSON.
   ///
   /// The engine describes its parameters as: {comp?, path (.json or .lottie), includeExpressions?: bool, textAsShapes?: bool}
@@ -258,6 +438,29 @@ final class FileCommands {
     },
     extra: extra,
   );
+
+  /// Lottie JSON. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, path (.json or .lottie), includeExpressions?: bool, textAsShapes?: bool}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [path]: The key `path`: path (.json or .lottie)
+  /// - [includeExpressions]: The key `includeExpressions`: includeExpressions?: bool
+  /// - [textAsShapes]: The key `textAsShapes`: textAsShapes?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exportLottieStep({
+    Object? comp,
+    required Object path,
+    bool? includeExpressions,
+    bool? textAsShapes,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.exportLottie', <String, Object?>{
+    'comp': comp,
+    'path': path,
+    'includeExpressions': includeExpressions,
+    'textAsShapes': textAsShapes,
+  }, extra: extra);
 
   /// Adobe Premiere Pro Project.
   ///
@@ -294,6 +497,35 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Adobe Premiere Pro Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, path (Final Cut Pro XML .xml for Premiere Pro or .fcpxml .otio .edl .aaf .omf), format?: xml|fcpxml|otio|edl|aaf|omf, prerender?: none|unsupported|all, precomps?: nest|prerender, background?: bool (pre-render and write as a job, jobs.list / jobs.wait; returns {job})}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [path]: The key `path`: path (Final Cut Pro XML .xml for Premiere Pro or .fcpxml .otio .edl .aaf .omf)
+  /// - [format]: The key `format`: format?: xml|fcpxml|otio|edl|aaf|omf
+  /// - [prerender]: The key `prerender`: prerender?: none|unsupported|all
+  /// - [precomps]: The key `precomps`: precomps?: nest|prerender
+  /// - [background]: The key `background`: background?: bool (pre-render and write as a job, jobs.list / jobs.wait; returns {job})
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exportTimelineStep({
+    Object? comp,
+    required Object path,
+    FileExportTimelineFormat? format,
+    FileExportTimelinePrerender? prerender,
+    FileExportTimelinePrecomps? precomps,
+    bool? background,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.exportTimeline', <String, Object?>{
+    'comp': comp,
+    'path': path,
+    'format': format,
+    'prerender': prerender,
+    'precomps': precomps,
+    'background': background,
+  }, extra: extra);
+
   /// Find Missing.
   ///
   /// The engine describes its parameters as: {what: footage|effects|fonts}
@@ -311,6 +543,20 @@ final class FileCommands {
     <String, Object?>{'what': what},
     extra: extra,
   );
+
+  /// Find Missing. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {what: footage|effects|fonts}
+  ///
+  /// - [what]: The key `what`: what: footage|effects|fonts
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep findMissingStep({
+    required FileFindMissingWhat what,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.findMissing', <String, Object?>{
+    'what': what,
+  }, extra: extra);
 
   /// File.
   ///
@@ -360,6 +606,53 @@ final class FileCommands {
     'background': background,
   }, extra: extra);
 
+  /// File. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {paths: \[string\] (files or folders), sequence?: bool (the Sequence checkbox: true imports numbered stills of one run as one image sequence, one picked file bringing its whole run and several picked files that range; default false: picked or dropped files import as stills, as in After Effects; folders' runs import as sequences; false imports stills and a folder's files individually), alphabetical?: bool (Force Alphabetical Order: every image of that type in the folder, by name), preserveSequenceRuns?: bool (with alphabetical, sort within numbered runs and keep them separate), frameRate?: fps (image sequences; default Settings ▸ Import ▸ Sequence Footage), importAs?: footage|composition|compositionLayerSizes (Photoshop, PhotoCraft, PDF, Illustrator and EPS files), layer?: name|index (footage of one Photoshop layer), page?: number from 1 (PDF / Illustrator page), drag?: bool (dropped files: Settings ▸ Import ▸ Default Drag Import As; files import as stills unless sequence), addToComp?: bool (also add them to the active comp, at time?, index?, position? as in layer.addItem), newComp?: bool (make one new composition of the footage and solids imported, as file.newCompFromSelection with single; a layered file imported as a composition is that composition and gets no other; takes precedence over addToComp), background?: bool (probe the files in a background job, jobs.list / jobs.wait; returns {job})}
+  ///
+  /// - [paths]: The key `paths`: paths: \[string\] (files or folders)
+  /// - [sequence]: The key `sequence`: sequence?: bool (the Sequence checkbox: true imports numbered stills of one run as one image sequence, one picked file bringing its whole run and several picked files that range; default false: picked or dropped files import as stills, as in After Effects; folders' runs import as sequences; false imports stills and a folder's files individually)
+  /// - [alphabetical]: The key `alphabetical`: alphabetical?: bool (Force Alphabetical Order: every image of that type in the folder, by name)
+  /// - [preserveSequenceRuns]: The key `preserveSequenceRuns`: preserveSequenceRuns?: bool (with alphabetical, sort within numbered runs and keep them separate)
+  /// - [frameRate]: The key `frameRate`: frameRate?: fps (image sequences; default Settings ▸ Import ▸ Sequence Footage)
+  /// - [importAs]: The key `importAs`: importAs?: footage|composition|compositionLayerSizes (Photoshop, PhotoCraft, PDF, Illustrator and EPS files)
+  /// - [layer]: The key `layer`: layer?: name|index (footage of one Photoshop layer)
+  /// - [page]: The key `page`: page?: number from 1 (PDF / Illustrator page)
+  /// - [drag]: The key `drag`: drag?: bool (dropped files: Settings ▸ Import ▸ Default Drag Import As; files import as stills unless sequence)
+  /// - [addToComp]: The key `addToComp`: addToComp?: bool (also add them to the active comp, at time?, index?, position? as in layer.addItem)
+  /// - [newComp]: The key `newComp`: newComp?: bool (make one new composition of the footage and solids imported, as file.newCompFromSelection with single; a layered file imported as a composition is that composition and gets no other; takes precedence over addToComp)
+  /// - [background]: The key `background`: background?: bool (probe the files in a background job, jobs.list / jobs.wait; returns {job})
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importStep({
+    required Object paths,
+    bool? sequence,
+    bool? alphabetical,
+    bool? preserveSequenceRuns,
+    num? frameRate,
+    FileImportImportAs? importAs,
+    ItemReference? layer,
+    Object? page,
+    bool? drag,
+    bool? addToComp,
+    bool? newComp,
+    bool? background,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.import', <String, Object?>{
+    'paths': paths,
+    'sequence': sequence,
+    'alphabetical': alphabetical,
+    'preserveSequenceRuns': preserveSequenceRuns,
+    'frameRate': frameRate,
+    'importAs': importAs,
+    'layer': layer,
+    'page': page,
+    'drag': drag,
+    'addToComp': addToComp,
+    'newComp': newComp,
+    'background': background,
+  }, extra: extra);
+
   /// Adobe After Effects Project.
   ///
   /// The engine describes its parameters as: {path (.aep or .aepx), allowLosses?: bool (import although parts cannot be imported), dryRun?: bool (only return the report), applySettings?: bool (take over the file's project settings; default: when the project has no compositions)}
@@ -389,6 +682,29 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Adobe After Effects Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.aep or .aepx), allowLosses?: bool (import although parts cannot be imported), dryRun?: bool (only return the report), applySettings?: bool (take over the file's project settings; default: when the project has no compositions)}
+  ///
+  /// - [path]: The key `path`: path (.aep or .aepx)
+  /// - [allowLosses]: The key `allowLosses`: allowLosses?: bool (import although parts cannot be imported)
+  /// - [dryRun]: The key `dryRun`: dryRun?: bool (only return the report)
+  /// - [applySettings]: The key `applySettings`: applySettings?: bool (take over the file's project settings; default: when the project has no compositions)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importAepStep({
+    required Object path,
+    bool? allowLosses,
+    bool? dryRun,
+    bool? applySettings,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.importAep', <String, Object?>{
+    'path': path,
+    'allowLosses': allowLosses,
+    'dryRun': dryRun,
+    'applySettings': applySettings,
+  }, extra: extra);
+
   /// Lottie.
   ///
   /// The engine describes its parameters as: {path (.json or .lottie)}
@@ -407,6 +723,20 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Lottie. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.json or .lottie)}
+  ///
+  /// - [path]: The key `path`: path (.json or .lottie)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importLottieStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.importLottie', <String, Object?>{
+    'path': path,
+  }, extra: extra);
+
   /// Multiple Files.
   ///
   /// The engine describes its parameters as: {paths: \[string\]}
@@ -424,6 +754,20 @@ final class FileCommands {
     <String, Object?>{'paths': paths},
     extra: extra,
   );
+
+  /// Multiple Files. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {paths: \[string\]}
+  ///
+  /// - [paths]: The key `paths`: paths: \[string\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importMultipleStep({
+    required Object paths,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.importMultiple', <String, Object?>{
+    'paths': paths,
+  }, extra: extra);
 
   /// Placeholder.
   ///
@@ -457,6 +801,32 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Placeholder. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name?, width?, height?, frameRate?, duration? (s)}
+  ///
+  /// - [name]: The key `name`: name?
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [frameRate]: The key `frameRate`: frameRate?
+  /// - [duration]: The key `duration`: duration? (s)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importPlaceholderStep({
+    Object? name,
+    Object? width,
+    Object? height,
+    Object? frameRate,
+    num? duration,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.importPlaceholder', <String, Object?>{
+    'name': name,
+    'width': width,
+    'height': height,
+    'frameRate': frameRate,
+    'duration': duration,
+  }, extra: extra);
+
   /// EffectCraft Project.
   ///
   /// The engine describes its parameters as: {path (.ecproj or .ecprojx)} — merges the project into a folder named after the file; returns {folder, items, comps, rootComps, primaryComp (the only root comp, else null), missingMedia, warnings}
@@ -474,6 +844,20 @@ final class FileCommands {
     <String, Object?>{'path': path},
     extra: extra,
   );
+
+  /// EffectCraft Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.ecproj or .ecprojx)} — merges the project into a folder named after the file; returns {folder, items, comps, rootComps, primaryComp (the only root comp, else null), missingMedia, warnings}
+  ///
+  /// - [path]: The key `path`: path (.ecproj or .ecprojx)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importProjectStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.importProject', <String, Object?>{
+    'path': path,
+  }, extra: extra);
 
   /// Import Recent Footage.
   ///
@@ -494,6 +878,23 @@ final class FileCommands {
     <String, Object?>{'index': index, 'path': path},
     extra: extra,
   );
+
+  /// Import Recent Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {index? | path?}
+  ///
+  /// - [index]: The key `index`: index? | path?
+  /// - [path]: The key `path`: index? | path?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importRecentStep({
+    Object? index,
+    Object? path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.importRecent', <String, Object?>{
+    'index': index,
+    'path': path,
+  }, extra: extra);
 
   /// Solid.
   ///
@@ -524,6 +925,29 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Solid. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name?, color?, width?, height?}
+  ///
+  /// - [name]: The key `name`: name?
+  /// - [color]: The key `color`: color?
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importSolidStep({
+    Object? name,
+    Object? color,
+    Object? width,
+    Object? height,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.importSolid', <String, Object?>{
+    'name': name,
+    'color': color,
+    'width': width,
+    'height': height,
+  }, extra: extra);
+
   /// Timeline Interchange File.
   ///
   /// The engine describes its parameters as: {path (.xml Final Cut Pro XML from Premiere Pro or .fcpxml .otio .edl .aaf .omf), format?: auto|xml|fcpxml|otio|edl|aaf|omf, edlFrameRate?: number}
@@ -550,6 +974,26 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Timeline Interchange File. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.xml Final Cut Pro XML from Premiere Pro or .fcpxml .otio .edl .aaf .omf), format?: auto|xml|fcpxml|otio|edl|aaf|omf, edlFrameRate?: number}
+  ///
+  /// - [path]: The key `path`: path (.xml Final Cut Pro XML from Premiere Pro or .fcpxml .otio .edl .aaf .omf)
+  /// - [format]: The key `format`: format?: auto|xml|fcpxml|otio|edl|aaf|omf
+  /// - [edlFrameRate]: The key `edlFrameRate`: edlFrameRate?: number
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importTimelineStep({
+    required Object path,
+    FileImportTimelineFormat? format,
+    num? edlFrameRate,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.importTimeline', <String, Object?>{
+    'path': path,
+    'format': format,
+    'edlFrameRate': edlFrameRate,
+  }, extra: extra);
+
   /// Vanishing Point (.vpe).
   ///
   /// The engine describes its parameters as: {} (always disabled: undocumented format)
@@ -566,6 +1010,20 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Vanishing Point (.vpe). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} (always disabled: undocumented format)
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importVanishingPointStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'file.importVanishingPoint',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Increment and Save.
   ///
   /// The engine describes its parameters as: {}
@@ -577,6 +1035,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.incrementAndSave',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Increment and Save. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep incrementAndSaveStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.incrementAndSave',
     <String, Object?>{},
     extra: extra,
@@ -674,6 +1146,92 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Main. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?|item?, frameRate?: fps|"file", alpha?: straight|premultiplied|ignore|guess, guessAlpha?, matteColor?|premulColor?, invertAlpha?, loop?, pixelAspect?, fields?: off|upper|lower, colorProfile?: srgb|rec709|rec2020|p3|auto, linearLight?, preserveRgb? (the file's values unconverted), overrideStart?: bool (false: Use Source File Timecode), startTimecode?: timecode|frame (Override Start), logConversion? (Cineon Settings of DPX and Cineon files), cineonUnits?: 10bit|8bit|float, convertedBlack?, convertedWhite?, pointUnits?: 10bit|8bit|float (the units of convertedBlack and convertedWhite; default cineonUnits, else the footage's Units), tenBitBlack?, tenBitWhite? (0..1023), currentGamma? (0.1..10), highlightRolloff? (0..100)}
+  ///
+  /// - [items]: The key `items`: items?|item?
+  /// - [item]: The key `item`: items?|item?
+  /// - [frameRate]: The key `frameRate`: frameRate?: fps|"file"
+  /// - [alpha]: The key `alpha`: alpha?: straight|premultiplied|ignore|guess
+  /// - [guessAlpha]: The key `guessAlpha`: guessAlpha?
+  /// - [matteColor]: The key `matteColor`: matteColor?|premulColor?
+  /// - [premulColor]: The key `premulColor`: matteColor?|premulColor?
+  /// - [invertAlpha]: The key `invertAlpha`: invertAlpha?
+  /// - [loop]: The key `loop`: loop?
+  /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
+  /// - [fields]: The key `fields`: fields?: off|upper|lower
+  /// - [colorProfile]: The key `colorProfile`: colorProfile?: srgb|rec709|rec2020|p3|auto
+  /// - [linearLight]: The key `linearLight`: linearLight?
+  /// - [preserveRgb]: The key `preserveRgb`: preserveRgb? (the file's values unconverted)
+  /// - [overrideStart]: The key `overrideStart`: overrideStart?: bool (false: Use Source File Timecode)
+  /// - [startTimecode]: The key `startTimecode`: startTimecode?: timecode|frame (Override Start)
+  /// - [logConversion]: The key `logConversion`: logConversion? (Cineon Settings of DPX and Cineon files)
+  /// - [cineonUnits]: The key `cineonUnits`: cineonUnits?: 10bit|8bit|float
+  /// - [convertedBlack]: The key `convertedBlack`: convertedBlack?
+  /// - [convertedWhite]: The key `convertedWhite`: convertedWhite?
+  /// - [pointUnits]: The key `pointUnits`: pointUnits?: 10bit|8bit|float (the units of convertedBlack and convertedWhite; default cineonUnits, else the footage's Units)
+  /// - [tenBitBlack]: The key `tenBitBlack`: tenBitBlack?
+  /// - [tenBitWhite]: The key `tenBitWhite`: tenBitWhite? (0..1023)
+  /// - [currentGamma]: The key `currentGamma`: currentGamma? (0.1..10)
+  /// - [highlightRolloff]: The key `highlightRolloff`: highlightRolloff? (0..100)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep interpretFootageStep({
+    Object? items,
+    Object? item,
+    Object? frameRate,
+    FileInterpretFootageAlpha? alpha,
+    Object? guessAlpha,
+    Object? matteColor,
+    Object? premulColor,
+    Object? invertAlpha,
+    Object? loop,
+    Object? pixelAspect,
+    FileInterpretFootageFields? fields,
+    FileInterpretFootageColorProfile? colorProfile,
+    Object? linearLight,
+    Object? preserveRgb,
+    bool? overrideStart,
+    Object? startTimecode,
+    Object? logConversion,
+    Object? cineonUnits,
+    Object? convertedBlack,
+    Object? convertedWhite,
+    Object? pointUnits,
+    Object? tenBitBlack,
+    Object? tenBitWhite,
+    Object? currentGamma,
+    Object? highlightRolloff,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.interpretFootage', <String, Object?>{
+    'items': items,
+    'item': item,
+    'frameRate': frameRate,
+    'alpha': alpha,
+    'guessAlpha': guessAlpha,
+    'matteColor': matteColor,
+    'premulColor': premulColor,
+    'invertAlpha': invertAlpha,
+    'loop': loop,
+    'pixelAspect': pixelAspect,
+    'fields': fields,
+    'colorProfile': colorProfile,
+    'linearLight': linearLight,
+    'preserveRgb': preserveRgb,
+    'overrideStart': overrideStart,
+    'startTimecode': startTimecode,
+    'logConversion': logConversion,
+    'cineonUnits': cineonUnits,
+    'convertedBlack': convertedBlack,
+    'convertedWhite': convertedWhite,
+    'pointUnits': pointUnits,
+    'tenBitBlack': tenBitBlack,
+    'tenBitWhite': tenBitWhite,
+    'currentGamma': currentGamma,
+    'highlightRolloff': highlightRolloff,
+  }, extra: extra);
+
   /// Proxy.
   ///
   /// The engine describes its parameters as: {items?|item?, alpha?, guessAlpha?, matteColor?|premulColor?, invertAlpha?, frameRate?, loop?, pixelAspect?, fields?, colorProfile?, linearLight?, preserveRgb?, overrideStart?, startTimecode? (as file.interpretFootage), logConversion?, cineonUnits?, convertedBlack?, convertedWhite?, pointUnits?, tenBitBlack?, tenBitWhite?, currentGamma?, highlightRolloff? (Cineon Settings of DPX and Cineon proxies)}
@@ -766,6 +1324,92 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Proxy. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?|item?, alpha?, guessAlpha?, matteColor?|premulColor?, invertAlpha?, frameRate?, loop?, pixelAspect?, fields?, colorProfile?, linearLight?, preserveRgb?, overrideStart?, startTimecode? (as file.interpretFootage), logConversion?, cineonUnits?, convertedBlack?, convertedWhite?, pointUnits?, tenBitBlack?, tenBitWhite?, currentGamma?, highlightRolloff? (Cineon Settings of DPX and Cineon proxies)}
+  ///
+  /// - [items]: The key `items`: items?|item?
+  /// - [item]: The key `item`: items?|item?
+  /// - [alpha]: The key `alpha`: alpha?
+  /// - [guessAlpha]: The key `guessAlpha`: guessAlpha?
+  /// - [matteColor]: The key `matteColor`: matteColor?|premulColor?
+  /// - [premulColor]: The key `premulColor`: matteColor?|premulColor?
+  /// - [invertAlpha]: The key `invertAlpha`: invertAlpha?
+  /// - [frameRate]: The key `frameRate`: frameRate?
+  /// - [loop]: The key `loop`: loop?
+  /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
+  /// - [fields]: The key `fields`: fields?
+  /// - [colorProfile]: The key `colorProfile`: colorProfile?
+  /// - [linearLight]: The key `linearLight`: linearLight?
+  /// - [preserveRgb]: The key `preserveRgb`: preserveRgb?
+  /// - [overrideStart]: The key `overrideStart`: overrideStart?
+  /// - [startTimecode]: The key `startTimecode`: startTimecode? (as file.interpretFootage)
+  /// - [logConversion]: The key `logConversion`: logConversion?
+  /// - [cineonUnits]: The key `cineonUnits`: cineonUnits?
+  /// - [convertedBlack]: The key `convertedBlack`: convertedBlack?
+  /// - [convertedWhite]: The key `convertedWhite`: convertedWhite?
+  /// - [pointUnits]: The key `pointUnits`: pointUnits?
+  /// - [tenBitBlack]: The key `tenBitBlack`: tenBitBlack?
+  /// - [tenBitWhite]: The key `tenBitWhite`: tenBitWhite?
+  /// - [currentGamma]: The key `currentGamma`: currentGamma?
+  /// - [highlightRolloff]: The key `highlightRolloff`: highlightRolloff? (Cineon Settings of DPX and Cineon proxies)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep interpretProxyStep({
+    Object? items,
+    Object? item,
+    Object? alpha,
+    Object? guessAlpha,
+    Object? matteColor,
+    Object? premulColor,
+    Object? invertAlpha,
+    Object? frameRate,
+    Object? loop,
+    Object? pixelAspect,
+    Object? fields,
+    Object? colorProfile,
+    Object? linearLight,
+    Object? preserveRgb,
+    Object? overrideStart,
+    Object? startTimecode,
+    Object? logConversion,
+    Object? cineonUnits,
+    Object? convertedBlack,
+    Object? convertedWhite,
+    Object? pointUnits,
+    Object? tenBitBlack,
+    Object? tenBitWhite,
+    Object? currentGamma,
+    Object? highlightRolloff,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.interpretProxy', <String, Object?>{
+    'items': items,
+    'item': item,
+    'alpha': alpha,
+    'guessAlpha': guessAlpha,
+    'matteColor': matteColor,
+    'premulColor': premulColor,
+    'invertAlpha': invertAlpha,
+    'frameRate': frameRate,
+    'loop': loop,
+    'pixelAspect': pixelAspect,
+    'fields': fields,
+    'colorProfile': colorProfile,
+    'linearLight': linearLight,
+    'preserveRgb': preserveRgb,
+    'overrideStart': overrideStart,
+    'startTimecode': startTimecode,
+    'logConversion': logConversion,
+    'cineonUnits': cineonUnits,
+    'convertedBlack': convertedBlack,
+    'convertedWhite': convertedWhite,
+    'pointUnits': pointUnits,
+    'tenBitBlack': tenBitBlack,
+    'tenBitWhite': tenBitWhite,
+    'currentGamma': currentGamma,
+    'highlightRolloff': highlightRolloff,
+  }, extra: extra);
+
   /// New Comp from Selection.
   ///
   /// The engine describes its parameters as: {duration? (s, for stills), single?: bool (one comp for all), dimensionsFrom?: index, sequence?: bool, overlap?: bool, overlapDuration? (s), transition?: off|dissolveFront|crossDissolve, addToRenderQueue?: bool} → {comps}
@@ -807,6 +1451,42 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// New Comp from Selection. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {duration? (s, for stills), single?: bool (one comp for all), dimensionsFrom?: index, sequence?: bool, overlap?: bool, overlapDuration? (s), transition?: off|dissolveFront|crossDissolve, addToRenderQueue?: bool} → {comps}
+  ///
+  /// - [duration]: The key `duration`: duration? (s, for stills)
+  /// - [single]: The key `single`: single?: bool (one comp for all)
+  /// - [dimensionsFrom]: The key `dimensionsFrom`: dimensionsFrom?: index
+  /// - [sequence]: The key `sequence`: sequence?: bool
+  /// - [overlap]: The key `overlap`: overlap?: bool
+  /// - [overlapDuration]: The key `overlapDuration`: overlapDuration? (s)
+  /// - [transition]: The key `transition`: transition?: off|dissolveFront|crossDissolve
+  /// - [addToRenderQueue]: The key `addToRenderQueue`: addToRenderQueue?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newCompFromSelectionStep({
+    Object? duration,
+    bool? single,
+    Object? dimensionsFrom,
+    bool? sequence,
+    bool? overlap,
+    num? overlapDuration,
+    FileNewCompFromSelectionTransition? transition,
+    bool? addToRenderQueue,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('file.newCompFromSelection', <String, Object?>{
+        'duration': duration,
+        'single': single,
+        'dimensionsFrom': dimensionsFrom,
+        'sequence': sequence,
+        'overlap': overlap,
+        'overlapDuration': overlapDuration,
+        'transition': transition,
+        'addToRenderQueue': addToRenderQueue,
+      }, extra: extra);
+
   /// New Project from Template.
   ///
   /// The engine describes its parameters as: {} → the Home screen's Templates tab
@@ -818,6 +1498,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.newFromTemplate',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// New Project from Template. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → the Home screen's Templates tab
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newFromTemplateStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.newFromTemplate',
     <String, Object?>{},
     extra: extra,
@@ -839,6 +1533,20 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// New Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newProjectStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'file.newProject',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Open Project.
   ///
   /// The engine describes its parameters as: {path}
@@ -854,6 +1562,20 @@ final class FileCommands {
     'path': path,
   }, extra: extra);
 
+  /// Open Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path}
+  ///
+  /// - [path]: The key `path`: path
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep openStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.open', <String, Object?>{
+    'path': path,
+  }, extra: extra);
+
   /// Open Demo Project.
   ///
   /// The engine describes its parameters as: {}
@@ -865,6 +1587,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.openDemoProject',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Open Demo Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep openDemoProjectStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.openDemoProject',
     <String, Object?>{},
     extra: extra,
@@ -889,6 +1625,23 @@ final class FileCommands {
     <String, Object?>{'index': index, 'path': path},
     extra: extra,
   );
+
+  /// Open Recent. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {index? | path?}
+  ///
+  /// - [index]: The key `index`: index? | path?
+  /// - [path]: The key `path`: index? | path?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep openRecentStep({
+    Object? index,
+    Object? path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.openRecent', <String, Object?>{
+    'index': index,
+    'path': path,
+  }, extra: extra);
 
   /// Project Settings.
   ///
@@ -940,6 +1693,50 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Project Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {bitDepth?: 8|16|32, colorEngine?: adobe|ocio, workingSpace?: none|srgb|rec709|rec2020|p3|acescg|aces2065, workingGamma?: 2.2|2.4 (with no working space), linearize?, blendLinear?, hdr?: clip|compand|toneMap, outputSpace?: srgb|rec709|rec2020|p3|rec2100pq|rec2100hlg, renderer?: gpu|software, timeDisplay?: timecode|frames|feet35|feet16, frameStart?: 0|1 (Frame Count: Start at 0 / Start at 1)}
+  ///
+  /// - [bitDepth]: The key `bitDepth`: bitDepth?: 8|16|32
+  /// - [colorEngine]: The key `colorEngine`: colorEngine?: adobe|ocio
+  /// - [workingSpace]: The key `workingSpace`: workingSpace?: none|srgb|rec709|rec2020|p3|acescg|aces2065
+  /// - [workingGamma]: The key `workingGamma`: workingGamma?: 2.2|2.4 (with no working space)
+  /// - [linearize]: The key `linearize`: linearize?
+  /// - [blendLinear]: The key `blendLinear`: blendLinear?
+  /// - [hdr]: The key `hdr`: hdr?: clip|compand|toneMap
+  /// - [outputSpace]: The key `outputSpace`: outputSpace?: srgb|rec709|rec2020|p3|rec2100pq|rec2100hlg
+  /// - [renderer]: The key `renderer`: renderer?: gpu|software
+  /// - [timeDisplay]: The key `timeDisplay`: timeDisplay?: timecode|frames|feet35|feet16
+  /// - [frameStart]: The key `frameStart`: frameStart?: 0|1 (Frame Count: Start at 0 / Start at 1)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep projectSettingsStep({
+    Object? bitDepth,
+    FileProjectSettingsColorEngine? colorEngine,
+    FileProjectSettingsWorkingSpace? workingSpace,
+    Object? workingGamma,
+    Object? linearize,
+    Object? blendLinear,
+    FileProjectSettingsHdr? hdr,
+    FileProjectSettingsOutputSpace? outputSpace,
+    FileProjectSettingsRenderer? renderer,
+    Object? timeDisplay,
+    Object? frameStart,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.projectSettings', <String, Object?>{
+    'bitDepth': bitDepth,
+    'colorEngine': colorEngine,
+    'workingSpace': workingSpace,
+    'workingGamma': workingGamma,
+    'linearize': linearize,
+    'blendLinear': blendLinear,
+    'hdr': hdr,
+    'outputSpace': outputSpace,
+    'renderer': renderer,
+    'timeDisplay': timeDisplay,
+    'frameStart': frameStart,
+  }, extra: extra);
+
   /// Auto-Save Status.
   ///
   /// The engine describes its parameters as: {}
@@ -956,6 +1753,20 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Auto-Save Status. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep recoveryInfoStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'file.recoveryInfo',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Reduce Project.
   ///
   /// The engine describes its parameters as: {} (keeps the selected comps and what they use)
@@ -967,6 +1778,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.reduceProject',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Reduce Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} (keeps the selected comps and what they use)
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep reduceProjectStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.reduceProject',
     <String, Object?>{},
     extra: extra,
@@ -994,6 +1819,26 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Relink Missing Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {folder: string (recursive desktop search, no symlinks; max 100000 entries), dryRun?: bool (report only), wait?: bool (return results inline; otherwise jobs.list/jobs.wait)} — relinks only unique exact filenames with compatible metadata; preserves interpretation and sequence ranges. Reports high/low confidence and ambiguous, incompatible, unsupported or notFound items.
+  ///
+  /// - [folder]: The key `folder`: folder: string (recursive desktop search, no symlinks; max 100000 entries)
+  /// - [dryRun]: The key `dryRun`: dryRun?: bool (report only)
+  /// - [wait]: The key `wait`: wait?: bool (return results inline; otherwise jobs.list/jobs.wait)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep relinkFootageStep({
+    required String folder,
+    bool? dryRun,
+    bool? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.relinkFootage', <String, Object?>{
+    'folder': folder,
+    'dryRun': dryRun,
+    'wait': wait,
+  }, extra: extra);
+
   /// Reload Footage.
   ///
   /// The engine describes its parameters as: {items?|item?}
@@ -1014,6 +1859,23 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Reload Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?|item?}
+  ///
+  /// - [items]: The key `items`: items?|item?
+  /// - [item]: The key `item`: items?|item?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep reloadFootageStep({
+    Object? items,
+    Object? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.reloadFootage', <String, Object?>{
+    'items': items,
+    'item': item,
+  }, extra: extra);
+
   /// Remember Interpretation.
   ///
   /// The engine describes its parameters as: {item?}
@@ -1032,6 +1894,22 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Remember Interpretation. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?}
+  ///
+  /// - [item]: The key `item`: item?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep rememberInterpretationStep({
+    Object? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'file.rememberInterpretation',
+    <String, Object?>{'item': item},
+    extra: extra,
+  );
+
   /// Remove Unused Footage.
   ///
   /// The engine describes its parameters as: {}
@@ -1043,6 +1921,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.removeUnusedFootage',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Remove Unused Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeUnusedFootageStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.removeUnusedFootage',
     <String, Object?>{},
     extra: extra,
@@ -1077,6 +1969,29 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// File. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path, item?, sequence?: bool (a numbered still brings its image sequence; default: the item keeps its kind, so a still stays a still and a sequence stays a sequence), alphabetical?: bool}
+  ///
+  /// - [path]: The key `path`: path
+  /// - [item]: The key `item`: item?
+  /// - [sequence]: The key `sequence`: sequence?: bool (a numbered still brings its image sequence; default: the item keeps its kind, so a still stays a still and a sequence stays a sequence)
+  /// - [alphabetical]: The key `alphabetical`: alphabetical?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep replaceFootageStep({
+    required Object path,
+    Object? item,
+    bool? sequence,
+    bool? alphabetical,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.replaceFootage', <String, Object?>{
+    'path': path,
+    'item': item,
+    'sequence': sequence,
+    'alphabetical': alphabetical,
+  }, extra: extra);
+
   /// With Layered Comp.
   ///
   /// The engine describes its parameters as: {item?}
@@ -1090,6 +2005,22 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.replaceWithLayeredComp',
+    <String, Object?>{'item': item},
+    extra: extra,
+  );
+
+  /// With Layered Comp. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?}
+  ///
+  /// - [item]: The key `item`: item?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep replaceWithLayeredCompStep({
+    Object? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.replaceWithLayeredComp',
     <String, Object?>{'item': item},
     extra: extra,
@@ -1127,6 +2058,36 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Placeholder. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?, width?, height?, frameRate?, duration?}
+  ///
+  /// - [item]: The key `item`: item?
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [frameRate]: The key `frameRate`: frameRate?
+  /// - [duration]: The key `duration`: duration?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep replaceWithPlaceholderStep({
+    Object? item,
+    Object? width,
+    Object? height,
+    Object? frameRate,
+    Object? duration,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'file.replaceWithPlaceholder',
+    <String, Object?>{
+      'item': item,
+      'width': width,
+      'height': height,
+      'frameRate': frameRate,
+      'duration': duration,
+    },
+    extra: extra,
+  );
+
   /// Replace with Precomposition.
   ///
   /// The engine describes its parameters as: {item?}
@@ -1144,6 +2105,20 @@ final class FileCommands {
     <String, Object?>{'item': item},
     extra: extra,
   );
+
+  /// Replace with Precomposition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?}
+  ///
+  /// - [item]: The key `item`: item?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep replaceWithPrecompStep({
+    Object? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.replaceWithPrecomp', <String, Object?>{
+    'item': item,
+  }, extra: extra);
 
   /// Solid.
   ///
@@ -1174,6 +2149,29 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Solid. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?, color?, width?, height?}
+  ///
+  /// - [item]: The key `item`: item?
+  /// - [color]: The key `color`: color?
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep replaceWithSolidStep({
+    Object? item,
+    Object? color,
+    Object? width,
+    Object? height,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.replaceWithSolid', <String, Object?>{
+    'item': item,
+    'color': color,
+    'width': width,
+    'height': height,
+  }, extra: extra);
+
   /// Revert.
   ///
   /// The engine describes its parameters as: {}
@@ -1185,6 +2183,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.revert',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Revert. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep revertStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.revert',
     <String, Object?>{},
     extra: extra,
@@ -1205,6 +2217,20 @@ final class FileCommands {
     'path': path,
   }, extra: extra);
 
+  /// Save. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path?}
+  ///
+  /// - [path]: The key `path`: path?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveStep({
+    Object? path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.save', <String, Object?>{
+    'path': path,
+  }, extra: extra);
+
   /// Save As.
   ///
   /// The engine describes its parameters as: {path}
@@ -1217,6 +2243,20 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'file.saveAs', <String, Object?>{
+    'path': path,
+  }, extra: extra);
+
+  /// Save As. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path}
+  ///
+  /// - [path]: The key `path`: path
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveAsStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.saveAs', <String, Object?>{
     'path': path,
   }, extra: extra);
 
@@ -1238,6 +2278,20 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// Save a Copy. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path}
+  ///
+  /// - [path]: The key `path`: path
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveCopyStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.saveCopy', <String, Object?>{
+    'path': path,
+  }, extra: extra);
+
   /// Save a Copy As XML.
   ///
   /// The engine describes its parameters as: {path: .ecprojx}
@@ -1255,6 +2309,20 @@ final class FileCommands {
     <String, Object?>{'path': path},
     extra: extra,
   );
+
+  /// Save a Copy As XML. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path: .ecprojx}
+  ///
+  /// - [path]: The key `path`: path: .ecprojx
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveCopyAsXmlStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.saveCopyAsXml', <String, Object?>{
+    'path': path,
+  }, extra: extra);
 
   /// File.
   ///
@@ -1278,6 +2346,26 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// File. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path, items?|item?}
+  ///
+  /// - [path]: The key `path`: path
+  /// - [items]: The key `items`: items?|item?
+  /// - [item]: The key `item`: items?|item?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setProxyStep({
+    required Object path,
+    Object? items,
+    Object? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.setProxy', <String, Object?>{
+    'path': path,
+    'items': items,
+    'item': item,
+  }, extra: extra);
+
   /// None.
   ///
   /// The engine describes its parameters as: {items?|item?}
@@ -1298,6 +2386,23 @@ final class FileCommands {
     extra: extra,
   );
 
+  /// None. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?|item?}
+  ///
+  /// - [items]: The key `items`: items?|item?
+  /// - [item]: The key `item`: items?|item?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setProxyNoneStep({
+    Object? items,
+    Object? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.setProxyNone', <String, Object?>{
+    'items': items,
+    'item': item,
+  }, extra: extra);
+
   /// Timeline Interchange Formats.
   ///
   /// The engine describes its parameters as: {}
@@ -1309,6 +2414,20 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'file.timelineFormats',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Timeline Interchange Formats. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep timelineFormatsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'file.timelineFormats',
     <String, Object?>{},
     extra: extra,
@@ -1335,6 +2454,26 @@ final class FileCommands {
     <String, Object?>{'items': items, 'item': item, 'on': on},
     extra: extra,
   );
+
+  /// Use Proxy. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?|item?, on?}
+  ///
+  /// - [items]: The key `items`: items?|item?
+  /// - [item]: The key `item`: items?|item?
+  /// - [on]: The key `on`: on?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep useProxyStep({
+    Object? items,
+    Object? item,
+    Object? on,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('file.useProxy', <String, Object?>{
+    'items': items,
+    'item': item,
+    'on': on,
+  }, extra: extra);
 }
 
 /// The `file` commands.

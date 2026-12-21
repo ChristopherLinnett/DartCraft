@@ -1,3 +1,4 @@
+import 'package:effects_dart/effects_dart.dart' show RunStep;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/generator/model.dart';
@@ -26,6 +27,53 @@ void main() {
       );
       expect(model.namespaces.single.methods.single.id, 'a.x');
       expect(model.engineVersion, '1.2.3');
+    });
+
+    test('reads each command\'s typed step and the sentences of steps', () {
+      final FacadeModel model = FacadeModel.fromJson(
+        modelJson(<Map<String, Object?>>[
+          namespaceJson(
+            'a',
+            methods: <Map<String, Object?>>[
+              methodJson('a.x', step: 'stepOfX'),
+              methodJson('a.y', inBatch: false),
+            ],
+          ),
+        ]),
+      );
+      final List<MethodModel> methods = model.namespaces.single.methods;
+      expect(
+        <(String, bool)>[
+          for (final MethodModel method in methods)
+            (method.step, method.inBatch),
+        ],
+        <(String, bool)>[('stepOfX', true), ('yStep', false)],
+      );
+      expect(
+        <String>[
+          model.stepDoc,
+          model.stepReturnsDoc,
+          model.runOnlyStepReturnsDoc,
+        ],
+        <String>[stepDoc, stepReturnsDoc, runOnlyStepReturnsDoc],
+      );
+    });
+
+    test(
+      'knows the step type as the class the package declares for a step',
+      () => expect(knownStepType, '$RunStep'),
+    );
+
+    test('refuses a step type it does not know, by name', () {
+      expect(
+        refusal(modelJson(<Map<String, Object?>>[], stepType: 'Step')),
+        'the facade model names the step type `Step`, which this generator '
+        'does not know (it writes `RunStep`)',
+      );
+      expect(
+        refusal(modelJson(<Map<String, Object?>>[], stepType: null)),
+        'the facade model: `stepType` is not text',
+      );
     });
 
     test('refuses a schema version it does not know, by name', () {
@@ -134,6 +182,28 @@ void main() {
         ),
         'the facade model: `namespaces`[0]: `methods`[0]: `params`[0] is not a '
         'JSON object',
+      );
+      Map<String, Object?> withMethod(Map<String, Object?> method) =>
+          modelJson(<Map<String, Object?>>[
+            namespaceJson('a', methods: <Map<String, Object?>>[method]),
+          ]);
+      expect(
+        refusal(withMethod(<String, Object?>{...methodJson('a.x'), 'step': 1})),
+        'the facade model: `namespaces`[0]: `methods`[0]: `step` is not text',
+      );
+      expect(
+        refusal(
+          withMethod(<String, Object?>{...methodJson('a.x'), 'inBatch': null}),
+        ),
+        'the facade model: `namespaces`[0]: `methods`[0]: `inBatch` is not '
+        'true or false',
+      );
+      expect(
+        refusal(<String, Object?>{
+          ...modelJson(<Map<String, Object?>>[]),
+          'runOnlyStepReturnsDoc': false,
+        }),
+        'the facade model: `runOnlyStepReturnsDoc` is not text',
       );
       expect(() => FacadeModel.fromJson(<Object?>[]), throwsA(isA<Refusal>()));
     });

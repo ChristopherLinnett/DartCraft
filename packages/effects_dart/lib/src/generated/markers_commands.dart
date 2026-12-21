@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `markers` commands.
 final class MarkersCommands {
@@ -40,6 +41,29 @@ final class MarkersCommands {
     extra: extra,
   );
 
+  /// Convert Marker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer? (layer marker → comp marker), index? | at?, toLayer? (comp marker → layer marker)}
+  ///
+  /// - [layer]: The key `layer`: layer? (layer marker → comp marker)
+  /// - [index]: The key `index`: index? | at?
+  /// - [at]: The key `at`: index? | at?
+  /// - [toLayer]: The key `toLayer`: toLayer? (comp marker → layer marker)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep convertStep({
+    Object? layer,
+    Object? index,
+    Object? at,
+    Object? toLayer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('markers.convert', <String, Object?>{
+    'layer': layer,
+    'index': index,
+    'at': at,
+    'toLayer': toLayer,
+  }, extra: extra);
+
   /// Delete Marker.
   ///
   /// The engine describes its parameters as: {layer?, index? | at? (comp s)}
@@ -62,6 +86,26 @@ final class MarkersCommands {
     extra: extra,
   );
 
+  /// Delete Marker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, index? | at? (comp s)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [index]: The key `index`: index? | at? (comp s)
+  /// - [at]: The key `at`: index? | at? (comp s)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteStep({
+    Object? layer,
+    Object? index,
+    Object? at,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('markers.delete', <String, Object?>{
+    'layer': layer,
+    'index': index,
+    'at': at,
+  }, extra: extra);
+
   /// List Markers.
   ///
   /// The engine describes its parameters as: {layer? (omit for composition markers)}
@@ -79,6 +123,20 @@ final class MarkersCommands {
     <String, Object?>{'layer': layer},
     extra: extra,
   );
+
+  /// List Markers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer? (omit for composition markers)}
+  ///
+  /// - [layer]: The key `layer`: layer? (omit for composition markers)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('markers.list', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
 
   /// Nested Comp Markers.
   ///
@@ -99,6 +157,23 @@ final class MarkersCommands {
     <String, Object?>{'layer': layer, 'comp': comp},
     extra: extra,
   );
+
+  /// Nested Comp Markers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer: a precomp layer, comp?} — its comp's markers at their times in this comp (as on the layer bar)
+  ///
+  /// - [layer]: The key `layer`: layer: a precomp layer
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nestedStep({
+    required Object layer,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('markers.nested', <String, Object?>{
+    'layer': layer,
+    'comp': comp,
+  }, extra: extra);
 
   /// Marker Settings.
   ///
@@ -136,6 +211,56 @@ final class MarkersCommands {
     Object? label,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'markers.set', <String, Object?>{
+    'layer': layer,
+    'index': index,
+    'at': at,
+    'new': new_,
+    'time': time,
+    'duration': duration,
+    'comment': comment,
+    'chapter': chapter,
+    'url': url,
+    'frameTarget': frameTarget,
+    'cuePoint': cuePoint,
+    'protected': protected,
+    'label': label,
+  }, extra: extra);
+
+  /// Marker Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer? (omit: comp marker), index? (0-based) | at? (comp s) | new?: true, time? (comp s), duration? (s), comment?, chapter?, url?, frameTarget?, cuePoint?: {name, navigation?, params?: \[\[name, value\]…\]} | null, protected?, label?}
+  ///
+  /// - [layer]: The key `layer`: layer? (omit: comp marker)
+  /// - [index]: The key `index`: index? (0-based) | at? (comp s) | new?: true
+  /// - [at]: The key `at`: index? (0-based) | at? (comp s) | new?: true
+  /// - [new_]: The key `new`: index? (0-based) | at? (comp s) | new?: true
+  /// - [time]: The key `time`: time? (comp s)
+  /// - [duration]: The key `duration`: duration? (s)
+  /// - [comment]: The key `comment`: comment?
+  /// - [chapter]: The key `chapter`: chapter?
+  /// - [url]: The key `url`: url?
+  /// - [frameTarget]: The key `frameTarget`: frameTarget?
+  /// - [cuePoint]: The key `cuePoint`: cuePoint?: {name, navigation?, params?: \[\[name, value\]…\]} | null
+  /// - [protected]: The key `protected`: protected?
+  /// - [label]: The key `label`: label?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    Object? layer,
+    Object? index,
+    Object? at,
+    Object? new_,
+    Object? time,
+    num? duration,
+    Object? comment,
+    Object? chapter,
+    Object? url,
+    Object? frameTarget,
+    Object? cuePoint,
+    Object? protected,
+    Object? label,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('markers.set', <String, Object?>{
     'layer': layer,
     'index': index,
     'at': at,

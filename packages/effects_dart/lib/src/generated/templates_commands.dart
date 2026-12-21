@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show internal;
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `templates` commands.
 final class TemplatesCommands {
@@ -48,6 +49,29 @@ final class TemplatesCommands {
     extra: extra,
   );
 
+  /// New Project from Template. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {id (templates.list) | path (.ectemplate), projectPath? (save the new project there; embedded footage goes to `<stem> Footage/` next to it), footageDir?} → an untitled copy (embedded footage extracted: `footage` lists the files)
+  ///
+  /// - [id]: The key `id`: id (templates.list) | path (.ectemplate)
+  /// - [path]: The key `path`: id (templates.list) | path (.ectemplate)
+  /// - [projectPath]: The key `projectPath`: projectPath? (save the new project there; embedded footage goes to `<stem> Footage/` next to it)
+  /// - [footageDir]: The key `footageDir`: footageDir?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep createStep({
+    Object? id,
+    Object? path,
+    Object? projectPath,
+    Object? footageDir,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('templates.create', <String, Object?>{
+    'id': id,
+    'path': path,
+    'projectPath': projectPath,
+    'footageDir': footageDir,
+  }, extra: extra);
+
   /// Delete Template.
   ///
   /// The engine describes its parameters as: {id: user/\<file>}
@@ -66,6 +90,20 @@ final class TemplatesCommands {
     extra: extra,
   );
 
+  /// Delete Template. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {id: user/\<file>}
+  ///
+  /// - [id]: The key `id`: id: user/\<file>
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteStep({
+    required Object id,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('templates.delete', <String, Object?>{
+    'id': id,
+  }, extra: extra);
+
   /// Project Templates.
   ///
   /// The engine describes its parameters as: {thumbnails?: bool} → \[{id, name, description, category, builtin, width, height, frameRate, duration, controls, thumbnail? (hex RGB 256×144)}\]
@@ -83,6 +121,20 @@ final class TemplatesCommands {
     <String, Object?>{'thumbnails': thumbnails},
     extra: extra,
   );
+
+  /// Project Templates. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {thumbnails?: bool} → \[{id, name, description, category, builtin, width, height, frameRate, duration, controls, thumbnail? (hex RGB 256×144)}\]
+  ///
+  /// - [thumbnails]: The key `thumbnails`: thumbnails?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    bool? thumbnails,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('templates.list', <String, Object?>{
+    'thumbnails': thumbnails,
+  }, extra: extra);
 
   /// Save as Template.
   ///
@@ -119,6 +171,35 @@ final class TemplatesCommands {
     extra: extra,
   );
 
+  /// Save as Template. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name, description?, category?, overwrite?: bool (default true), embedFootage?: bool (default true: the footage files go into the template), embedLimitMB? (default 256: footage beyond it stays linked, with a warning)} → {id, path, embedded, embeddedBytes, linked: \[{item, name, reason}\], warning?}
+  ///
+  /// - [name]: The key `name`: name
+  /// - [description]: The key `description`: description?
+  /// - [category]: The key `category`: category?
+  /// - [overwrite]: The key `overwrite`: overwrite?: bool (default true)
+  /// - [embedFootage]: The key `embedFootage`: embedFootage?: bool (default true: the footage files go into the template)
+  /// - [embedLimitMB]: The key `embedLimitMB`: embedLimitMB? (default 256: footage beyond it stays linked, with a warning)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveAsStep({
+    required Object name,
+    Object? description,
+    Object? category,
+    bool? overwrite,
+    bool? embedFootage,
+    Object? embedLimitMB,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('templates.saveAs', <String, Object?>{
+    'name': name,
+    'description': description,
+    'category': category,
+    'overwrite': overwrite,
+    'embedFootage': embedFootage,
+    'embedLimitMB': embedLimitMB,
+  }, extra: extra);
+
   /// Template Thumbnail.
   ///
   /// The engine describes its parameters as: {id} → {id, width, height, rgb (hex)}
@@ -136,6 +217,20 @@ final class TemplatesCommands {
     <String, Object?>{'id': id},
     extra: extra,
   );
+
+  /// Template Thumbnail. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {id} → {id, width, height, rgb (hex)}
+  ///
+  /// - [id]: The key `id`: id
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep thumbnailStep({
+    required Object id,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('templates.thumbnail', <String, Object?>{
+    'id': id,
+  }, extra: extra);
 }
 
 /// The `templates` commands.

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:code_builder/code_builder.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,8 +17,8 @@ import '../support/model_builder.dart';
 import '../support/workbench.dart';
 
 /// A model with one method of every key type, the words Dart reserves, text no literal may break on, a
-/// namespace below another, a method that is the call of one, and a namespace the engine holds and two
-/// parameters named as types a key takes.
+/// namespace below another, a method that is the call of one, a namespace the engine holds and two
+/// parameters named as types a key takes, and a command the batch refuses as a step.
 List<Map<String, Object?>> everything() => <Map<String, Object?>>[
   namespaceJson(
     'k',
@@ -76,6 +77,7 @@ List<Map<String, Object?>> everything() => <Map<String, Object?>>[
           paramJson('places', 'number'),
         ],
       ),
+      methodJson('num.solo', inBatch: false, summary: 'Run alone.'),
     ],
   ),
 ];
@@ -91,6 +93,23 @@ Set<String> memberLikeTypesOf(CompilationUnit unit, String name) {
       )
       .accept(types);
   return memberLike(types.found);
+}
+
+/// The doc comment of the member [name] of a class of the Dart [source], line by line.
+List<String> docOf(String source, String name) {
+  for (final ClassDeclaration each in parseString(
+    content: source,
+  ).unit.declarations.whereType<ClassDeclaration>()) {
+    for (final ClassMember member in each.body.members) {
+      if (member is MethodDeclaration && member.name.lexeme == name) {
+        return <String>[
+          for (final Token token in member.documentationComment!.tokens)
+            token.lexeme,
+        ];
+      }
+    }
+  }
+  fail('no member $name');
 }
 
 /// Those of [names] that begin as a member's name does.
@@ -122,6 +141,7 @@ import '../lib/src/engine_job.dart';
 import '../lib/src/engine_transport.dart';
 import '../lib/src/generated/facade.dart';
 import '../lib/src/item_reference.dart';
+import '../lib/src/run_step.dart';
 
 final class Recording implements EngineTransport {
   final List<Object?> sent = <Object?>[];
@@ -190,6 +210,60 @@ Future<void> main() async {
   await engine.k.everything(flag: true, need: 1, count: 2.5);
   await engine.num.round(num: 7, bool: false);
   print(jsonEncode(transport.sent));
+
+  // Each command's call and its step, given the same arguments. A step needs no engine.
+  final Recording calls = Recording();
+  final EffectsEngine called = EffectsEngine(calls);
+  final List<(Future<Object?> Function(), RunStep)> cases = <(Future<Object?> Function(), RunStep)>[
+    (
+      () => called.k.everything(flag: true, need: 1),
+      KCommands.everythingStep(flag: true, need: 1),
+    ),
+    (
+      () => called.k.everything(
+        flag: false,
+        need: const Vec2(4, 5),
+        count: 2.5,
+        text: 'hi',
+        mode: const KEverythingMode('another'),
+        pos: const Vec2(1, 2),
+        size3: const Vec3(1, 2, 3),
+        tint: const HexColor('#ff8800'),
+        target: const ItemReference.index(2),
+        anything: <String, Object?>{'a': <Object?>[1, null, 'b']},
+      ),
+      KCommands.everythingStep(
+        flag: false,
+        need: const Vec2(4, 5),
+        count: 2.5,
+        text: 'hi',
+        mode: const KEverythingMode('another'),
+        pos: const Vec2(1, 2),
+        size3: const Vec3(1, 2, 3),
+        tint: const HexColor('#ff8800'),
+        target: const ItemReference.index(2),
+        anything: <String, Object?>{'a': <Object?>[1, null, 'b']},
+      ),
+    ),
+    (
+      () => called.k.everything(flag: true, need: 1, in_: 'in', type_: 'type', engine: 'engine', odd: 'odd'),
+      KCommands.everythingStep(flag: true, need: 1, in_: 'in', type_: 'type', engine: 'engine', odd: 'odd'),
+    ),
+    (
+      () => called.k.everything(flag: true, need: 1, extra: <String, Object?>{'flag': false, 'more': 1}),
+      KCommands.everythingStep(flag: true, need: 1, extra: <String, Object?>{'flag': false, 'more': 1}),
+    ),
+    (called.k.weird, KCommands.weirdStep()),
+    (() => called.k.child(how: KChildHow.up), KCommands.childStep(how: KChildHow.up)),
+    (called.k.child.deep, KChildCommands.deepStep()),
+    (() => called.num.round(num: 7, bool: false), NumCommands.roundStep(num: 7, bool: false)),
+    (called.num.solo, NumCommands.soloStep()),
+  ];
+  for (final (Future<Object?> Function() call, _) in cases) {
+    await call();
+  }
+  print(jsonEncode(<RunStep>[for (final (_, RunStep step) in cases) step]));
+  print(jsonEncode(calls.sent));
 }
 ''';
 
@@ -227,6 +301,8 @@ void main() {
     late Map<String, String> files;
     late Workbench bench;
     late List<Object?> sent;
+    late List<Object?> steps;
+    late List<Object?> stepsCalled;
     late (int, String) analysis;
 
     setUpAll(() async {
@@ -242,7 +318,10 @@ void main() {
         driver,
       );
       expect(code, 0, reason: output);
-      sent = jsonDecode(printed.single) as List<Object?>;
+      expect(printed, hasLength(3), reason: output);
+      sent = jsonDecode(printed[0]) as List<Object?>;
+      steps = jsonDecode(printed[1]) as List<Object?>;
+      stepsCalled = jsonDecode(printed[2]) as List<Object?>;
     });
 
     tearDownAll(() => bench.dispose());
@@ -517,6 +596,73 @@ void main() {
 
     test('sends the command id whatever characters it holds', () {
       expect(command(16), 'k.we"ird\$id\\');
+    });
+
+    test('makes each command\'s step from the keys its call sends for the '
+        'same arguments, every key type, the spelling of a key and the extra '
+        'keys among them, with no engine', () {
+      expect(steps, hasLength(stepsCalled.length));
+      for (int at = 0; at < steps.length; at++) {
+        final Map<String, Object?> call =
+            stepsCalled[at]! as Map<String, Object?>;
+        expect(call['method'], 'exec');
+        expect(steps[at], call['params'], reason: 'step $at');
+      }
+      expect((steps[3]! as Map<String, Object?>)['params'], <String, Object?>{
+        'flag': true,
+        'need': 1,
+        'more': 1,
+      });
+      expect(steps[4], <String, Object?>{
+        'command': 'k.we"ird\$id\\',
+        'params': <String, Object?>{},
+      });
+    });
+
+    test('writes a step as a static member of its command\'s namespace, '
+        'through the entry and with no engine', () {
+      final String text = files['kcommands.dart']!;
+      expect(text, contains('static RunStep everythingStep({'));
+      expect(text, contains("import '../run_step.dart';"));
+      expect(
+        RegExp(r"GeneratedCommandEntry\.step\(\s*'").allMatches(text),
+        hasLength(3),
+      );
+      expect(files['empty_commands.dart'], isNot(contains('run_step.dart')));
+    });
+
+    test('keeps the step of a command the namespace below answers in the '
+        'namespace that lists the command', () {
+      expect(steps[5], <String, Object?>{
+        'command': 'k.child',
+        'params': <String, Object?>{'how': 'up'},
+      });
+      expect(files['kcommands.dart'], contains('static RunStep childStep({'));
+      expect(files['kchild_commands.dart'], isNot(contains('childStep')));
+      expect(steps[6], <String, Object?>{
+        'command': 'k.child.deep',
+        'params': <String, Object?>{},
+      });
+    });
+
+    test('documents a step as the model does: the summary and the step\'s '
+        'sentence, the keys, what it answers, and no failure, since it makes '
+        'no call; a step the batch refuses answers one for a run alone', () {
+      final List<String> round = docOf(
+        files['num_commands.dart']!,
+        'roundStep',
+      );
+      expect(round.first, '/// A command. $stepDoc');
+      expect(round, contains('/// - [places]: A key.'));
+      expect(round.last, '/// - Returns: $stepReturnsDoc');
+      expect(round.where((String line) => line.contains('Throws')), isEmpty);
+      final List<String> solo = docOf(files['num_commands.dart']!, 'soloStep');
+      expect(solo.first, '/// Run alone. $stepDoc');
+      expect(solo.last, '/// - Returns: $runOnlyStepReturnsDoc');
+      expect(
+        docOf(files['num_commands.dart']!, 'solo').last,
+        '/// - Throws: $throwsDoc',
+      );
     });
 
     test('answers a method of the name of the namespace below it as a call '

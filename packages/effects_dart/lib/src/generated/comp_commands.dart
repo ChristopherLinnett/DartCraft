@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 import 'comp_vr_commands.dart';
 
 /// The `comp` commands.
@@ -36,6 +37,20 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Activate Most Recent Composition in Hierarchy. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep activateRecentStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.activateRecent', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Add Marker.
   ///
   /// The engine describes its parameters as: {time?, comment?}
@@ -56,6 +71,23 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Add Marker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {time?, comment?}
+  ///
+  /// - [time]: The key `time`: time?
+  /// - [comment]: The key `comment`: comment?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addMarkerStep({
+    Object? time,
+    Object? comment,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.addMarker', <String, Object?>{
+    'time': time,
+    'comment': comment,
+  }, extra: extra);
+
   /// Close Composition.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -68,6 +100,20 @@ final class CompCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'comp.close', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
+  /// Close Composition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep closeStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.close', <String, Object?>{
     'comp': comp,
   }, extra: extra);
 
@@ -93,6 +139,26 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Copy Frame to Clipboard. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, time?, scale?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [time]: The key `time`: time?
+  /// - [scale]: The key `scale`: scale?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep copyFrameStep({
+    Object? comp,
+    Object? time,
+    Object? scale,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.copyFrame', <String, Object?>{
+    'comp': comp,
+    'time': time,
+    'scale': scale,
+  }, extra: extra);
+
   /// Crop Comp to Selected Layer(s) Bounds.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -111,6 +177,20 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Crop Comp to Selected Layer(s) Bounds. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cropToLayerBoundsStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.cropToLayerBounds', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Crop Comp to Region of Interest.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -124,6 +204,22 @@ final class CompCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'comp.cropToRegionOfInterest',
+    <String, Object?>{'comp': comp},
+    extra: extra,
+  );
+
+  /// Crop Comp to Region of Interest. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cropToRegionOfInterestStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'comp.cropToRegionOfInterest',
     <String, Object?>{'comp': comp},
     extra: extra,
@@ -147,6 +243,20 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Delete All Markers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteAllMarkersStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.deleteAllMarkers', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Delete Composition Preset.
   ///
   /// The engine describes its parameters as: {name}
@@ -165,6 +275,20 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Delete Composition Preset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name}
+  ///
+  /// - [name]: The key `name`: name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deletePresetStep({
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.deletePreset', <String, Object?>{
+    'name': name,
+  }, extra: extra);
+
   /// Composition Flowchart.
   ///
   /// The engine describes its parameters as: {}
@@ -176,6 +300,20 @@ final class CompCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'comp.flowchart',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Composition Flowchart. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep flowchartStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'comp.flowchart',
     <String, Object?>{},
     extra: extra,
@@ -196,6 +334,20 @@ final class CompCommands {
     'comp': comp,
   }, extra: extra);
 
+  /// Composition Info. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep infoStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.info', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Composition Mini-Flowchart.
   ///
   /// The engine describes its parameters as: {}
@@ -207,6 +359,20 @@ final class CompCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'comp.miniFlowchart',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Composition Mini-Flowchart. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep miniFlowchartStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'comp.miniFlowchart',
     <String, Object?>{},
     extra: extra,
@@ -278,6 +444,71 @@ final class CompCommands {
     'open': open,
   }, extra: extra);
 
+  /// New Composition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name?, width?, height?, frameRate?, duration? (s), startTime? (s) | startTimecode?, background? \[r,g,b\]|#hex, pixelAspect?, shutterAngle?, shutterPhase?, motionBlurSamples?, adaptiveSampleLimit? (16–256), preserveFrameRate?: bool, preserveResolution?: bool, renderer?: classic3D|advanced3D, anchor?, open?}
+  ///
+  /// - [name]: The key `name`: name?
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [frameRate]: The key `frameRate`: frameRate?
+  /// - [duration]: The key `duration`: duration? (s)
+  /// - [startTime]: The key `startTime`: startTime? (s) | startTimecode?
+  /// - [startTimecode]: The key `startTimecode`: startTime? (s) | startTimecode?
+  /// - [background]: The key `background`: background? \[r,g,b\]|#hex
+  /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
+  /// - [shutterAngle]: The key `shutterAngle`: shutterAngle?
+  /// - [shutterPhase]: The key `shutterPhase`: shutterPhase?
+  /// - [motionBlurSamples]: The key `motionBlurSamples`: motionBlurSamples?
+  /// - [adaptiveSampleLimit]: The key `adaptiveSampleLimit`: adaptiveSampleLimit? (16–256)
+  /// - [preserveFrameRate]: The key `preserveFrameRate`: preserveFrameRate?: bool
+  /// - [preserveResolution]: The key `preserveResolution`: preserveResolution?: bool
+  /// - [renderer]: The key `renderer`: renderer?: classic3D|advanced3D
+  /// - [anchor]: The key `anchor`: anchor?
+  /// - [open]: The key `open`: open?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newStep({
+    Object? name,
+    Object? width,
+    Object? height,
+    Object? frameRate,
+    num? duration,
+    Object? startTime,
+    Object? startTimecode,
+    CraftColor? background,
+    Object? pixelAspect,
+    Object? shutterAngle,
+    Object? shutterPhase,
+    Object? motionBlurSamples,
+    num? adaptiveSampleLimit,
+    bool? preserveFrameRate,
+    bool? preserveResolution,
+    CompNewRenderer? renderer,
+    Object? anchor,
+    Object? open,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.new', <String, Object?>{
+    'name': name,
+    'width': width,
+    'height': height,
+    'frameRate': frameRate,
+    'duration': duration,
+    'startTime': startTime,
+    'startTimecode': startTimecode,
+    'background': background,
+    'pixelAspect': pixelAspect,
+    'shutterAngle': shutterAngle,
+    'shutterPhase': shutterPhase,
+    'motionBlurSamples': motionBlurSamples,
+    'adaptiveSampleLimit': adaptiveSampleLimit,
+    'preserveFrameRate': preserveFrameRate,
+    'preserveResolution': preserveResolution,
+    'renderer': renderer,
+    'anchor': anchor,
+    'open': open,
+  }, extra: extra);
+
   /// Open Composition.
   ///
   /// The engine describes its parameters as: {comp: id|name}
@@ -290,6 +521,20 @@ final class CompCommands {
     required ItemReference comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'comp.open', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
+  /// Open Composition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp: id|name}
+  ///
+  /// - [comp]: The key `comp`: comp: id|name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep openStep({
+    required ItemReference comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.open', <String, Object?>{
     'comp': comp,
   }, extra: extra);
 
@@ -311,6 +556,22 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Open in Essential Graphics. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?} → makes it the Essential Graphics panel's Primary composition and shows the panel
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep openInEssentialGraphicsStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'comp.openInEssentialGraphics',
+    <String, Object?>{'comp': comp},
+    extra: extra,
+  );
+
   /// Composition Presets.
   ///
   /// The engine describes its parameters as: {}
@@ -322,6 +583,20 @@ final class CompCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'comp.presets',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Composition Presets. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep presetsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'comp.presets',
     <String, Object?>{},
     extra: extra,
@@ -347,6 +622,23 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Renderer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {renderer?: advanced3d|classic3d (omit to read), value?}
+  ///
+  /// - [renderer]: The key `renderer`: renderer?: advanced3d|classic3d (omit to read)
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep rendererStep({
+    CompRendererRenderer? renderer,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.renderer', <String, Object?>{
+    'renderer': renderer,
+    'value': value,
+  }, extra: extra);
+
   /// Responsive Design — Time.
   ///
   /// The engine describes its parameters as: {op: intro|outro|workArea}
@@ -365,6 +657,20 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Responsive Design — Time. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {op: intro|outro|workArea}
+  ///
+  /// - [op]: The key `op`: op: intro|outro|workArea
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep responsiveTimeStep({
+    required CompResponsiveTimeOp op,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.responsiveTime', <String, Object?>{
+    'op': op,
+  }, extra: extra);
+
   /// Reveal Composition in Project.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -382,6 +688,20 @@ final class CompCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Reveal Composition in Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep revealInProjectStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.revealInProject', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// File.
   ///
@@ -415,6 +735,32 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// File. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.png; with queue: an output path or template), time?, scale?, queue?: bool (add a Render Queue item from the Frame Default templates instead of writing now), transparent?: bool (default true)}
+  ///
+  /// - [path]: The key `path`: path (.png; with queue: an output path or template)
+  /// - [time]: The key `time`: time?
+  /// - [scale]: The key `scale`: scale?
+  /// - [queue]: The key `queue`: queue?: bool (add a Render Queue item from the Frame Default templates instead of writing now)
+  /// - [transparent]: The key `transparent`: transparent?: bool (default true)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveFrameAsStep({
+    required Object path,
+    Object? time,
+    Object? scale,
+    bool? queue,
+    bool? transparent,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.saveFrameAs', <String, Object?>{
+    'path': path,
+    'time': time,
+    'scale': scale,
+    'queue': queue,
+    'transparent': transparent,
+  }, extra: extra);
+
   /// ProEXR.
   ///
   /// The engine describes its parameters as: {path (.exr), comp?, time?, scale?} → a multi-layer OpenEXR: composite R,G,B,A + `<layer>.R/G/B/A` per layer (linear, premultiplied)
@@ -439,6 +785,29 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// ProEXR. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.exr), comp?, time?, scale?} → a multi-layer OpenEXR: composite R,G,B,A + `<layer>.R/G/B/A` per layer (linear, premultiplied)
+  ///
+  /// - [path]: The key `path`: path (.exr)
+  /// - [comp]: The key `comp`: comp?
+  /// - [time]: The key `time`: time?
+  /// - [scale]: The key `scale`: scale?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveFrameAsExrStep({
+    required Object path,
+    Object? comp,
+    Object? time,
+    Object? scale,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.saveFrameAsExr', <String, Object?>{
+    'path': path,
+    'comp': comp,
+    'time': time,
+    'scale': scale,
+  }, extra: extra);
+
   /// Photoshop Layers.
   ///
   /// The engine describes its parameters as: {path (.psd), comp?, time?, scale?} → a layered PSD: one layer per visible comp layer (blend mode, opacity) + the merged frame
@@ -462,6 +831,29 @@ final class CompCommands {
     <String, Object?>{'path': path, 'comp': comp, 'time': time, 'scale': scale},
     extra: extra,
   );
+
+  /// Photoshop Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.psd), comp?, time?, scale?} → a layered PSD: one layer per visible comp layer (blend mode, opacity) + the merged frame
+  ///
+  /// - [path]: The key `path`: path (.psd)
+  /// - [comp]: The key `comp`: comp?
+  /// - [time]: The key `time`: time?
+  /// - [scale]: The key `scale`: scale?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveFrameAsPsdStep({
+    required Object path,
+    Object? comp,
+    Object? time,
+    Object? scale,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.saveFrameAsPsd', <String, Object?>{
+    'path': path,
+    'comp': comp,
+    'time': time,
+    'scale': scale,
+  }, extra: extra);
 
   /// Save Composition Preset.
   ///
@@ -495,6 +887,32 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Save Composition Preset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name, width, height, pixelAspect, frameRate} (replaces a saved preset with the same name)
+  ///
+  /// - [name]: The key `name`: name
+  /// - [width]: The key `width`: width
+  /// - [height]: The key `height`: height
+  /// - [pixelAspect]: The key `pixelAspect`: pixelAspect
+  /// - [frameRate]: The key `frameRate`: frameRate
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep savePresetStep({
+    required Object name,
+    required Object width,
+    required Object height,
+    required Object pixelAspect,
+    required Object frameRate,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.savePreset', <String, Object?>{
+    'name': name,
+    'width': width,
+    'height': height,
+    'pixelAspect': pixelAspect,
+    'frameRate': frameRate,
+  }, extra: extra);
+
   /// Scale Composition.
   ///
   /// The engine describes its parameters as: {comp?, factor? (2 = twice the size) | width? | height? (the other side keeps the aspect ratio)}
@@ -519,6 +937,29 @@ final class CompCommands {
     'height': height,
   }, extra: extra);
 
+  /// Scale Composition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, factor? (2 = twice the size) | width? | height? (the other side keeps the aspect ratio)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [factor]: The key `factor`: factor? (2 = twice the size) | width? | height? (the other side keeps the aspect ratio)
+  /// - [width]: The key `width`: factor? (2 = twice the size) | width? | height? (the other side keeps the aspect ratio)
+  /// - [height]: The key `height`: factor? (2 = twice the size) | width? | height? (the other side keeps the aspect ratio)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep scaleStep({
+    Object? comp,
+    Object? factor,
+    Object? width,
+    Object? height,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.scale', <String, Object?>{
+    'comp': comp,
+    'factor': factor,
+    'width': width,
+    'height': height,
+  }, extra: extra);
+
   /// Set Poster Time.
   ///
   /// The engine describes its parameters as: {}
@@ -530,6 +971,20 @@ final class CompCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'comp.setPosterTime',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Set Poster Time. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setPosterTimeStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'comp.setPosterTime',
     <String, Object?>{},
     extra: extra,
@@ -554,6 +1009,23 @@ final class CompCommands {
     <String, Object?>{'switch': switch_, 'value': value},
     extra: extra,
   );
+
+  /// Composition Switch. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {switch: hideShy|motionBlur|frameBlending|draft3d, value?}
+  ///
+  /// - [switch_]: The key `switch`: switch: hideShy|motionBlur|frameBlending|draft3d
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setSwitchStep({
+    required CompSetSwitchSwitch switch_,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.setSwitch', <String, Object?>{
+    'switch': switch_,
+    'value': value,
+  }, extra: extra);
 
   /// Composition Settings.
   ///
@@ -622,6 +1094,71 @@ final class CompCommands {
         'renderer': renderer,
       }, extra: extra);
 
+  /// Composition Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, name?, width?, height?, anchor? 0-8 (resize anchor, 4 = center), frameRate?, duration?, startTime? (s) | startTimecode?, background?, shutterAngle?, shutterPhase?, motionBlurSamples?, adaptiveSampleLimit? (16–256), preserveFrameRate?: bool (nested or in the render queue it shows only its own frames), preserveResolution?: bool (nested, it renders at full size), pixelAspect?, renderer?: classic3D|advanced3D}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [name]: The key `name`: name?
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [anchor]: The key `anchor`: anchor? 0-8 (resize anchor, 4 = center)
+  /// - [frameRate]: The key `frameRate`: frameRate?
+  /// - [duration]: The key `duration`: duration?
+  /// - [startTime]: The key `startTime`: startTime? (s) | startTimecode?
+  /// - [startTimecode]: The key `startTimecode`: startTime? (s) | startTimecode?
+  /// - [background]: The key `background`: background?
+  /// - [shutterAngle]: The key `shutterAngle`: shutterAngle?
+  /// - [shutterPhase]: The key `shutterPhase`: shutterPhase?
+  /// - [motionBlurSamples]: The key `motionBlurSamples`: motionBlurSamples?
+  /// - [adaptiveSampleLimit]: The key `adaptiveSampleLimit`: adaptiveSampleLimit? (16–256)
+  /// - [preserveFrameRate]: The key `preserveFrameRate`: preserveFrameRate?: bool (nested or in the render queue it shows only its own frames)
+  /// - [preserveResolution]: The key `preserveResolution`: preserveResolution?: bool (nested, it renders at full size)
+  /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
+  /// - [renderer]: The key `renderer`: renderer?: classic3D|advanced3D
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep settingsStep({
+    Object? comp,
+    Object? name,
+    Object? width,
+    Object? height,
+    Object? anchor,
+    Object? frameRate,
+    Object? duration,
+    Object? startTime,
+    Object? startTimecode,
+    Object? background,
+    Object? shutterAngle,
+    Object? shutterPhase,
+    Object? motionBlurSamples,
+    num? adaptiveSampleLimit,
+    bool? preserveFrameRate,
+    bool? preserveResolution,
+    Object? pixelAspect,
+    CompSettingsRenderer? renderer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.settings', <String, Object?>{
+    'comp': comp,
+    'name': name,
+    'width': width,
+    'height': height,
+    'anchor': anchor,
+    'frameRate': frameRate,
+    'duration': duration,
+    'startTime': startTime,
+    'startTimecode': startTimecode,
+    'background': background,
+    'shutterAngle': shutterAngle,
+    'shutterPhase': shutterPhase,
+    'motionBlurSamples': motionBlurSamples,
+    'adaptiveSampleLimit': adaptiveSampleLimit,
+    'preserveFrameRate': preserveFrameRate,
+    'preserveResolution': preserveResolution,
+    'pixelAspect': pixelAspect,
+    'renderer': renderer,
+  }, extra: extra);
+
   /// Trim Comp to Work Area.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -639,6 +1176,20 @@ final class CompCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Trim Comp to Work Area. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep trimToWorkAreaStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.trimToWorkArea', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Set Work Area.
   ///
@@ -662,6 +1213,26 @@ final class CompCommands {
     extra: extra,
   );
 
+  /// Set Work Area. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {start?, end?, set?: begin|end (at CTI)}
+  ///
+  /// - [start]: The key `start`: start?
+  /// - [end]: The key `end`: end?
+  /// - [set_]: The key `set`: set?: begin|end (at CTI)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep workAreaStep({
+    Object? start,
+    Object? end,
+    CompWorkAreaSet? set_,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.workArea', <String, Object?>{
+    'start': start,
+    'end': end,
+    'set': set_,
+  }, extra: extra);
+
   /// Set Work Area to Selected Layers.
   ///
   /// The engine describes its parameters as: {comp?, layers? (default the selected layers; the whole composition with none)}
@@ -677,6 +1248,24 @@ final class CompCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'comp.workAreaToSelection',
+    <String, Object?>{'comp': comp, 'layers': layers},
+    extra: extra,
+  );
+
+  /// Set Work Area to Selected Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layers? (default the selected layers; the whole composition with none)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layers]: The key `layers`: layers? (default the selected layers; the whole composition with none)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep workAreaToSelectionStep({
+    Object? comp,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'comp.workAreaToSelection',
     <String, Object?>{'comp': comp, 'layers': layers},
     extra: extra,

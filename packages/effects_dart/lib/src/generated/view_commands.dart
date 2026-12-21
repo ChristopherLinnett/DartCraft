@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 import 'view3d_commands.dart';
 import 'view_channel_commands.dart';
 import 'view_fast_previews_commands.dart';
@@ -50,6 +51,23 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Activate Pane. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {position: 0..3 (a pane the view layout shows: top-left, top-right, bottom-left, bottom-right), comp?} → {position, view}
+  ///
+  /// - [position]: The key `position`: position: 0..3 (a pane the view layout shows: top-left, top-right, bottom-left, bottom-right)
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep activatePaneStep({
+    required Object position,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.activatePane', <String, Object?>{
+    'position': position,
+    'comp': comp,
+  }, extra: extra);
+
   /// Add Guide.
   ///
   /// The engine describes its parameters as: {orientation?: vertical|horizontal, position? (comp px, or percent with percent: true), percent?: bool}
@@ -72,6 +90,26 @@ final class ViewCommands {
         'percent': percent,
       }, extra: extra);
 
+  /// Add Guide. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {orientation?: vertical|horizontal, position? (comp px, or percent with percent: true), percent?: bool}
+  ///
+  /// - [orientation]: The key `orientation`: orientation?: vertical|horizontal
+  /// - [position]: The key `position`: position? (comp px, or percent with percent: true)
+  /// - [percent]: The key `percent`: percent?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addGuideStep({
+    ViewAddGuideOrientation? orientation,
+    Object? position,
+    bool? percent,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.addGuide', <String, Object?>{
+    'orientation': orientation,
+    'position': position,
+    'percent': percent,
+  }, extra: extra);
+
   /// Add Percentage Guide.
   ///
   /// The engine describes its parameters as: {orientation?: vertical|horizontal, position? (percent of the comp)}
@@ -91,6 +129,23 @@ final class ViewCommands {
     <String, Object?>{'orientation': orientation, 'position': position},
     extra: extra,
   );
+
+  /// Add Percentage Guide. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {orientation?: vertical|horizontal, position? (percent of the comp)}
+  ///
+  /// - [orientation]: The key `orientation`: orientation?: vertical|horizontal
+  /// - [position]: The key `position`: position? (percent of the comp)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addPercentGuideStep({
+    ViewAddPercentGuideOrientation? orientation,
+    Object? position,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.addPercentGuide', <String, Object?>{
+    'orientation': orientation,
+    'position': position,
+  }, extra: extra);
 
   /// Assign Shortcut to 3D View.
   ///
@@ -112,6 +167,43 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Assign Shortcut to 3D View. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {slot: F10|F11|F12, comp?}
+  ///
+  /// - [slot]: The key `slot`: slot: F10|F11|F12
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep assign3dShortcutStep({
+    required ViewAssign3dShortcutSlot slot,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.assign3dShortcut', <String, Object?>{
+    'slot': slot,
+    'comp': comp,
+  }, extra: extra);
+
+  /// Show Channel. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {channel: rgb|red|green|blue|alpha|rgbStraight, colorized?, toggle?}
+  ///
+  /// - [channel]: The key `channel`: channel: rgb|red|green|blue|alpha|rgbStraight
+  /// - [colorized]: The key `colorized`: colorized?
+  /// - [toggle]: The key `toggle`: toggle?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep channelStep({
+    required ViewChannelChannel channel,
+    Object? colorized,
+    Object? toggle,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.channel', <String, Object?>{
+    'channel': channel,
+    'colorized': colorized,
+    'toggle': toggle,
+  }, extra: extra);
+
   /// Clear Guides.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -130,6 +222,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Clear Guides. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep clearGuidesStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.clearGuides', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Close Locked Viewer.
   ///
   /// The engine describes its parameters as: {}
@@ -141,6 +247,20 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.closeLockedViewer',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Close Locked Viewer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep closeLockedViewerStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.closeLockedViewer',
     <String, Object?>{},
     extra: extra,
@@ -167,6 +287,26 @@ final class ViewCommands {
     <String, Object?>{'comp': comp, 'to': to, 'index': index},
     extra: extra,
   );
+
+  /// Convert Guides to Percentage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, to?: percent|pixels, index?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [to]: The key `to`: to?: percent|pixels
+  /// - [index]: The key `index`: index?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep convertGuidesStep({
+    Object? comp,
+    ViewConvertGuidesTo? to,
+    Object? index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.convertGuides', <String, Object?>{
+    'comp': comp,
+    'to': to,
+    'index': index,
+  }, extra: extra);
 
   /// My Custom RGB.
   ///
@@ -215,6 +355,47 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// My Custom RGB. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name?, red?/green?/blue?/white?: \[x, y\] (CIE xy), gamma?, srgbCurve?: bool, icc?: path (RGB ICC profile, matrix/TRC or LUT-based A2B0: read when it changes, "" clears; a LUT profile simulates through its tables, `lutProfile` in the reply; typed-in numbers replace it), reload?, from?: a Simulate Output profile to start from, reset?, preserveRgb?, apply?: bool (default true: simulate it)} → the definition (kept in Settings)
+  ///
+  /// - [name]: The key `name`: name?
+  /// - [red]: The key `red`: red?/green?/blue?/white?: \[x, y\] (CIE xy)
+  /// - [gamma]: The key `gamma`: gamma?
+  /// - [srgbCurve]: The key `srgbCurve`: srgbCurve?: bool
+  /// - [icc]: The key `icc`: icc?: path (RGB ICC profile, matrix/TRC or LUT-based A2B0: read when it changes, "" clears; a LUT profile simulates through its tables, `lutProfile` in the reply; typed-in numbers replace it)
+  /// - [reload]: The key `reload`: reload?
+  /// - [from]: The key `from`: from?: a Simulate Output profile to start from
+  /// - [reset]: The key `reset`: reset?
+  /// - [preserveRgb]: The key `preserveRgb`: preserveRgb?
+  /// - [apply]: The key `apply`: apply?: bool (default true: simulate it)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep customRgbStep({
+    Object? name,
+    Object? red,
+    Object? gamma,
+    bool? srgbCurve,
+    Object? icc,
+    Object? reload,
+    Object? from,
+    Object? reset,
+    Object? preserveRgb,
+    bool? apply,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.customRgb', <String, Object?>{
+    'name': name,
+    'red': red,
+    'gamma': gamma,
+    'srgbCurve': srgbCurve,
+    'icc': icc,
+    'reload': reload,
+    'from': from,
+    'reset': reset,
+    'preserveRgb': preserveRgb,
+    'apply': apply,
+  }, extra: extra);
+
   /// Viewer Color State.
   ///
   /// The engine describes its parameters as: {} → display colour management, output simulation, display profile, locked viewer
@@ -226,6 +407,20 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.displayColor',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Viewer Color State. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → display colour management, output simulation, display profile, locked viewer
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep displayColorStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.displayColor',
     <String, Object?>{},
     extra: extra,
@@ -249,6 +444,22 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Use Display Color Management. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep displayColorManagementStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.displayColorManagement',
+    <String, Object?>{'value': value},
+    extra: extra,
+  );
+
   /// Export Guides.
   ///
   /// The engine describes its parameters as: {path}
@@ -266,6 +477,20 @@ final class ViewCommands {
     <String, Object?>{'path': path},
     extra: extra,
   );
+
+  /// Export Guides. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path}
+  ///
+  /// - [path]: The key `path`: path
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exportGuidesStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.exportGuides', <String, Object?>{
+    'path': path,
+  }, extra: extra);
 
   /// Adjust Exposure.
   ///
@@ -287,6 +512,23 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Adjust Exposure. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {stops? | delta?}
+  ///
+  /// - [stops]: The key `stops`: stops? | delta?
+  /// - [delta]: The key `delta`: stops? | delta?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exposureStep({
+    Object? stops,
+    Object? delta,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.exposure', <String, Object?>{
+    'stops': stops,
+    'delta': delta,
+  }, extra: extra);
+
   /// Extended Viewer.
   ///
   /// The engine describes its parameters as: {value?}
@@ -304,6 +546,20 @@ final class ViewCommands {
     <String, Object?>{'value': value},
     extra: extra,
   );
+
+  /// Extended Viewer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep extendedViewerStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.extendedViewer', <String, Object?>{
+    'value': value,
+  }, extra: extra);
 
   /// Fast Previews.
   ///
@@ -323,6 +579,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Fast Previews. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {mode: off|adaptive|draft|fastDraft|wireframe}
+  ///
+  /// - [mode]: The key `mode`: mode: off|adaptive|draft|fastDraft|wireframe
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fastPreviewModeStep({
+    required ViewFastPreviewModeMode mode,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.fastPreviewMode', <String, Object?>{
+    'mode': mode,
+  }, extra: extra);
+
   /// Enter Full Screen.
   ///
   /// The engine describes its parameters as: {}
@@ -334,6 +604,20 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.fullScreen',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Enter Full Screen. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fullScreenStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.fullScreen',
     <String, Object?>{},
     extra: extra,
@@ -354,6 +638,20 @@ final class ViewCommands {
     'comp': comp,
   }, extra: extra);
 
+  /// 3D View State. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?} → current 3D view (the active pane's), activePosition, view of each position, view camera, active camera layer, lights
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep get3DStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.get3D', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Show Grid.
   ///
   /// The engine describes its parameters as: {value?}
@@ -369,6 +667,20 @@ final class ViewCommands {
     'value': value,
   }, extra: extra);
 
+  /// Show Grid. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep gridStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.grid', <String, Object?>{
+    'value': value,
+  }, extra: extra);
+
   /// Show Guides.
   ///
   /// The engine describes its parameters as: {value?}
@@ -381,6 +693,20 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.guides', <String, Object?>{
+    'value': value,
+  }, extra: extra);
+
+  /// Show Guides. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep guidesStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.guides', <String, Object?>{
     'value': value,
   }, extra: extra);
 
@@ -402,6 +728,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Import Guides. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path}
+  ///
+  /// - [path]: The key `path`: path
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importGuidesStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.importGuides', <String, Object?>{
+    'path': path,
+  }, extra: extra);
+
   /// Show Layer Controls.
   ///
   /// The engine describes its parameters as: {value?}
@@ -420,6 +760,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Show Layer Controls. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep layerControlsStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.layerControls', <String, Object?>{
+    'value': value,
+  }, extra: extra);
+
   /// Switch View Layout.
   ///
   /// The engine describes its parameters as: {views: 1|2|4} (2 views show the left and right panes: the right one becomes active when the active pane is not shown)
@@ -432,6 +786,20 @@ final class ViewCommands {
     required Object views,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.layout', <String, Object?>{
+    'views': views,
+  }, extra: extra);
+
+  /// Switch View Layout. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {views: 1|2|4} (2 views show the left and right panes: the right one becomes active when the active pane is not shown)
+  ///
+  /// - [views]: The key `views`: views: 1|2|4
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep layoutStep({
+    required Object views,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.layout', <String, Object?>{
     'views': views,
   }, extra: extra);
 
@@ -453,6 +821,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Lock Guides. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep lockGuidesStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.lockGuides', <String, Object?>{
+    'value': value,
+  }, extra: extra);
+
   /// Look at All Layers.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -470,6 +852,20 @@ final class ViewCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Look at All Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep lookAtAllStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.lookAtAll', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Look at Selected Layers.
   ///
@@ -490,6 +886,23 @@ final class ViewCommands {
     <String, Object?>{'comp': comp, 'layers': layers},
     extra: extra,
   );
+
+  /// Look at Selected Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layers?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep lookAtSelectedStep({
+    Object? comp,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.lookAtSelected', <String, Object?>{
+    'comp': comp,
+    'layers': layers,
+  }, extra: extra);
 
   /// Move Guide.
   ///
@@ -520,6 +933,29 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Move Guide. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, index, position (comp px), merge?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [index]: The key `index`: index
+  /// - [position]: The key `position`: position (comp px)
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveGuideStep({
+    Object? comp,
+    required Object index,
+    required Object position,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.moveGuide', <String, Object?>{
+    'comp': comp,
+    'index': index,
+    'position': position,
+    'merge': merge,
+  }, extra: extra);
+
   /// New Viewer.
   ///
   /// The engine describes its parameters as: {} — another Composition viewer of the active comp; the one in use is locked
@@ -536,6 +972,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// New Viewer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} — another Composition viewer of the active comp; the one in use is locked
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newViewerStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.newViewer',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// View Options.
   ///
   /// The engine describes its parameters as: {}
@@ -547,6 +997,20 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.options',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// View Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep optionsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.options',
     <String, Object?>{},
     extra: extra,
@@ -572,6 +1036,23 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Panel Background Color. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {color?: black|darkGray|mediumGray|lightGray|white|custom|#hex, pick?: true}
+  ///
+  /// - [color]: The key `color`: color?: black|darkGray|mediumGray|lightGray|white|custom|#hex
+  /// - [pick]: The key `pick`: pick?: true
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep panelBackgroundStep({
+    Object? color,
+    Object? pick,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.panelBackground', <String, Object?>{
+    'color': color,
+    'pick': pick,
+  }, extra: extra);
+
   /// Remove Guide.
   ///
   /// The engine describes its parameters as: {comp?, index}
@@ -592,6 +1073,23 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Remove Guide. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, index}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [index]: The key `index`: index
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeGuideStep({
+    Object? comp,
+    required Object index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.removeGuide', <String, Object?>{
+    'comp': comp,
+    'index': index,
+  }, extra: extra);
+
   /// Reset 3D View.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -610,6 +1108,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Reset 3D View. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep reset3DViewStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.reset3DView', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Reset Exposure.
   ///
   /// The engine describes its parameters as: {}
@@ -621,6 +1133,20 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.resetExposure',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Reset Exposure. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetExposureStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.resetExposure',
     <String, Object?>{},
     extra: extra,
@@ -638,6 +1164,20 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.rulers', <String, Object?>{
+    'value': value,
+  }, extra: extra);
+
+  /// Show Rulers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep rulersStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.rulers', <String, Object?>{
     'value': value,
   }, extra: extra);
 
@@ -660,6 +1200,23 @@ final class ViewCommands {
     <String, Object?>{'view': view, 'comp': comp},
     extra: extra,
   );
+
+  /// Switch 3D View. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, comp?}
+  ///
+  /// - [view]: The key `view`: view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep set3DViewStep({
+    required ViewSet3DViewView view,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.set3DView', <String, Object?>{
+    'view': view,
+    'comp': comp,
+  }, extra: extra);
 
   /// Set 3D View Camera.
   ///
@@ -684,6 +1241,29 @@ final class ViewCommands {
     <String, Object?>{'view': view, 'eye': eye, 'poi': poi, 'zoom': zoom},
     extra: extra,
   );
+
+  /// Set 3D View Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {view, eye? \[x,y,z\], poi? \[x,y,z\], zoom?}
+  ///
+  /// - [view]: The key `view`: view
+  /// - [eye]: The key `eye`: eye? \[x,y,z\]
+  /// - [poi]: The key `poi`: poi? \[x,y,z\]
+  /// - [zoom]: The key `zoom`: zoom?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep set3DViewCameraStep({
+    required Object view,
+    Vec3? eye,
+    Vec3? poi,
+    Object? zoom,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.set3DViewCamera', <String, Object?>{
+    'view': view,
+    'eye': eye,
+    'poi': poi,
+    'zoom': zoom,
+  }, extra: extra);
 
   /// Set View of Pane.
   ///
@@ -714,6 +1294,29 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Set View of Pane. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1), position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane), view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, comp?} → {position, view, views, positions, activePosition, pane (when given)}
+  ///
+  /// - [pane]: The key `pane`: pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1)
+  /// - [position]: The key `position`: position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane)
+  /// - [view]: The key `view`: view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setPaneViewStep({
+    Object? pane,
+    Object? position,
+    required ViewSetPaneViewView view,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.setPaneView', <String, Object?>{
+    'pane': pane,
+    'position': position,
+    'view': view,
+    'comp': comp,
+  }, extra: extra);
+
   /// Region of Interest.
   ///
   /// The engine describes its parameters as: {rect?: \[x, y, w, h\] | null}
@@ -727,6 +1330,22 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.setRegionOfInterest',
+    <String, Object?>{'rect': rect},
+    extra: extra,
+  );
+
+  /// Region of Interest. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {rect?: \[x, y, w, h\] | null}
+  ///
+  /// - [rect]: The key `rect`: rect?: \[x, y, w, h\] | null
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setRegionOfInterestStep({
+    Object? rect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.setRegionOfInterest',
     <String, Object?>{'rect': rect},
     extra: extra,
@@ -750,6 +1369,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Share View Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep shareViewOptionsStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.shareViewOptions', <String, Object?>{
+    'value': value,
+  }, extra: extra);
+
   /// Show Snapshot.
   ///
   /// The engine describes its parameters as: {value?}
@@ -767,6 +1400,20 @@ final class ViewCommands {
     <String, Object?>{'value': value},
     extra: extra,
   );
+
+  /// Show Snapshot. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep showSnapshotStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.showSnapshot', <String, Object?>{
+    'value': value,
+  }, extra: extra);
 
   /// Simulate Output.
   ///
@@ -794,6 +1441,26 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Simulate Output. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {profile: none|rec709|ntsc|pal|mac18|srgb|rec2020|p3|linear|myCustom|custom, preserveRgb?, space? (custom)}
+  ///
+  /// - [profile]: The key `profile`: profile: none|rec709|ntsc|pal|mac18|srgb|rec2020|p3|linear|myCustom|custom
+  /// - [preserveRgb]: The key `preserveRgb`: preserveRgb?
+  /// - [space]: The key `space`: space? (custom)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep simulateOutputStep({
+    required ViewSimulateOutputProfile profile,
+    Object? preserveRgb,
+    Object? space,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.simulateOutput', <String, Object?>{
+    'profile': profile,
+    'preserveRgb': preserveRgb,
+    'space': space,
+  }, extra: extra);
+
   /// Snap to Grid.
   ///
   /// The engine describes its parameters as: {value?}
@@ -811,6 +1478,20 @@ final class ViewCommands {
     <String, Object?>{'value': value},
     extra: extra,
   );
+
+  /// Snap to Grid. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep snapToGridStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.snapToGrid', <String, Object?>{
+    'value': value,
+  }, extra: extra);
 
   /// Snap to Guides.
   ///
@@ -830,6 +1511,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Snap to Guides. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep snapToGuidesStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.snapToGuides', <String, Object?>{
+    'value': value,
+  }, extra: extra);
+
   /// Snapping.
   ///
   /// The engine describes its parameters as: {value?}
@@ -847,6 +1542,20 @@ final class ViewCommands {
     <String, Object?>{'value': value},
     extra: extra,
   );
+
+  /// Snapping. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep snappingStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.snapping', <String, Object?>{
+    'value': value,
+  }, extra: extra);
 
   /// Snapping Options.
   ///
@@ -874,6 +1583,26 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Snapping Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {edgesExtended? (Snap Edges Extended), collapsedFeatures? (Snap to Features in Collapsed Compositions and Text Layers): bool, toggle?: one of those keys} → the options
+  ///
+  /// - [edgesExtended]: The key `edgesExtended`: edgesExtended? (Snap Edges Extended)
+  /// - [collapsedFeatures]: The key `collapsedFeatures`: collapsedFeatures? (Snap to Features in Collapsed Compositions and Text Layers): bool
+  /// - [toggle]: The key `toggle`: toggle?: one of those keys
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep snappingOptionsStep({
+    Object? edgesExtended,
+    Object? collapsedFeatures,
+    Object? toggle,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.snappingOptions', <String, Object?>{
+    'edgesExtended': edgesExtended,
+    'collapsedFeatures': collapsedFeatures,
+    'toggle': toggle,
+  }, extra: extra);
+
   /// Split with New Locked Viewer.
   ///
   /// The engine describes its parameters as: {comp?, view?: 3D view id}
@@ -893,6 +1622,23 @@ final class ViewCommands {
     <String, Object?>{'comp': comp, 'view': view},
     extra: extra,
   );
+
+  /// Split with New Locked Viewer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, view?: 3D view id}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [view]: The key `view`: view?: 3D view id
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep splitLockedViewerStep({
+    Object? comp,
+    Object? view,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.splitLockedViewer', <String, Object?>{
+    'comp': comp,
+    'view': view,
+  }, extra: extra);
 
   /// Take Snapshot.
   ///
@@ -914,6 +1660,23 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Take Snapshot. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, scale?: 0.05..1}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [scale]: The key `scale`: scale?: 0.05..1
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep takeSnapshotStep({
+    Object? comp,
+    Object? scale,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.takeSnapshot', <String, Object?>{
+    'comp': comp,
+    'scale': scale,
+  }, extra: extra);
+
   /// Zoom In.
   ///
   /// The engine describes its parameters as: {}
@@ -930,6 +1693,20 @@ final class ViewCommands {
     extra: extra,
   );
 
+  /// Zoom In. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep zoomInStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.zoomIn',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Zoom Out.
   ///
   /// The engine describes its parameters as: {}
@@ -941,6 +1718,20 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.zoomOut',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Zoom Out. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep zoomOutStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.zoomOut',
     <String, Object?>{},
     extra: extra,

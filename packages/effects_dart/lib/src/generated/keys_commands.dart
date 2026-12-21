@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `keys` commands.
 final class KeysCommands {
@@ -31,6 +32,20 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Convert Audio to Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep audioToKeyframesStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.audioToKeyframes', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Copy Keyframes.
   ///
   /// The engine describes its parameters as: {}
@@ -42,6 +57,20 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'keys.copy',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Copy Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep copyStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'keys.copy',
     <String, Object?>{},
     extra: extra,
@@ -68,6 +97,26 @@ final class KeysCommands {
     'comp': comp,
   }, extra: extra);
 
+  /// Delete Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are), timeBase?: layer|comp, comp?}
+  ///
+  /// - [keys]: The key `keys`: keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are)
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteStep({
+    Object? keys,
+    KeysDeleteTimeBase? timeBase,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.delete', <String, Object?>{
+    'keys': keys,
+    'timeBase': timeBase,
+    'comp': comp,
+  }, extra: extra);
+
   /// Deselect All Keyframes and Properties.
   ///
   /// The engine describes its parameters as: {}
@@ -79,6 +128,20 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'keys.deselectAll',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Deselect All Keyframes and Properties. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deselectAllStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'keys.deselectAll',
     <String, Object?>{},
     extra: extra,
@@ -102,6 +165,20 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Easy Ease. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {which?: both|in|out}
+  ///
+  /// - [which]: The key `which`: which?: both|in|out
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep easyEaseStep({
+    KeysEasyEaseWhich? which,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.easyEase', <String, Object?>{
+    'which': which,
+  }, extra: extra);
+
   /// Easy Ease In.
   ///
   /// The engine describes its parameters as: {}
@@ -113,6 +190,20 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'keys.easyEaseIn',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Easy Ease In. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep easyEaseInStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'keys.easyEaseIn',
     <String, Object?>{},
     extra: extra,
@@ -134,6 +225,20 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Easy Ease Out. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep easyEaseOutStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'keys.easyEaseOut',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Exponential Scale.
   ///
   /// The engine describes its parameters as: {} — two selected Scale keys
@@ -145,6 +250,20 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'keys.exponentialScale',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Exponential Scale. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} — two selected Scale keys
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exponentialScaleStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'keys.exponentialScale',
     <String, Object?>{},
     extra: extra,
@@ -162,6 +281,20 @@ final class KeysCommands {
     Object? keys,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.info', <String, Object?>{
+    'keys': keys,
+  }, extra: extra);
+
+  /// Keyframe Info. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {keys?: \[{layer, prop, time}\]}
+  ///
+  /// - [keys]: The key `keys`: keys?: \[{layer, prop, time}\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep infoStep({
+    Object? keys,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.info', <String, Object?>{
     'keys': keys,
   }, extra: extra);
 
@@ -212,6 +345,47 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Keyframe Interpolation. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {interpolation?: linear|bezier|continuousBezier|autoBezier|hold, in?|out?: linear|bezier|hold, autoBezier?, continuous?, spatial?: linear|bezier|continuousBezier|autoBezier, roving?, keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are), timeBase?: layer|comp, comp?}
+  ///
+  /// - [interpolation]: The key `interpolation`: interpolation?: linear|bezier|continuousBezier|autoBezier|hold
+  /// - [in_]: The key `in`: in?|out?: linear|bezier|hold
+  /// - [out]: The key `out`: in?|out?: linear|bezier|hold
+  /// - [autoBezier]: The key `autoBezier`: autoBezier?
+  /// - [continuous]: The key `continuous`: continuous?
+  /// - [spatial]: The key `spatial`: spatial?: linear|bezier|continuousBezier|autoBezier
+  /// - [roving]: The key `roving`: roving?
+  /// - [keys]: The key `keys`: keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are)
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep interpolationStep({
+    KeysInterpolationInterpolation? interpolation,
+    Object? in_,
+    Object? out,
+    Object? autoBezier,
+    Object? continuous,
+    KeysInterpolationSpatial? spatial,
+    Object? roving,
+    Object? keys,
+    KeysInterpolationTimeBase? timeBase,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.interpolation', <String, Object?>{
+    'interpolation': interpolation,
+    'in': in_,
+    'out': out,
+    'autoBezier': autoBezier,
+    'continuous': continuous,
+    'spatial': spatial,
+    'roving': roving,
+    'keys': keys,
+    'timeBase': timeBase,
+    'comp': comp,
+  }, extra: extra);
+
   /// Move Keyframes.
   ///
   /// The engine describes its parameters as: {delta (s), merge?}
@@ -226,6 +400,23 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.move', <String, Object?>{
+    'delta': delta,
+    'merge': merge,
+  }, extra: extra);
+
+  /// Move Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {delta (s), merge?}
+  ///
+  /// - [delta]: The key `delta`: delta (s)
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveStep({
+    required num delta,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.move', <String, Object?>{
     'delta': delta,
     'merge': merge,
   }, extra: extra);
@@ -248,6 +439,23 @@ final class KeysCommands {
     'merge': merge,
   }, extra: extra);
 
+  /// Nudge Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {frames, merge?}
+  ///
+  /// - [frames]: The key `frames`: frames
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nudgeStep({
+    required Object frames,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.nudge', <String, Object?>{
+    'frames': frames,
+    'merge': merge,
+  }, extra: extra);
+
   /// Move Keyframes 1 Frame Earlier.
   ///
   /// The engine describes its parameters as: {}
@@ -259,6 +467,20 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'keys.nudgeBackward',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Move Keyframes 1 Frame Earlier. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nudgeBackwardStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'keys.nudgeBackward',
     <String, Object?>{},
     extra: extra,
@@ -280,6 +502,20 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Move Keyframes 10 Frames Earlier. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nudgeBackward10Step({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'keys.nudgeBackward10',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Move Keyframes 1 Frame Later.
   ///
   /// The engine describes its parameters as: {}
@@ -296,6 +532,20 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Move Keyframes 1 Frame Later. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nudgeForwardStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'keys.nudgeForward',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Move Keyframes 10 Frames Later.
   ///
   /// The engine describes its parameters as: {}
@@ -307,6 +557,20 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'keys.nudgeForward10',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Move Keyframes 10 Frames Later. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nudgeForward10Step({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'keys.nudgeForward10',
     <String, Object?>{},
     extra: extra,
@@ -336,6 +600,29 @@ final class KeysCommands {
     'time': time,
   }, extra: extra);
 
+  /// Paste Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, prop?|path?, time?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [prop]: The key `prop`: prop?|path?
+  /// - [path]: The key `path`: prop?|path?
+  /// - [time]: The key `time`: time?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pasteStep({
+    Object? layers,
+    Object? prop,
+    Object? path,
+    Object? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.paste', <String, Object?>{
+    'layers': layers,
+    'prop': prop,
+    'path': path,
+    'time': time,
+  }, extra: extra);
+
   /// Quick Offset Keyframes.
   ///
   /// The engine describes its parameters as: {delta (comp s: the last layer's keys' move), merge?, fromStart?: bool (with merge: delta is the whole drag)}
@@ -358,6 +645,26 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Quick Offset Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {delta (comp s: the last layer's keys' move), merge?, fromStart?: bool (with merge: delta is the whole drag)}
+  ///
+  /// - [delta]: The key `delta`: delta (comp s: the last layer's keys' move)
+  /// - [merge]: The key `merge`: merge?
+  /// - [fromStart]: The key `fromStart`: fromStart?: bool (with merge: delta is the whole drag)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep quickOffsetStep({
+    required Object delta,
+    Object? merge,
+    bool? fromStart,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.quickOffset', <String, Object?>{
+    'delta': delta,
+    'merge': merge,
+    'fromStart': fromStart,
+  }, extra: extra);
+
   /// RPF Camera Import.
   ///
   /// The engine describes its parameters as: {path: .json|.csv camera data, comp?}
@@ -377,6 +684,23 @@ final class KeysCommands {
     <String, Object?>{'path': path, 'comp': comp},
     extra: extra,
   );
+
+  /// RPF Camera Import. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path: .json|.csv camera data, comp?}
+  ///
+  /// - [path]: The key `path`: path: .json|.csv camera data
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep rpfCameraImportStep({
+    required Object path,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.rpfCameraImport', <String, Object?>{
+    'path': path,
+    'comp': comp,
+  }, extra: extra);
 
   /// Select Keyframes.
   ///
@@ -408,6 +732,35 @@ final class KeysCommands {
     'comp': comp,
   }, extra: extra);
 
+  /// Select Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {keys: \[{layer, prop: uid | path (or `path`), time (layer s by default) | index (0-based stored key, instead of time)}\], timeBase?: layer|comp, add?, toggle?: bool (Shift+click: in or out of the selection), selectProperties?: bool (their properties and layers too, as a Timeline click does), comp? (only the active composition)}
+  ///
+  /// - [keys]: The key `keys`: keys: \[{layer, prop: uid | path (or `path`), time (layer s by default) | index (0-based stored key, instead of time)}\]
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [add]: The key `add`: add?
+  /// - [toggle]: The key `toggle`: toggle?: bool (Shift+click: in or out of the selection)
+  /// - [selectProperties]: The key `selectProperties`: selectProperties?: bool (their properties and layers too, as a Timeline click does)
+  /// - [comp]: The key `comp`: comp? (only the active composition)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectStep({
+    required Object keys,
+    KeysSelectTimeBase? timeBase,
+    Object? add,
+    bool? toggle,
+    bool? selectProperties,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.select', <String, Object?>{
+    'keys': keys,
+    'timeBase': timeBase,
+    'add': add,
+    'toggle': toggle,
+    'selectProperties': selectProperties,
+    'comp': comp,
+  }, extra: extra);
+
   /// Select All Keyframes.
   ///
   /// The engine describes its parameters as: {layers?, visible?: \[{layer, prop}\] (every key of these properties)}
@@ -428,6 +781,23 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Select All Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, visible?: \[{layer, prop}\] (every key of these properties)}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [visible]: The key `visible`: visible?: \[{layer, prop}\] (every key of these properties)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectAllStep({
+    Object? layers,
+    Object? visible,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.selectAll', <String, Object?>{
+    'layers': layers,
+    'visible': visible,
+  }, extra: extra);
+
   /// Select Equal Keyframes.
   ///
   /// The engine describes its parameters as: {}
@@ -444,6 +814,20 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Select Equal Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectEqualStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'keys.selectEqual',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Select Following Keyframes.
   ///
   /// The engine describes its parameters as: {}
@@ -455,6 +839,20 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'keys.selectFollowing',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Select Following Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectFollowingStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'keys.selectFollowing',
     <String, Object?>{},
     extra: extra,
@@ -480,6 +878,23 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Select Keyframe Label Group. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {scope: selected|all|visibleSelected|visibleAll, visible?: \[prop uid\]}
+  ///
+  /// - [scope]: The key `scope`: scope: selected|all|visibleSelected|visibleAll
+  /// - [visible]: The key `visible`: visible?: \[prop uid\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectLabelGroupStep({
+    required KeysSelectLabelGroupScope scope,
+    Object? visible,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.selectLabelGroup', <String, Object?>{
+    'scope': scope,
+    'visible': visible,
+  }, extra: extra);
+
   /// Select Previous Keyframes.
   ///
   /// The engine describes its parameters as: {}
@@ -491,6 +906,20 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'keys.selectPrevious',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Select Previous Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectPreviousStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'keys.selectPrevious',
     <String, Object?>{},
     extra: extra,
@@ -522,6 +951,41 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.set', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'time': time,
+    'newTime': newTime,
+    'timeBase': timeBase,
+    'value': value,
+    'merge': merge,
+  }, extra: extra);
+
+  /// Edit Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, time (layer s by default), newTime? (same base), timeBase?: layer|comp, value?, merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [time]: The key `time`: time (layer s by default)
+  /// - [newTime]: The key `newTime`: newTime? (same base)
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [value]: The key `value`: value?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    required Object time,
+    Object? newTime,
+    KeysSetTimeBase? timeBase,
+    Object? value,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.set', <String, Object?>{
     'layer': layer,
     'path': path,
     'prop': prop,
@@ -572,6 +1036,44 @@ final class KeysCommands {
         'merge': merge,
       }, extra: extra);
 
+  /// Set Keyframe Ease. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, time (layer s), side: in|out, dim?, speed?, influence? %, merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [time]: The key `time`: time (layer s)
+  /// - [side]: The key `side`: side: in|out
+  /// - [dim]: The key `dim`: dim?
+  /// - [speed]: The key `speed`: speed?
+  /// - [influence]: The key `influence`: influence? %
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setEaseStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    required Object time,
+    required KeysSetEaseSide side,
+    Object? dim,
+    Object? speed,
+    Object? influence,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.setEase', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'time': time,
+    'side': side,
+    'dim': dim,
+    'speed': speed,
+    'influence': influence,
+    'merge': merge,
+  }, extra: extra);
+
   /// Keyframe Label.
   ///
   /// The engine describes its parameters as: {label: name|none|0–16}
@@ -590,6 +1092,20 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Keyframe Label. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {label: name|none|0–16}
+  ///
+  /// - [label]: The key `label`: label: name|none|0–16
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setLabelStep({
+    required Object label,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.setLabel', <String, Object?>{
+    'label': label,
+  }, extra: extra);
+
   /// Mute Keyframes.
   ///
   /// The engine describes its parameters as: {muted?: bool (default true)}
@@ -607,6 +1123,20 @@ final class KeysCommands {
     <String, Object?>{'muted': muted},
     extra: extra,
   );
+
+  /// Mute Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {muted?: bool (default true)}
+  ///
+  /// - [muted]: The key `muted`: muted?: bool (default true)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setMutedStep({
+    bool? muted,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.setMuted', <String, Object?>{
+    'muted': muted,
+  }, extra: extra);
 
   /// Edit Spatial Tangents.
   ///
@@ -649,6 +1179,41 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Edit Spatial Tangents. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, time (layer s), in?: \[dx,dy,dz?\], out?, break?, merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [time]: The key `time`: time (layer s)
+  /// - [in_]: The key `in`: in?: \[dx,dy,dz?\]
+  /// - [out]: The key `out`: out?
+  /// - [break_]: The key `break`: break?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setSpatialTangentsStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    required Object time,
+    Object? in_,
+    Object? out,
+    Object? break_,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.setSpatialTangents', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'time': time,
+    'in': in_,
+    'out': out,
+    'break': break_,
+    'merge': merge,
+  }, extra: extra);
+
   /// Smoother.
   ///
   /// The engine describes its parameters as: {tolerance? (property units, 1)}
@@ -661,6 +1226,20 @@ final class KeysCommands {
     Object? tolerance,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.smooth', <String, Object?>{
+    'tolerance': tolerance,
+  }, extra: extra);
+
+  /// Smoother. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {tolerance? (property units, 1)}
+  ///
+  /// - [tolerance]: The key `tolerance`: tolerance? (property units, 1)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep smoothStep({
+    Object? tolerance,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.smooth', <String, Object?>{
     'tolerance': tolerance,
   }, extra: extra);
 
@@ -680,6 +1259,20 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Time-Reverse Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep timeReverseStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'keys.timeReverse',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Toggle Hold Keyframe.
   ///
   /// The engine describes its parameters as: {}
@@ -691,6 +1284,20 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'keys.toggleHold',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Toggle Hold Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep toggleHoldStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'keys.toggleHold',
     <String, Object?>{},
     extra: extra,
@@ -715,6 +1322,23 @@ final class KeysCommands {
     <String, Object?>{'layers': layers, 'prop': prop},
     extra: extra,
   );
+
+  /// Add or Remove Transform Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, prop: anchor|position|scale|rotation|opacity} (Alt+Shift+A/P/S/R/T)
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [prop]: The key `prop`: prop: anchor|position|scale|rotation|opacity
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep toggleTransformStep({
+    Object? layers,
+    required Object prop,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.toggleTransform', <String, Object?>{
+    'layers': layers,
+    'prop': prop,
+  }, extra: extra);
 
   /// Transform Keyframes.
   ///
@@ -763,6 +1387,47 @@ final class KeysCommands {
     extra: extra,
   );
 
+  /// Transform Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {timeScale?, timeAnchor? (comp s), timeOffset? (s), valueScale?, valueAnchor?, valueOffset?, dim? | dims?: \[d…\], merge?, fromStart?: bool (with merge: values are the whole transform since the drag started)}
+  ///
+  /// - [timeScale]: The key `timeScale`: timeScale?
+  /// - [timeAnchor]: The key `timeAnchor`: timeAnchor? (comp s)
+  /// - [timeOffset]: The key `timeOffset`: timeOffset? (s)
+  /// - [valueScale]: The key `valueScale`: valueScale?
+  /// - [valueAnchor]: The key `valueAnchor`: valueAnchor?
+  /// - [valueOffset]: The key `valueOffset`: valueOffset?
+  /// - [dim]: The key `dim`: dim? | dims?: \[d…\]
+  /// - [dims]: The key `dims`: dim? | dims?: \[d…\]
+  /// - [merge]: The key `merge`: merge?
+  /// - [fromStart]: The key `fromStart`: fromStart?: bool (with merge: values are the whole transform since the drag started)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep transformStep({
+    Object? timeScale,
+    Object? timeAnchor,
+    num? timeOffset,
+    Object? valueScale,
+    Object? valueAnchor,
+    Object? valueOffset,
+    Object? dim,
+    Object? dims,
+    Object? merge,
+    bool? fromStart,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.transform', <String, Object?>{
+    'timeScale': timeScale,
+    'timeAnchor': timeAnchor,
+    'timeOffset': timeOffset,
+    'valueScale': valueScale,
+    'valueAnchor': valueAnchor,
+    'valueOffset': valueOffset,
+    'dim': dim,
+    'dims': dims,
+    'merge': merge,
+    'fromStart': fromStart,
+  }, extra: extra);
+
   /// Keyframe Velocity.
   ///
   /// The engine describes its parameters as: {inSpeed?, inInfluence? %, outSpeed?, outInfluence? % (numbers or per-dimension arrays), continuous?, keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are), timeBase?: layer|comp, comp?}
@@ -800,6 +1465,41 @@ final class KeysCommands {
         'comp': comp,
       }, extra: extra);
 
+  /// Keyframe Velocity. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {inSpeed?, inInfluence? %, outSpeed?, outInfluence? % (numbers or per-dimension arrays), continuous?, keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are), timeBase?: layer|comp, comp?}
+  ///
+  /// - [inSpeed]: The key `inSpeed`: inSpeed?
+  /// - [inInfluence]: The key `inInfluence`: inInfluence? %
+  /// - [outSpeed]: The key `outSpeed`: outSpeed?
+  /// - [outInfluence]: The key `outInfluence`: outInfluence? % (numbers or per-dimension arrays)
+  /// - [continuous]: The key `continuous`: continuous?
+  /// - [keys]: The key `keys`: keys?: \[{layer, prop: uid | path (or `path`), time | index (0-based stored key, instead of time)}\] (these keys of `comp` (default the active one) instead of the selection; the selection and the active composition stay as they are)
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep velocityStep({
+    Object? inSpeed,
+    Object? inInfluence,
+    Object? outSpeed,
+    Object? outInfluence,
+    Object? continuous,
+    Object? keys,
+    KeysVelocityTimeBase? timeBase,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.velocity', <String, Object?>{
+    'inSpeed': inSpeed,
+    'inInfluence': inInfluence,
+    'outSpeed': outSpeed,
+    'outInfluence': outInfluence,
+    'continuous': continuous,
+    'keys': keys,
+    'timeBase': timeBase,
+    'comp': comp,
+  }, extra: extra);
+
   /// Wiggler.
   ///
   /// The engine describes its parameters as: {apply?: spatial|temporal, noise?: smooth|jagged, dimensions?: one|same|independent, dimension? (index for `one`), frequency? (keys/s, 5), magnitude?, seed?}
@@ -824,6 +1524,38 @@ final class KeysCommands {
     Object? seed,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.wiggle', <String, Object?>{
+    'apply': apply,
+    'noise': noise,
+    'dimensions': dimensions,
+    'dimension': dimension,
+    'frequency': frequency,
+    'magnitude': magnitude,
+    'seed': seed,
+  }, extra: extra);
+
+  /// Wiggler. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {apply?: spatial|temporal, noise?: smooth|jagged, dimensions?: one|same|independent, dimension? (index for `one`), frequency? (keys/s, 5), magnitude?, seed?}
+  ///
+  /// - [apply]: The key `apply`: apply?: spatial|temporal
+  /// - [noise]: The key `noise`: noise?: smooth|jagged
+  /// - [dimensions]: The key `dimensions`: dimensions?: one|same|independent
+  /// - [dimension]: The key `dimension`: dimension? (index for `one`)
+  /// - [frequency]: The key `frequency`: frequency? (keys/s, 5)
+  /// - [magnitude]: The key `magnitude`: magnitude?
+  /// - [seed]: The key `seed`: seed?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep wiggleStep({
+    KeysWiggleApply? apply,
+    KeysWiggleNoise? noise,
+    KeysWiggleDimensions? dimensions,
+    Object? dimension,
+    Object? frequency,
+    Object? magnitude,
+    Object? seed,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('keys.wiggle', <String, Object?>{
     'apply': apply,
     'noise': noise,
     'dimensions': dimensions,

@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `scopes` commands.
 final class ScopesCommands {
@@ -53,6 +54,41 @@ final class ScopesCommands {
     },
     extra: extra,
   );
+
+  /// Video Scopes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, time?|frame?, scope?: waveformRgb|waveformLuma|waveformYc|vectorscopeYuv|vectorscopeHls|histogram|paradeRgb|paradeYuv, standard?: rec601|rec709|rec2020, float?, clamp?, size?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [time]: The key `time`: time?|frame?
+  /// - [frame]: The key `frame`: time?|frame?
+  /// - [scope]: The key `scope`: scope?: waveformRgb|waveformLuma|waveformYc|vectorscopeYuv|vectorscopeHls|histogram|paradeRgb|paradeYuv
+  /// - [standard]: The key `standard`: standard?: rec601|rec709|rec2020
+  /// - [float]: The key `float`: float?
+  /// - [clamp]: The key `clamp`: clamp?
+  /// - [size]: The key `size`: size?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep analyzeStep({
+    Object? comp,
+    Object? time,
+    Object? frame,
+    ScopesAnalyzeScope? scope,
+    ScopesAnalyzeStandard? standard,
+    Object? float,
+    Object? clamp,
+    Object? size,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('scopes.analyze', <String, Object?>{
+    'comp': comp,
+    'time': time,
+    'frame': frame,
+    'scope': scope,
+    'standard': standard,
+    'float': float,
+    'clamp': clamp,
+    'size': size,
+  }, extra: extra);
 }
 
 /// The `scopes` commands.

@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 import 'shape_dashes_commands.dart';
 import 'shape_stroke_commands.dart';
 
@@ -58,6 +59,38 @@ final class ShapeCommands {
     },
     extra: extra,
   );
+
+  /// Fill and Stroke. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, fillType?: none|solid|linear|radial, strokeType?, fill?: color, stroke?: color, strokeWidth?, merge?} → {fill, stroke, strokeWidth, fillType, strokeType} (first layer)
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [fillType]: The key `fillType`: fillType?: none|solid|linear|radial
+  /// - [strokeType]: The key `strokeType`: strokeType?
+  /// - [fill]: The key `fill`: fill?: color
+  /// - [stroke]: The key `stroke`: stroke?: color
+  /// - [strokeWidth]: The key `strokeWidth`: strokeWidth?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fillStrokeStep({
+    Object? layers,
+    ShapeFillStrokeFillType? fillType,
+    Object? strokeType,
+    Object? fill,
+    Object? stroke,
+    Object? strokeWidth,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shape.fillStroke', <String, Object?>{
+    'layers': layers,
+    'fillType': fillType,
+    'strokeType': strokeType,
+    'fill': fill,
+    'stroke': stroke,
+    'strokeWidth': strokeWidth,
+    'merge': merge,
+  }, extra: extra);
 
   /// Pen Tool (Shape Path).
   ///
@@ -119,6 +152,65 @@ final class ShapeCommands {
         'strokeWidth': strokeWidth,
         'name': name,
       }, extra: extra);
+
+  /// Pen Tool (Shape Path). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, vertices: \[\[x,y\]…\], inTangents?, outTangents?, closed?, space?: comp|layer, fill?: \[r,g,b\]|#hex|false, fillType?, fillBlend?, fillOpacity?, stroke?, strokeType?, strokeBlend?, strokeOpacity?, strokeWidth? (default the Tools bar's, shape.toolOptions), name?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [vertices]: The key `vertices`: vertices: \[\[x,y\]…\]
+  /// - [inTangents]: The key `inTangents`: inTangents?
+  /// - [outTangents]: The key `outTangents`: outTangents?
+  /// - [closed]: The key `closed`: closed?
+  /// - [space]: The key `space`: space?: comp|layer
+  /// - [fill]: The key `fill`: fill?: \[r,g,b\]|#hex|false
+  /// - [fillType]: The key `fillType`: fillType?
+  /// - [fillBlend]: The key `fillBlend`: fillBlend?
+  /// - [fillOpacity]: The key `fillOpacity`: fillOpacity?
+  /// - [stroke]: The key `stroke`: stroke?
+  /// - [strokeType]: The key `strokeType`: strokeType?
+  /// - [strokeBlend]: The key `strokeBlend`: strokeBlend?
+  /// - [strokeOpacity]: The key `strokeOpacity`: strokeOpacity?
+  /// - [strokeWidth]: The key `strokeWidth`: strokeWidth? (default the Tools bar's, shape.toolOptions)
+  /// - [name]: The key `name`: name?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newPathStep({
+    Object? layer,
+    required Object vertices,
+    Object? inTangents,
+    Object? outTangents,
+    Object? closed,
+    ShapeNewPathSpace? space,
+    Object? fill,
+    Object? fillType,
+    Object? fillBlend,
+    Object? fillOpacity,
+    Object? stroke,
+    Object? strokeType,
+    Object? strokeBlend,
+    Object? strokeOpacity,
+    Object? strokeWidth,
+    Object? name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shape.newPath', <String, Object?>{
+    'layer': layer,
+    'vertices': vertices,
+    'inTangents': inTangents,
+    'outTangents': outTangents,
+    'closed': closed,
+    'space': space,
+    'fill': fill,
+    'fillType': fillType,
+    'fillBlend': fillBlend,
+    'fillOpacity': fillOpacity,
+    'stroke': stroke,
+    'strokeType': strokeType,
+    'strokeBlend': strokeBlend,
+    'strokeOpacity': strokeOpacity,
+    'strokeWidth': strokeWidth,
+    'name': name,
+  }, extra: extra);
 
   /// Shape Tool.
   ///
@@ -182,6 +274,62 @@ final class ShapeCommands {
     extra: extra,
   );
 
+  /// Shape Tool. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, kind?: rect|rounded|ellipse|polygon|star, size? \[w,h\], position? \[x,y\] (the centre), space?: comp|layer, name? (a new layer's), fill?, fillType?, fillBlend?, fillOpacity?, stroke?, strokeType?, strokeBlend?, strokeOpacity?, strokeWidth? (default the Tools bar's, shape.toolOptions)} → {layer, group}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [kind]: The key `kind`: kind?: rect|rounded|ellipse|polygon|star
+  /// - [size]: The key `size`: size? \[w,h\]
+  /// - [position]: The key `position`: position? \[x,y\] (the centre)
+  /// - [space]: The key `space`: space?: comp|layer
+  /// - [name]: The key `name`: name? (a new layer's)
+  /// - [fill]: The key `fill`: fill?
+  /// - [fillType]: The key `fillType`: fillType?
+  /// - [fillBlend]: The key `fillBlend`: fillBlend?
+  /// - [fillOpacity]: The key `fillOpacity`: fillOpacity?
+  /// - [stroke]: The key `stroke`: stroke?
+  /// - [strokeType]: The key `strokeType`: strokeType?
+  /// - [strokeBlend]: The key `strokeBlend`: strokeBlend?
+  /// - [strokeOpacity]: The key `strokeOpacity`: strokeOpacity?
+  /// - [strokeWidth]: The key `strokeWidth`: strokeWidth? (default the Tools bar's, shape.toolOptions)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newShapeStep({
+    Object? layer,
+    ShapeNewShapeKind? kind,
+    Object? size,
+    Vec2? position,
+    ShapeNewShapeSpace? space,
+    Object? name,
+    Object? fill,
+    Object? fillType,
+    Object? fillBlend,
+    Object? fillOpacity,
+    Object? stroke,
+    Object? strokeType,
+    Object? strokeBlend,
+    Object? strokeOpacity,
+    Object? strokeWidth,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shape.newShape', <String, Object?>{
+    'layer': layer,
+    'kind': kind,
+    'size': size,
+    'position': position,
+    'space': space,
+    'name': name,
+    'fill': fill,
+    'fillType': fillType,
+    'fillBlend': fillBlend,
+    'fillOpacity': fillOpacity,
+    'stroke': stroke,
+    'strokeType': strokeType,
+    'strokeBlend': strokeBlend,
+    'strokeOpacity': strokeOpacity,
+    'strokeWidth': strokeWidth,
+  }, extra: extra);
+
   /// Shape Tool Options.
   ///
   /// The engine describes its parameters as: {createsMask?: bool (Tool Creates Mask with a shape layer selected), fill?: \[r,g,b\]|#hex|false, fillType?: none|solid|linear|radial, fillBlend?: blend mode, fillOpacity? %, stroke?, strokeType?, strokeBlend?, strokeOpacity?, strokeWidth? px, reset?} → the options
@@ -231,6 +379,50 @@ final class ShapeCommands {
     },
     extra: extra,
   );
+
+  /// Shape Tool Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {createsMask?: bool (Tool Creates Mask with a shape layer selected), fill?: \[r,g,b\]|#hex|false, fillType?: none|solid|linear|radial, fillBlend?: blend mode, fillOpacity? %, stroke?, strokeType?, strokeBlend?, strokeOpacity?, strokeWidth? px, reset?} → the options
+  ///
+  /// - [createsMask]: The key `createsMask`: createsMask?: bool (Tool Creates Mask with a shape layer selected)
+  /// - [fill]: The key `fill`: fill?: \[r,g,b\]|#hex|false
+  /// - [fillType]: The key `fillType`: fillType?: none|solid|linear|radial
+  /// - [fillBlend]: The key `fillBlend`: fillBlend?: blend mode
+  /// - [fillOpacity]: The key `fillOpacity`: fillOpacity? %
+  /// - [stroke]: The key `stroke`: stroke?
+  /// - [strokeType]: The key `strokeType`: strokeType?
+  /// - [strokeBlend]: The key `strokeBlend`: strokeBlend?
+  /// - [strokeOpacity]: The key `strokeOpacity`: strokeOpacity?
+  /// - [strokeWidth]: The key `strokeWidth`: strokeWidth? px
+  /// - [reset]: The key `reset`: reset?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep toolOptionsStep({
+    bool? createsMask,
+    Object? fill,
+    ShapeToolOptionsFillType? fillType,
+    Object? fillBlend,
+    Object? fillOpacity,
+    Object? stroke,
+    Object? strokeType,
+    Object? strokeBlend,
+    Object? strokeOpacity,
+    num? strokeWidth,
+    Object? reset,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shape.toolOptions', <String, Object?>{
+    'createsMask': createsMask,
+    'fill': fill,
+    'fillType': fillType,
+    'fillBlend': fillBlend,
+    'fillOpacity': fillOpacity,
+    'stroke': stroke,
+    'strokeType': strokeType,
+    'strokeBlend': strokeBlend,
+    'strokeOpacity': strokeOpacity,
+    'strokeWidth': strokeWidth,
+    'reset': reset,
+  }, extra: extra);
 }
 
 /// The `shape` commands.

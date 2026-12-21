@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `layer.style` commands.
 final class LayerStyleCommands {
@@ -40,6 +41,29 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Add Layer Style. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {style: dropShadow|innerShadow|outerGlow|innerGlow|bevelEmboss|satin|colorOverlay|gradientOverlay|stroke (or display name), or blendingOptions (the Layer Styles group with Blending Options only), layers?, merge?}
+  ///
+  /// - [style]: The key `style`: style: dropShadow|innerShadow|outerGlow|innerGlow|bevelEmboss|satin|colorOverlay|gradientOverlay|stroke (or display name)
+  /// - [or]: The key `or`: or blendingOptions (the Layer Styles group with Blending Options only)
+  /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addStep({
+    required Object style,
+    required Object or,
+    Object? layers,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.add', <String, Object?>{
+    'style': style,
+    'or': or,
+    'layers': layers,
+    'merge': merge,
+  }, extra: extra);
+
   /// Bevel and Emboss.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -58,6 +82,20 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Bevel and Emboss. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep bevelEmbossStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.bevelEmboss', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Color Overlay.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -71,6 +109,22 @@ final class LayerStyleCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'layer.style.colorOverlay',
+    <String, Object?>{'layers': layers},
+    extra: extra,
+  );
+
+  /// Color Overlay. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep colorOverlayStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'layer.style.colorOverlay',
     <String, Object?>{'layers': layers},
     extra: extra,
@@ -94,6 +148,22 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Convert to Editable Styles. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep convertToEditableStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'layer.style.convertToEditable',
+    <String, Object?>{'layers': layers},
+    extra: extra,
+  );
+
   /// Drop Shadow.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -111,6 +181,20 @@ final class LayerStyleCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Drop Shadow. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep dropShadowStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.dropShadow', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Global Light.
   ///
@@ -141,6 +225,29 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Global Light. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, angle? (deg), altitude? (deg, 0..90), time? (s)} — no values returns the current setting
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [angle]: The key `angle`: angle? (deg)
+  /// - [altitude]: The key `altitude`: altitude? (deg, 0..90)
+  /// - [time]: The key `time`: time? (s)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep globalLightStep({
+    Object? comp,
+    num? angle,
+    Object? altitude,
+    num? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.globalLight', <String, Object?>{
+    'comp': comp,
+    'angle': angle,
+    'altitude': altitude,
+    'time': time,
+  }, extra: extra);
+
   /// Gradient Overlay.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -154,6 +261,22 @@ final class LayerStyleCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'layer.style.gradientOverlay',
+    <String, Object?>{'layers': layers},
+    extra: extra,
+  );
+
+  /// Gradient Overlay. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep gradientOverlayStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'layer.style.gradientOverlay',
     <String, Object?>{'layers': layers},
     extra: extra,
@@ -177,6 +300,20 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Inner Glow. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep innerGlowStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.innerGlow', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Inner Shadow.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -195,6 +332,20 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Inner Shadow. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep innerShadowStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.innerShadow', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// List Layer Styles.
   ///
   /// The engine describes its parameters as: {layer?}
@@ -212,6 +363,20 @@ final class LayerStyleCommands {
     <String, Object?>{'layer': layer},
     extra: extra,
   );
+
+  /// List Layer Styles. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.list', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
 
   /// Layer Style Options.
   ///
@@ -233,6 +398,23 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Layer Style Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, style?: blendingOptions|dropShadow|…}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [style]: The key `style`: style?: blendingOptions|dropShadow|…
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep optionsStep({
+    Object? layer,
+    Object? style,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.options', <String, Object?>{
+    'layer': layer,
+    'style': style,
+  }, extra: extra);
+
   /// Outer Glow.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -250,6 +432,20 @@ final class LayerStyleCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Outer Glow. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep outerGlowStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.outerGlow', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Remove Layer Style.
   ///
@@ -271,6 +467,23 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Remove Layer Style. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, style: id|name|uid|layerStyles}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [style]: The key `style`: style: id|name|uid|layerStyles
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStep({
+    Object? layer,
+    required Object style,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.remove', <String, Object?>{
+    'layer': layer,
+    'style': style,
+  }, extra: extra);
+
   /// Remove All.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -288,6 +501,20 @@ final class LayerStyleCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Remove All. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeAllStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.removeAll', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Satin.
   ///
@@ -307,6 +534,20 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Satin. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep satinStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.satin', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Show All.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -325,6 +566,20 @@ final class LayerStyleCommands {
     extra: extra,
   );
 
+  /// Show All. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep showAllStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.showAll', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Stroke.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -342,6 +597,20 @@ final class LayerStyleCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Stroke. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep strokeStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.stroke', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Toggle Layer Style.
   ///
@@ -364,4 +633,24 @@ final class LayerStyleCommands {
     <String, Object?>{'layer': layer, 'style': style, 'value': value},
     extra: extra,
   );
+
+  /// Toggle Layer Style. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, style: id|name|uid|layerStyles, value?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [style]: The key `style`: style: id|name|uid|layerStyles
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep toggleStep({
+    Object? layer,
+    required Object style,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.style.toggle', <String, Object?>{
+    'layer': layer,
+    'style': style,
+    'value': value,
+  }, extra: extra);
 }

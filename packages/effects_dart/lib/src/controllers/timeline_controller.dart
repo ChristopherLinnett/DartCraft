@@ -1,9 +1,11 @@
 // The calls and the gestures a timeline is built from: moving, trimming, splitting and
 // reordering layers.
 
-import '../generated/engine_command_ids.dart';
+import '../generated/comp_commands.dart';
+import '../generated/edit_commands.dart';
 import '../generated/engine_commands.dart';
 import '../generated/layer_commands.dart';
+import '../item_reference.dart';
 import '../own_words.dart';
 import '../run_step.dart';
 import '../state/composition_values.dart';
@@ -126,13 +128,8 @@ final class TimelineController extends DocumentController {
   }) async {
     final Object? reply = await engine.engine.batch(
       steps: <RunStep>[
-        RunStep(EngineCommandIds.compOpen, params: inComposition(composition)),
-        RunStep(
-          EngineCommandIds.editSplitLayer,
-          // A step of a batch is data, which no typed call writes: the one key the command takes
-          // is written here.
-          params: <String, Object?>{'layers': layers},
-        ),
+        CompCommands.openStep(comp: ItemReference.id(composition)),
+        EditCommands.splitLayerStep(layers: layers),
       ],
       label: splitStepName,
     );
@@ -329,6 +326,26 @@ final class TimelineController extends DocumentController {
             },
       (List<int> layers, int frames, String undoStep) async {
         final List<int> from = began ?? held;
+        // The drag's change of [ids] by [seconds], made by [command], which is the command's call
+        // or its step: the two take the same keys, so both are given them here, once.
+        R moved<R>(
+          R Function({
+            Object? layers,
+            Object? inDelta,
+            Object? outDelta,
+            Object? merge,
+            Map<String, Object?> extra,
+          })
+          command,
+          List<int> ids,
+          double seconds,
+        ) => command(
+          layers: ids,
+          inDelta: inPoints ? seconds : null,
+          outDelta: inPoints ? null : seconds,
+          merge: undoStep,
+          extra: inComposition(composition),
+        );
         // The layers with as far still to go are sent it together.
         final Map<int, List<int>> toGo = <int, List<int>>{};
         for (int at = 0; at < layers.length; at++) {
@@ -345,28 +362,19 @@ final class TimelineController extends DocumentController {
           await engine.engine.batch(
             steps: <RunStep>[
               for (final MapEntry<int, List<int>> each in toGo.entries)
-                RunStep(
-                  EngineCommandIds.layerTiming,
-                  // A step of a batch is data, which no typed call writes: the keys of the
-                  // call below are written here.
-                  params: <String, Object?>{
-                    ...inComposition(composition),
-                    'layers': each.value,
-                    inPoints ? 'inDelta' : 'outDelta': each.key / frameRate,
-                    'merge': undoStep,
-                  },
+                moved(
+                  LayerCommands.timingStep,
+                  each.value,
+                  each.key / frameRate,
                 ),
             ],
           );
         } else {
           // A drag of no layers sends the value as it is, for the engine to answer.
-          final double amount = (toGo.keys.singleOrNull ?? frames) / frameRate;
-          await engine.layer.timing(
-            layers: layers,
-            inDelta: inPoints ? amount : null,
-            outDelta: inPoints ? null : amount,
-            merge: undoStep,
-            extra: inComposition(composition),
+          await moved(
+            engine.layer.timing,
+            layers,
+            (toGo.keys.singleOrNull ?? frames) / frameRate,
           );
         }
       },

@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `app` commands.
 final class AppCommands {
@@ -29,6 +30,20 @@ final class AppCommands {
     extra: extra,
   );
 
+  /// About EffectCraft. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep aboutStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'app.about',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// App Capabilities.
   ///
   /// The engine describes its parameters as: {} → version, command/effect counts, export formats, parity summary
@@ -40,6 +55,20 @@ final class AppCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'app.capabilities',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// App Capabilities. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → version, command/effect counts, export formats, parity summary
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep capabilitiesStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'app.capabilities',
     <String, Object?>{},
     extra: extra,
@@ -63,6 +92,20 @@ final class AppCommands {
     extra: extra,
   );
 
+  /// Quick Apply. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {query?}
+  ///
+  /// - [query]: The key `query`: query?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep commandPaletteStep({
+    Object? query,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('app.commandPalette', <String, Object?>{
+    'query': query,
+  }, extra: extra);
+
   /// Find.
   ///
   /// The engine describes its parameters as: {query?: string, status?: all|available|missing}
@@ -81,6 +124,23 @@ final class AppCommands {
     'status': status,
   }, extra: extra);
 
+  /// Find. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {query?: string, status?: all|available|missing}
+  ///
+  /// - [query]: The key `query`: query?: string
+  /// - [status]: The key `status`: status?: all|available|missing
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep findStep({
+    String? query,
+    AppFindStatus? status,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('app.find', <String, Object?>{
+    'query': query,
+    'status': status,
+  }, extra: extra);
+
   /// GPU Information.
   ///
   /// The engine describes its parameters as: {}
@@ -92,6 +152,20 @@ final class AppCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'app.gpuInfo',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// GPU Information. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep gpuInfoStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'app.gpuInfo',
     <String, Object?>{},
     extra: extra,
@@ -113,6 +187,17 @@ final class AppCommands {
     extra: extra,
   );
 
+  /// Hide EffectCraft. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep hideStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('app.hide', <String, Object?>{}, extra: extra);
+
   /// Hide Others.
   ///
   /// The engine describes its parameters as: {}
@@ -124,6 +209,20 @@ final class AppCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'app.hideOthers',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Hide Others. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep hideOthersStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'app.hideOthers',
     <String, Object?>{},
     extra: extra,
@@ -145,6 +244,20 @@ final class AppCommands {
     extra: extra,
   );
 
+  /// Keyboard Shortcuts. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep keyboardShortcutsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'app.keyboardShortcuts',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Quit EffectCraft.
   ///
   /// The engine describes its parameters as: {}
@@ -160,6 +273,17 @@ final class AppCommands {
     <String, Object?>{},
     extra: extra,
   );
+
+  /// Quit EffectCraft. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep quitStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('app.quit', <String, Object?>{}, extra: extra);
 
   /// Settings.
   ///
@@ -179,6 +303,20 @@ final class AppCommands {
     extra: extra,
   );
 
+  /// Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {page?: general|startup|project|composition|previews|appearance|grids|labels|type|import|export|audio|disk|memory|video|3d|scripting}
+  ///
+  /// - [page]: The key `page`: page?: general|startup|project|composition|previews|appearance|grids|labels|type|import|export|audio|disk|memory|video|3d|scripting
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep settingsStep({
+    Object? page,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('app.settings', <String, Object?>{
+    'page': page,
+  }, extra: extra);
+
   /// Show All.
   ///
   /// The engine describes its parameters as: {}
@@ -190,6 +328,20 @@ final class AppCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'app.showAll',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Show All. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep showAllStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'app.showAll',
     <String, Object?>{},
     extra: extra,
@@ -212,6 +364,20 @@ final class AppCommands {
     <String, Object?>{'kind': kind},
     extra: extra,
   );
+
+  /// Templates. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind: renderSettings|outputModule}
+  ///
+  /// - [kind]: The key `kind`: kind: renderSettings|outputModule
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep templatesStep({
+    required AppTemplatesKind kind,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('app.templates', <String, Object?>{
+    'kind': kind,
+  }, extra: extra);
 }
 
 /// The `app` commands.

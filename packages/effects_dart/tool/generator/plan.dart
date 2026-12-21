@@ -148,6 +148,28 @@ final class PlannedMethod {
   final List<PlannedParam> params;
 }
 
+/// One command's typed step: a static method of the class of the namespace
+/// the model lists the command in, which takes the keys the command's call
+/// takes and answers the step that call would send, making no call.
+final class PlannedStep {
+  /// A step.
+  const PlannedStep({
+    required this.name,
+    required this.inBatch,
+    required this.method,
+  });
+
+  /// The step's name.
+  final String name;
+
+  /// Whether the engine's batch command takes the step, or `run` alone.
+  final bool inBatch;
+
+  /// The command whose step it is: its id, its documentation and its
+  /// parameters.
+  final PlannedMethod method;
+}
+
 /// One word of an open enum.
 final class PlannedCase {
   /// A case.
@@ -219,6 +241,7 @@ final class PlannedNamespace {
     required this.callMethod,
     required this.callTypesFrom,
     required this.methods,
+    required this.steps,
     required this.enums,
     required this.exposesEngine,
   });
@@ -254,6 +277,11 @@ final class PlannedNamespace {
 
   /// Its methods.
   final List<PlannedMethod> methods;
+
+  /// The typed step of each command the model lists in it, in the model's
+  /// order: those of [methods], and the step of a command whose call is the
+  /// call of the namespace below of its name, whose class holds the call.
+  final List<PlannedStep> steps;
 
   /// Its enums.
   final List<PlannedEnum> enums;
@@ -536,19 +564,36 @@ PlannedNamespace _planNamespace(
     childNames.add(name);
   }
   final List<PlannedMethod> methods = <PlannedMethod>[];
+  final List<PlannedStep> steps = <PlannedStep>[];
   for (final MethodModel method in namespace.methods) {
     _requireMemberName(method.name, 'the name of command `${method.id}`');
     final String name = escapeName(method.name);
+    final PlannedMethod planned = _planMethod(model, namespace, method, name);
     // A method of the name of a namespace below it keeps its place on that
-    // namespace's instance, which is called.
-    if (childNames.contains(name)) continue;
+    // namespace's instance, which is called. Its step is static, so it stays
+    // in this class, beside the steps of the namespace's other commands.
+    if (!childNames.contains(name)) {
+      _claim(
+        members,
+        name,
+        'command `${method.id}`',
+        where: '`${namespace.path}`',
+      );
+      methods.add(planned);
+    }
+    // A class cannot declare a static member and an instance member of one
+    // name, so a step claims its name among every member of the class.
+    _requireMemberName(method.step, 'the step of command `${method.id}`');
+    final String step = escapeName(method.step);
     _claim(
       members,
-      name,
-      'command `${method.id}`',
+      step,
+      'the step of command `${method.id}`',
       where: '`${namespace.path}`',
     );
-    methods.add(_planMethod(model, namespace, method, name));
+    steps.add(
+      PlannedStep(name: step, inBatch: method.inBatch, method: planned),
+    );
   }
   return PlannedNamespace(
     path: namespace.path,
@@ -568,6 +613,7 @@ PlannedNamespace _planNamespace(
     callMethod: call?.method,
     callTypesFrom: call?.typesFrom,
     methods: methods,
+    steps: steps,
     enums: <PlannedEnum>[
       for (final EnumModel each in namespace.enums)
         _planEnum(namespace, each, scope),

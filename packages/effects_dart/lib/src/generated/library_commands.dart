@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `library` commands.
 final class LibraryCommands {
@@ -33,6 +34,26 @@ final class LibraryCommands {
     extra: extra,
   );
 
+  /// Plug-in Library. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {query?, tag?, installed?: bool} → {catalog, fetched, packages: \[{id, name, author, description, license, repo, tags, latest, effects, installed, updateAvailable, needsNewerApp, loaded, restartNeeded, video, previewed, unlisted?}\], tags, busy, error, folder, available}
+  ///
+  /// - [query]: The key `query`: query?
+  /// - [tag]: The key `tag`: tag?
+  /// - [installed]: The key `installed`: installed?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Object? query,
+    Object? tag,
+    bool? installed,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('library.list', <String, Object?>{
+    'query': query,
+    'tag': tag,
+    'installed': installed,
+  }, extra: extra);
+
   /// Missing Effects in the Plug-in Library.
   ///
   /// The engine describes its parameters as: {} → {effects: \[{effect, packages: \[package id\]}\]} — effects the project uses that aren't installed, and the catalog packages that provide them
@@ -44,6 +65,20 @@ final class LibraryCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'library.missing',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Missing Effects in the Plug-in Library. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → {effects: \[{effect, packages: \[package id\]}\]} — effects the project uses that aren't installed, and the catalog packages that provide them
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep missingStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'library.missing',
     <String, Object?>{},
     extra: extra,

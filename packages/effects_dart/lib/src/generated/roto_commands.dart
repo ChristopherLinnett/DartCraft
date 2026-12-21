@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 import 'roto_model_commands.dart';
 
 /// The `roto` commands.
@@ -28,6 +29,20 @@ final class RotoCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'roto.cancel',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Stop Roto Brush. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cancelStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'roto.cancel',
     <String, Object?>{},
     extra: extra,
@@ -65,6 +80,32 @@ final class RotoCommands {
     extra: extra,
   );
 
+  /// Remove Roto Brush Strokes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?, frame? (only this layer frame), kind?, object? (only this object's strokes)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [frame]: The key `frame`: frame? (only this layer frame)
+  /// - [kind]: The key `kind`: kind?
+  /// - [object]: The key `object`: object? (only this object's strokes)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep clearStrokesStep({
+    Object? layer,
+    Object? effect,
+    Object? frame,
+    Object? kind,
+    Object? object,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.clearStrokes', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'frame': frame,
+    'kind': kind,
+    'object': object,
+  }, extra: extra);
+
   /// Freeze.
   ///
   /// The engine describes its parameters as: {layer?, effect?, wait?}
@@ -86,6 +127,26 @@ final class RotoCommands {
     'wait': wait,
   }, extra: extra);
 
+  /// Freeze. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?, wait?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep freezeStep({
+    Object? layer,
+    Object? effect,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.freeze', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'wait': wait,
+  }, extra: extra);
+
   /// Roto Brush Models.
   ///
   /// The engine describes its parameters as: {}
@@ -97,6 +158,20 @@ final class RotoCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'roto.models',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Roto Brush Models. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep modelsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'roto.models',
     <String, Object?>{},
     extra: extra,
@@ -139,6 +214,41 @@ final class RotoCommands {
         'object': object,
       }, extra: extra);
 
+  /// Roto Brush Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {diameter?, refineDiameter?, view?: alphaBoundary|alpha|alphaOverlay|none, overlayColor?: \[r,g,b\], overlayOpacity?, boundaryColor?: \[r,g,b\], autoPropagate?, object? (the object new strokes belong to, 0–31)}
+  ///
+  /// - [diameter]: The key `diameter`: diameter?
+  /// - [refineDiameter]: The key `refineDiameter`: refineDiameter?
+  /// - [view]: The key `view`: view?: alphaBoundary|alpha|alphaOverlay|none
+  /// - [overlayColor]: The key `overlayColor`: overlayColor?: \[r,g,b\]
+  /// - [overlayOpacity]: The key `overlayOpacity`: overlayOpacity?
+  /// - [boundaryColor]: The key `boundaryColor`: boundaryColor?: \[r,g,b\]
+  /// - [autoPropagate]: The key `autoPropagate`: autoPropagate?
+  /// - [object]: The key `object`: object? (the object new strokes belong to, 0–31)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep optionsStep({
+    Object? diameter,
+    Object? refineDiameter,
+    RotoOptionsView? view,
+    Object? overlayColor,
+    Object? overlayOpacity,
+    Object? boundaryColor,
+    Object? autoPropagate,
+    Object? object,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.options', <String, Object?>{
+    'diameter': diameter,
+    'refineDiameter': refineDiameter,
+    'view': view,
+    'overlayColor': overlayColor,
+    'overlayOpacity': overlayOpacity,
+    'boundaryColor': boundaryColor,
+    'autoPropagate': autoPropagate,
+    'object': object,
+  }, extra: extra);
+
   /// Propagate Roto Brush.
   ///
   /// The engine describes its parameters as: {layer?, effect?, direction?: forward|backward|both, to? (layer frame: extend the span), wait?: block until done}
@@ -171,6 +281,32 @@ final class RotoCommands {
     extra: extra,
   );
 
+  /// Propagate Roto Brush. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?, direction?: forward|backward|both, to? (layer frame: extend the span), wait?: block until done}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [direction]: The key `direction`: direction?: forward|backward|both
+  /// - [to]: The key `to`: to? (layer frame: extend the span)
+  /// - [wait]: The key `wait`: wait?: block until done
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep propagateStep({
+    Object? layer,
+    Object? effect,
+    RotoPropagateDirection? direction,
+    Object? to,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.propagate', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'direction': direction,
+    'to': to,
+    'wait': wait,
+  }, extra: extra);
+
   /// Set Segmentation Span.
   ///
   /// The engine describes its parameters as: {layer?, effect?, start?, end? (layer frames)}
@@ -189,6 +325,29 @@ final class RotoCommands {
     Object? end,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'roto.span', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'start': start,
+    'end': end,
+  }, extra: extra);
+
+  /// Set Segmentation Span. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?, start?, end? (layer frames)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [start]: The key `start`: start?
+  /// - [end]: The key `end`: end? (layer frames)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep spanStep({
+    Object? layer,
+    Object? effect,
+    Object? start,
+    Object? end,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.span', <String, Object?>{
     'layer': layer,
     'effect': effect,
     'start': start,
@@ -217,6 +376,35 @@ final class RotoCommands {
     Object? compareTo,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'roto.status', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'frame': frame,
+    'matte': matte,
+    'compute': compute,
+    'compareTo': compareTo,
+  }, extra: extra);
+
+  /// Roto Brush Status. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?, frame? (layer frame: also report its matte), matte?: include the matte (RLE, base64), compute?: compute the frame if needed, compareTo?: RLE matte to report the IoU against}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [frame]: The key `frame`: frame? (layer frame: also report its matte)
+  /// - [matte]: The key `matte`: matte?: include the matte (RLE, base64)
+  /// - [compute]: The key `compute`: compute?: compute the frame if needed
+  /// - [compareTo]: The key `compareTo`: compareTo?: RLE matte to report the IoU against
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep statusStep({
+    Object? layer,
+    Object? effect,
+    Object? frame,
+    Object? matte,
+    Object? compute,
+    Object? compareTo,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.status', <String, Object?>{
     'layer': layer,
     'effect': effect,
     'frame': frame,
@@ -258,6 +446,38 @@ final class RotoCommands {
     'object': object,
   }, extra: extra);
 
+  /// Roto Brush Stroke. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, kind?: fg|bg|refine|refineErase, points: \[\[x, y\], …\] (layer pixels), frame? (layer frame; default current), radius? (layer px; default the tool's diameter / 2), effect?, object? (0–31; default the current object: with a tracker each object is followed on its own and the mattes are united)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [kind]: The key `kind`: kind?: fg|bg|refine|refineErase
+  /// - [points]: The key `points`: points: \[\[x, y\], …\] (layer pixels)
+  /// - [frame]: The key `frame`: frame? (layer frame; default current)
+  /// - [radius]: The key `radius`: radius? (layer px; default the tool's diameter / 2)
+  /// - [effect]: The key `effect`: effect?
+  /// - [object]: The key `object`: object? (0–31; default the current object: with a tracker each object is followed on its own and the mattes are united)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep strokeStep({
+    Object? layer,
+    RotoStrokeKind? kind,
+    required Object points,
+    Object? frame,
+    Object? radius,
+    Object? effect,
+    Object? object,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.stroke', <String, Object?>{
+    'layer': layer,
+    'kind': kind,
+    'points': points,
+    'frame': frame,
+    'radius': radius,
+    'effect': effect,
+    'object': object,
+  }, extra: extra);
+
   /// Unfreeze.
   ///
   /// The engine describes its parameters as: {layer?, effect?}
@@ -277,6 +497,23 @@ final class RotoCommands {
     <String, Object?>{'layer': layer, 'effect': effect},
     extra: extra,
   );
+
+  /// Unfreeze. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep unfreezeStep({
+    Object? layer,
+    Object? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.unfreeze', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
 }
 
 /// The `roto` commands.

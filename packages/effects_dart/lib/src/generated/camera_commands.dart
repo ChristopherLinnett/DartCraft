@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `camera` commands.
 final class CameraCommands {
@@ -36,6 +37,26 @@ final class CameraCommands {
     extra: extra,
   );
 
+  /// Analyze. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?: uid|name|index, wait?: block until done}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?: uid|name|index
+  /// - [wait]: The key `wait`: wait?: block until done
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep analyzeStep({
+    Object? layer,
+    ItemReference? effect,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.analyze', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'wait': wait,
+  }, extra: extra);
+
   /// Cancel.
   ///
   /// The engine describes its parameters as: {}
@@ -47,6 +68,20 @@ final class CameraCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'camera.cancel',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Cancel. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cancelStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'camera.cancel',
     <String, Object?>{},
     extra: extra,
@@ -71,6 +106,23 @@ final class CameraCommands {
     <String, Object?>{'layer': layer, 'effect': effect},
     extra: extra,
   );
+
+  /// Create Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep createStep({
+    Object? layer,
+    Object? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.create', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
 
   /// Create from Camera Solve.
   ///
@@ -107,6 +159,35 @@ final class CameraCommands {
     extra: extra,
   );
 
+  /// Create from Camera Solve. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind: text|solid|null|shadowCatcher|camera, points?: \[id\] (default: selected), target?: {center, normal, size?} (comp world), multiple?, layer?, effect?}
+  ///
+  /// - [kind]: The key `kind`: kind: text|solid|null|shadowCatcher|camera
+  /// - [points]: The key `points`: points?: \[id\] (default: selected)
+  /// - [target]: The key `target`: target?: {center, normal, size?} (comp world)
+  /// - [multiple]: The key `multiple`: multiple?
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep createFromSolveStep({
+    required Object kind,
+    Object? points,
+    Object? target,
+    Object? multiple,
+    Object? layer,
+    Object? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.createFromSolve', <String, Object?>{
+    'kind': kind,
+    'points': points,
+    'target': target,
+    'multiple': multiple,
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
+
   /// Delete Selected Points.
   ///
   /// The engine describes its parameters as: {points?: \[id\] (default: selected), layer?, effect?, wait?}
@@ -135,6 +216,29 @@ final class CameraCommands {
     },
     extra: extra,
   );
+
+  /// Delete Selected Points. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {points?: \[id\] (default: selected), layer?, effect?, wait?}
+  ///
+  /// - [points]: The key `points`: points?: \[id\] (default: selected)
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deletePointsStep({
+    Object? points,
+    Object? layer,
+    Object? effect,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.deletePoints', <String, Object?>{
+    'points': points,
+    'layer': layer,
+    'effect': effect,
+    'wait': wait,
+  }, extra: extra);
 
   /// Dolly Camera.
   ///
@@ -166,6 +270,35 @@ final class CameraCommands {
         'layer': layer,
         'merge': merge,
       }, extra: extra);
+
+  /// Dolly Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {amount (px, + = forward), mode?: towardsCursor|toCursor|toCameraPoi (alias toCameraTarget; default: along the view axis), cursor? \[x,y\], point? \[x,y,z\], layer?, merge?} — returns `pivot` (null: the point of interest or, without mode, the view axis)
+  ///
+  /// - [amount]: The key `amount`: amount (px, + = forward)
+  /// - [mode]: The key `mode`: mode?: towardsCursor|toCursor|toCameraPoi (alias toCameraTarget; default: along the view axis)
+  /// - [cursor]: The key `cursor`: cursor? \[x,y\]
+  /// - [point]: The key `point`: point? \[x,y,z\]
+  /// - [layer]: The key `layer`: layer?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep dollyStep({
+    required Object amount,
+    CameraDollyMode? mode,
+    Vec2? cursor,
+    Vec3? point,
+    Object? layer,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.dolly', <String, Object?>{
+    'amount': amount,
+    'mode': mode,
+    'cursor': cursor,
+    'point': point,
+    'layer': layer,
+    'merge': merge,
+  }, extra: extra);
 
   /// Export Scene to Blender.
   ///
@@ -208,6 +341,41 @@ final class CameraCommands {
     extra: extra,
   );
 
+  /// Export Scene to Blender. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path: .py, comp?, layer?, effect?, sensorWidth?: mm (default 36), unitScale?: Blender units per comp pixel (default 0.01), startFrame?: positive integer (default 1), includePoints?: true}
+  ///
+  /// - [path]: The key `path`: path: .py
+  /// - [comp]: The key `comp`: comp?
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [sensorWidth]: The key `sensorWidth`: sensorWidth?: mm (default 36)
+  /// - [unitScale]: The key `unitScale`: unitScale?: Blender units per comp pixel (default 0.01)
+  /// - [startFrame]: The key `startFrame`: startFrame?: positive integer (default 1)
+  /// - [includePoints]: The key `includePoints`: includePoints?: true
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exportBlenderStep({
+    required Object path,
+    Object? comp,
+    Object? layer,
+    Object? effect,
+    num? sensorWidth,
+    Object? unitScale,
+    Object? startFrame,
+    Object? includePoints,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.exportBlender', <String, Object?>{
+    'path': path,
+    'comp': comp,
+    'layer': layer,
+    'effect': effect,
+    'sensorWidth': sensorWidth,
+    'unitScale': unitScale,
+    'startFrame': startFrame,
+    'includePoints': includePoints,
+  }, extra: extra);
+
   /// Create Cameras from 3D Model.
   ///
   /// The engine describes its parameters as: {comp?, layers?: 3D model layers (default selected)}
@@ -228,6 +396,23 @@ final class CameraCommands {
     extra: extra,
   );
 
+  /// Create Cameras from 3D Model. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layers?: 3D model layers (default selected)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layers]: The key `layers`: layers?: 3D model layers (default selected)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fromModelStep({
+    Object? comp,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.fromModel', <String, Object?>{
+    'comp': comp,
+    'layers': layers,
+  }, extra: extra);
+
   /// Create Camera from 3D View.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -245,6 +430,20 @@ final class CameraCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Create Camera from 3D View. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fromViewStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.fromView', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Link Focus Distance to Layer.
   ///
@@ -268,6 +467,26 @@ final class CameraCommands {
     extra: extra,
   );
 
+  /// Link Focus Distance to Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, camera?, layer?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [camera]: The key `camera`: camera?
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep linkFocusToLayerStep({
+    Object? comp,
+    Object? camera,
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.linkFocusToLayer', <String, Object?>{
+    'comp': comp,
+    'camera': camera,
+    'layer': layer,
+  }, extra: extra);
+
   /// Link Focus Distance to Point of Interest.
   ///
   /// The engine describes its parameters as: {comp?, camera?}
@@ -287,6 +506,23 @@ final class CameraCommands {
     <String, Object?>{'comp': comp, 'camera': camera},
     extra: extra,
   );
+
+  /// Link Focus Distance to Point of Interest. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, camera?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [camera]: The key `camera`: camera?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep linkFocusToPoiStep({
+    Object? comp,
+    Object? camera,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.linkFocusToPoi', <String, Object?>{
+    'comp': comp,
+    'camera': camera,
+  }, extra: extra);
 
   /// Orbit Camera.
   ///
@@ -328,6 +564,44 @@ final class CameraCommands {
         'merge': merge,
       }, extra: extra);
 
+  /// Orbit Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {yaw|dx deg, pitch|dy deg, mode?: aroundCursor|aroundScene|aroundCameraPoi (default; alias aroundCameraTarget), cursor? \[x,y\] comp px, point? \[x,y,z\] pivot, layer?, merge?} — current 3D view (camera layer in Active Camera); returns `pivot`, the world point used (null when the tool works about the point of interest)
+  ///
+  /// - [yaw]: The key `yaw`: yaw|dx deg
+  /// - [dx]: The key `dx`: yaw|dx deg
+  /// - [pitch]: The key `pitch`: pitch|dy deg
+  /// - [dy]: The key `dy`: pitch|dy deg
+  /// - [mode]: The key `mode`: mode?: aroundCursor|aroundScene|aroundCameraPoi (default; alias aroundCameraTarget)
+  /// - [cursor]: The key `cursor`: cursor? \[x,y\] comp px
+  /// - [point]: The key `point`: point? \[x,y,z\] pivot
+  /// - [layer]: The key `layer`: layer?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep orbitStep({
+    Object? yaw,
+    Object? dx,
+    Object? pitch,
+    Object? dy,
+    CameraOrbitMode? mode,
+    Object? cursor,
+    Object? point,
+    Object? layer,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.orbit', <String, Object?>{
+    'yaw': yaw,
+    'dx': dx,
+    'pitch': pitch,
+    'dy': dy,
+    'mode': mode,
+    'cursor': cursor,
+    'point': point,
+    'layer': layer,
+    'merge': merge,
+  }, extra: extra);
+
   /// Create Orbit Null.
   ///
   /// The engine describes its parameters as: {comp?, layer?: camera (default selected/active)}
@@ -347,6 +621,23 @@ final class CameraCommands {
     <String, Object?>{'comp': comp, 'layer': layer},
     extra: extra,
   );
+
+  /// Create Orbit Null. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layer?: camera (default selected/active)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layer]: The key `layer`: layer?: camera (default selected/active)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep orbitNullStep({
+    Object? comp,
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.orbitNull', <String, Object?>{
+    'comp': comp,
+    'layer': layer,
+  }, extra: extra);
 
   /// Pan Camera.
   ///
@@ -381,6 +672,38 @@ final class CameraCommands {
     'merge': merge,
   }, extra: extra);
 
+  /// Pan Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {dx, dy (comp px), mode?: underCursor|cameraPoi (default; alias toCameraTarget), cursor? \[x,y\], point? \[x,y,z\], layer?, merge?} — returns `pivot` (null: the point of interest)
+  ///
+  /// - [dx]: The key `dx`: dx
+  /// - [dy]: The key `dy`: dy (comp px)
+  /// - [mode]: The key `mode`: mode?: underCursor|cameraPoi (default; alias toCameraTarget)
+  /// - [cursor]: The key `cursor`: cursor? \[x,y\]
+  /// - [point]: The key `point`: point? \[x,y,z\]
+  /// - [layer]: The key `layer`: layer?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep panStep({
+    required Object dx,
+    required Object dy,
+    CameraPanMode? mode,
+    Vec2? cursor,
+    Vec3? point,
+    Object? layer,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.pan', <String, Object?>{
+    'dx': dx,
+    'dy': dy,
+    'mode': mode,
+    'cursor': cursor,
+    'point': point,
+    'layer': layer,
+    'merge': merge,
+  }, extra: extra);
+
   /// 3D Camera Tracker Points.
   ///
   /// The engine describes its parameters as: {layer?, effect?, time?: comp seconds} → visible solved points
@@ -402,6 +725,26 @@ final class CameraCommands {
     <String, Object?>{'layer': layer, 'effect': effect, 'time': time},
     extra: extra,
   );
+
+  /// 3D Camera Tracker Points. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?, time?: comp seconds} → visible solved points
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [time]: The key `time`: time?: comp seconds
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pointsStep({
+    Object? layer,
+    Object? effect,
+    Object? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.points', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'time': time,
+  }, extra: extra);
 
   /// Select Track Points.
   ///
@@ -425,6 +768,26 @@ final class CameraCommands {
     extra: extra,
   );
 
+  /// Select Track Points. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {points: \[id\], add?, toggle?}
+  ///
+  /// - [points]: The key `points`: points: \[id\]
+  /// - [add]: The key `add`: add?
+  /// - [toggle]: The key `toggle`: toggle?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectPointsStep({
+    required Object points,
+    Object? add,
+    Object? toggle,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.selectPoints', <String, Object?>{
+    'points': points,
+    'add': add,
+    'toggle': toggle,
+  }, extra: extra);
+
   /// Set Focus Distance to Layer.
   ///
   /// The engine describes its parameters as: {comp?, camera?, layer?}
@@ -446,6 +809,26 @@ final class CameraCommands {
     <String, Object?>{'comp': comp, 'camera': camera, 'layer': layer},
     extra: extra,
   );
+
+  /// Set Focus Distance to Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, camera?, layer?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [camera]: The key `camera`: camera?
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setFocusToLayerStep({
+    Object? comp,
+    Object? camera,
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.setFocusToLayer', <String, Object?>{
+    'comp': comp,
+    'camera': camera,
+    'layer': layer,
+  }, extra: extra);
 
   /// Set Ground Plane and Origin.
   ///
@@ -469,6 +852,26 @@ final class CameraCommands {
     extra: extra,
   );
 
+  /// Set Ground Plane and Origin. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {points?: \[id\] (default: selected), layer?, effect?}
+  ///
+  /// - [points]: The key `points`: points?: \[id\] (default: selected)
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setGroundPlaneStep({
+    Object? points,
+    Object? layer,
+    Object? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.setGroundPlane', <String, Object?>{
+    'points': points,
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
+
   /// 3D Camera Tracker Status.
   ///
   /// The engine describes its parameters as: {layer?, effect?}
@@ -488,6 +891,23 @@ final class CameraCommands {
     <String, Object?>{'layer': layer, 'effect': effect},
     extra: extra,
   );
+
+  /// 3D Camera Tracker Status. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep solveStatusStep({
+    Object? layer,
+    Object? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.solveStatus', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
 
   /// Create Stereo 3D Rig.
   ///
@@ -526,6 +946,38 @@ final class CameraCommands {
     },
     extra: extra,
   );
+
+  /// Create Stereo 3D Rig. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, configuration?: stereoPair|centerRight|centerLeft, sceneDepth? (% of comp width, default 3), convergence?: bool, convergenceOf?: poi|zoom, zOffset?, view3d?: 3D Glasses view index (default 5 Balanced Colored Red Blue)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [configuration]: The key `configuration`: configuration?: stereoPair|centerRight|centerLeft
+  /// - [sceneDepth]: The key `sceneDepth`: sceneDepth? (% of comp width, default 3)
+  /// - [convergence]: The key `convergence`: convergence?: bool
+  /// - [convergenceOf]: The key `convergenceOf`: convergenceOf?: poi|zoom
+  /// - [zOffset]: The key `zOffset`: zOffset?
+  /// - [view3d]: The key `view3d`: view3d?: 3D Glasses view index (default 5 Balanced Colored Red Blue)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stereoRigStep({
+    Object? comp,
+    CameraStereoRigConfiguration? configuration,
+    Object? sceneDepth,
+    bool? convergence,
+    CameraStereoRigConvergenceOf? convergenceOf,
+    Object? zOffset,
+    Object? view3d,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('camera.stereoRig', <String, Object?>{
+    'comp': comp,
+    'configuration': configuration,
+    'sceneDepth': sceneDepth,
+    'convergence': convergence,
+    'convergenceOf': convergenceOf,
+    'zOffset': zOffset,
+    'view3d': view3d,
+  }, extra: extra);
 }
 
 /// The `camera` commands.

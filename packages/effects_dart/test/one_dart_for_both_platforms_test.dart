@@ -21,7 +21,7 @@ import 'support/workbench.dart';
 /// integration tests, and the controllers they run.
 const List<String> oneDartFolders = <String>[
   'example/integration_test',
-  'lib/src/controllers',
+  controllersFolder,
 ];
 
 /// The library of Flutter's foundation that says which platform the code runs on: every name it

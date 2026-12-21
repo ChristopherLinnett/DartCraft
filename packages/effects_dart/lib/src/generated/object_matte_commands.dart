@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `objectMatte` commands.
 final class ObjectMatteCommands {
@@ -54,6 +55,41 @@ final class ObjectMatteCommands {
     extra: extra,
   );
 
+  /// Object Matte. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect? (uid: re-prompt this Object Matte instead of adding one), point: \[x, y\] (layer pixels: the object), box?: \[x0, y0, x1, y1\] (layer pixels, around the object), frame? (reference layer frame; default current), track?: follow the object from that frame (default true), before?, after? (frames to follow it; default 30, up to 600)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect? (uid: re-prompt this Object Matte instead of adding one)
+  /// - [point]: The key `point`: point: \[x, y\] (layer pixels: the object)
+  /// - [box]: The key `box`: box?: \[x0, y0, x1, y1\] (layer pixels, around the object)
+  /// - [frame]: The key `frame`: frame? (reference layer frame; default current)
+  /// - [track]: The key `track`: track?: follow the object from that frame (default true)
+  /// - [before]: The key `before`: before?
+  /// - [after]: The key `after`: after? (frames to follow it; default 30, up to 600)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyStep({
+    Object? layer,
+    Object? effect,
+    required Vec2 point,
+    Object? box,
+    Object? frame,
+    Object? track,
+    Object? before,
+    Object? after,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('objectMatte.apply', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'point': point,
+    'box': box,
+    'frame': frame,
+    'track': track,
+    'before': before,
+    'after': after,
+  }, extra: extra);
+
   /// Freeze Object Matte.
   ///
   /// The engine describes its parameters as: {layer?, effect?, wait?}
@@ -75,6 +111,26 @@ final class ObjectMatteCommands {
     <String, Object?>{'layer': layer, 'effect': effect, 'wait': wait},
     extra: extra,
   );
+
+  /// Freeze Object Matte. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?, wait?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep freezeStep({
+    Object? layer,
+    Object? effect,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('objectMatte.freeze', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'wait': wait,
+  }, extra: extra);
 
   /// Track Object Matte.
   ///
@@ -105,6 +161,29 @@ final class ObjectMatteCommands {
     extra: extra,
   );
 
+  /// Track Object Matte. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?, direction?: forward|backward|both, wait?: block until done} (a background job like Roto Brush propagation; roto.cancel stops it)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [direction]: The key `direction`: direction?: forward|backward|both
+  /// - [wait]: The key `wait`: wait?: block until done
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep propagateStep({
+    Object? layer,
+    Object? effect,
+    ObjectMattePropagateDirection? direction,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('objectMatte.propagate', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'direction': direction,
+    'wait': wait,
+  }, extra: extra);
+
   /// Object Matte Status.
   ///
   /// The engine describes its parameters as: {layer?, effect?}: the job's progress, whether the instance is frozen, its frames and which are computed
@@ -125,6 +204,23 @@ final class ObjectMatteCommands {
     extra: extra,
   );
 
+  /// Object Matte Status. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?}: the job's progress, whether the instance is frozen, its frames and which are computed
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep statusStep({
+    Object? layer,
+    Object? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('objectMatte.status', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
+
   /// Unfreeze Object Matte.
   ///
   /// The engine describes its parameters as: {layer?, effect?}
@@ -144,6 +240,23 @@ final class ObjectMatteCommands {
     <String, Object?>{'layer': layer, 'effect': effect},
     extra: extra,
   );
+
+  /// Unfreeze Object Matte. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep unfreezeStep({
+    Object? layer,
+    Object? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('objectMatte.unfreeze', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
 }
 
 /// The `objectMatte` commands.

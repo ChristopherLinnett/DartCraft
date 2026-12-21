@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `expr` commands.
 final class ExprCommands {
@@ -29,6 +30,23 @@ final class ExprCommands {
     'time': time,
   }, extra: extra);
 
+  /// Expression errors (the error bar). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, time? (s)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [time]: The key `time`: time? (s)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep errorsStep({
+    Object? comp,
+    num? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('expr.errors', <String, Object?>{
+    'comp': comp,
+    'time': time,
+  }, extra: extra);
+
   /// Expression Language menu.
   ///
   /// The engine describes its parameters as: {}
@@ -40,6 +58,20 @@ final class ExprCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'expr.languageMenu',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Expression Language menu. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep languageMenuStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'expr.languageMenu',
     <String, Object?>{},
     extra: extra,

@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `learn` commands.
 final class LearnCommands {
@@ -29,6 +30,20 @@ final class LearnCommands {
     extra: extra,
   );
 
+  /// Learn Tutorials. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → \[{id, title, summary, minutes, steps}\]
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'learn.list',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Start Tutorial.
   ///
   /// The engine describes its parameters as: {id}
@@ -44,6 +59,20 @@ final class LearnCommands {
     'id': id,
   }, extra: extra);
 
+  /// Start Tutorial. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {id}
+  ///
+  /// - [id]: The key `id`: id
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep startStep({
+    required Object id,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('learn.start', <String, Object?>{
+    'id': id,
+  }, extra: extra);
+
   /// Tutorial State.
   ///
   /// The engine describes its parameters as: {} → {tutorial, step, steps, done, current: {title, text, target, accepts}} | null
@@ -55,6 +84,20 @@ final class LearnCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'learn.state',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Tutorial State. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → {tutorial, step, steps, done, current: {title, text, target, accepts}} | null
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stateStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'learn.state',
     <String, Object?>{},
     extra: extra,
@@ -78,6 +121,23 @@ final class LearnCommands {
     'index': index,
   }, extra: extra);
 
+  /// Tutorial Step. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {action?: next|back|showMe|goto, index?}
+  ///
+  /// - [action]: The key `action`: action?: next|back|showMe|goto
+  /// - [index]: The key `index`: index?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stepStep({
+    LearnStepAction? action,
+    Object? index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('learn.step', <String, Object?>{
+    'action': action,
+    'index': index,
+  }, extra: extra);
+
   /// Close Tutorial.
   ///
   /// The engine describes its parameters as: {}
@@ -89,6 +149,20 @@ final class LearnCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'learn.stop',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Close Tutorial. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stopStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'learn.stop',
     <String, Object?>{},
     extra: extra,

@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `material` commands.
 final class MaterialCommands {
@@ -31,6 +32,22 @@ final class MaterialCommands {
     extra: extra,
   );
 
+  /// Duplicate and Assign Material. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers? (first = source)}
+  ///
+  /// - [layers]: The key `layers`: layers? (first = source)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep duplicateAssignStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'material.duplicateAssign',
+    <String, Object?>{'layers': layers},
+    extra: extra,
+  );
+
   /// Reset Material.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -49,6 +66,20 @@ final class MaterialCommands {
     extra: extra,
   );
 
+  /// Reset Material. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('material.reset', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Reveal Material Source in Project.
   ///
   /// The engine describes its parameters as: {layer?}
@@ -66,6 +97,20 @@ final class MaterialCommands {
     <String, Object?>{'layer': layer},
     extra: extra,
   );
+
+  /// Reveal Material Source in Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep revealSourceStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('material.revealSource', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
 
   /// Material Options.
   ///
@@ -127,6 +172,65 @@ final class MaterialCommands {
         'specularShininess': specularShininess,
         'metal': metal,
       }, extra: extra);
+
+  /// Material Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, time?, castsShadows?: off|on|only, acceptsShadows?: off|on|only, acceptsLights?, appearsInReflections? (model and primitive layers), baseColor?, metallic?, roughness?, emissive? (primitive layers; a model layer keeps its file's materials), lightTransmission?, ambient?, diffuse?, specularIntensity?, specularShininess?, metal? (footage, solid, text, shape and precomp layers)}; a parameter none of the layers has is an error
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [time]: The key `time`: time?
+  /// - [castsShadows]: The key `castsShadows`: castsShadows?: off|on|only
+  /// - [acceptsShadows]: The key `acceptsShadows`: acceptsShadows?: off|on|only
+  /// - [acceptsLights]: The key `acceptsLights`: acceptsLights?
+  /// - [appearsInReflections]: The key `appearsInReflections`: appearsInReflections? (model and primitive layers)
+  /// - [baseColor]: The key `baseColor`: baseColor?
+  /// - [metallic]: The key `metallic`: metallic?
+  /// - [roughness]: The key `roughness`: roughness?
+  /// - [emissive]: The key `emissive`: emissive? (primitive layers; a model layer keeps its file's materials)
+  /// - [lightTransmission]: The key `lightTransmission`: lightTransmission?
+  /// - [ambient]: The key `ambient`: ambient?
+  /// - [diffuse]: The key `diffuse`: diffuse?
+  /// - [specularIntensity]: The key `specularIntensity`: specularIntensity?
+  /// - [specularShininess]: The key `specularShininess`: specularShininess?
+  /// - [metal]: The key `metal`: metal? (footage, solid, text, shape and precomp layers)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    Object? layers,
+    Object? time,
+    MaterialSetCastsShadows? castsShadows,
+    MaterialSetAcceptsShadows? acceptsShadows,
+    Object? acceptsLights,
+    Object? appearsInReflections,
+    Object? baseColor,
+    Object? metallic,
+    Object? roughness,
+    Object? emissive,
+    Object? lightTransmission,
+    Object? ambient,
+    Object? diffuse,
+    Object? specularIntensity,
+    Object? specularShininess,
+    Object? metal,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('material.set', <String, Object?>{
+    'layers': layers,
+    'time': time,
+    'castsShadows': castsShadows,
+    'acceptsShadows': acceptsShadows,
+    'acceptsLights': acceptsLights,
+    'appearsInReflections': appearsInReflections,
+    'baseColor': baseColor,
+    'metallic': metallic,
+    'roughness': roughness,
+    'emissive': emissive,
+    'lightTransmission': lightTransmission,
+    'ambient': ambient,
+    'diffuse': diffuse,
+    'specularIntensity': specularIntensity,
+    'specularShininess': specularShininess,
+    'metal': metal,
+  }, extra: extra);
 }
 
 /// The `material` commands.

@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `paths` commands.
 final class PathsCommands {
@@ -35,6 +36,29 @@ final class PathsCommands {
     extra: extra,
   );
 
+  /// Nulls Follow Points. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path?|prop?, pins?: \[uid | name…\]} → a null per vertex (or puppet pin) following it (Position expressions)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path?|prop?
+  /// - [prop]: The key `prop`: path?|prop?
+  /// - [pins]: The key `pins`: pins?: \[uid | name…\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nullsFollowPointsStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? pins,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('paths.nullsFollowPoints', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'pins': pins,
+  }, extra: extra);
+
   /// Points Follow Nulls.
   ///
   /// The engine describes its parameters as: {layer?, path?|prop?, pins?: \[uid | name…\]} → a null per vertex (or Position / Advanced puppet pin); the path (pins) follow them (expressions)
@@ -59,6 +83,29 @@ final class PathsCommands {
     extra: extra,
   );
 
+  /// Points Follow Nulls. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path?|prop?, pins?: \[uid | name…\]} → a null per vertex (or Position / Advanced puppet pin); the path (pins) follow them (expressions)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path?|prop?
+  /// - [prop]: The key `prop`: path?|prop?
+  /// - [pins]: The key `pins`: pins?: \[uid | name…\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pointsFollowNullsStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? pins,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('paths.pointsFollowNulls', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'pins': pins,
+  }, extra: extra);
+
   /// Trace Path.
   ///
   /// The engine describes its parameters as: {layer?, path?|prop?, loop?: bool} → a null moving along the path (Progress slider)
@@ -82,6 +129,29 @@ final class PathsCommands {
     <String, Object?>{'layer': layer, 'path': path, 'prop': prop, 'loop': loop},
     extra: extra,
   );
+
+  /// Trace Path. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path?|prop?, loop?: bool} → a null moving along the path (Progress slider)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path?|prop?
+  /// - [prop]: The key `prop`: path?|prop?
+  /// - [loop]: The key `loop`: loop?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep tracePathStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    bool? loop,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('paths.tracePath', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'loop': loop,
+  }, extra: extra);
 }
 
 /// The `paths` commands.

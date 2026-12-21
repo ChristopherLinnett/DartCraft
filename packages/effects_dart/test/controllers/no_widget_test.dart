@@ -6,9 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/no_widget.dart';
 import '../support/workbench.dart';
 
-/// The folder of the controllers, from the repository's root.
-const String controllersFolder = 'lib/src/controllers';
-
 void main() {
   test('nothing a controller is made of imports a library with a widget in it: '
       'neither the folder\'s sources nor any source they reach', () {

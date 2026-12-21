@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `prop` commands.
 final class PropCommands {
@@ -43,6 +44,35 @@ final class PropCommands {
     'value': value,
   }, extra: extra);
 
+  /// Add Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, time? (layer s by default), timeBase?: layer|comp, value?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [time]: The key `time`: time? (layer s by default)
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addKeyStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? time,
+    PropAddKeyTimeBase? timeBase,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.addKey', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'time': time,
+    'timeBase': timeBase,
+    'value': value,
+  }, extra: extra);
+
   /// Convert Expression to Keyframes.
   ///
   /// The engine describes its parameters as: {layer?, path|prop}
@@ -60,6 +90,26 @@ final class PropCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'prop.convertExpressionToKeyframes',
+    <String, Object?>{'layer': layer, 'path': path, 'prop': prop},
+    extra: extra,
+  );
+
+  /// Convert Expression to Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep convertExpressionToKeyframesStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'prop.convertExpressionToKeyframes',
     <String, Object?>{'layer': layer, 'path': path, 'prop': prop},
     extra: extra,
@@ -87,6 +137,26 @@ final class PropCommands {
     extra: extra,
   );
 
+  /// Deselect Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deselectStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.deselect', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+  }, extra: extra);
+
   /// Duplicate Property Group.
   ///
   /// The engine describes its parameters as: {layer?, prop: uid} → {prop: new uid}
@@ -106,6 +176,23 @@ final class PropCommands {
     <String, Object?>{'layer': layer, 'prop': prop},
     extra: extra,
   );
+
+  /// Duplicate Property Group. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, prop: uid} → {prop: new uid}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [prop]: The key `prop`: prop: uid
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep duplicateGroupStep({
+    Object? layer,
+    required Object prop,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.duplicateGroup', <String, Object?>{
+    'layer': layer,
+    'prop': prop,
+  }, extra: extra);
 
   /// Edit Gradient.
   ///
@@ -131,6 +218,29 @@ final class PropCommands {
     extra: extra,
   );
 
+  /// Edit Gradient. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, comp?} — a gradient property; opens the Gradient Editor at the current time
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep editGradientStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.editGradient', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'comp': comp,
+  }, extra: extra);
+
   /// Get Property.
   ///
   /// The engine describes its parameters as: {layer?, path|prop, time? (comp s)}
@@ -149,6 +259,29 @@ final class PropCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.get', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'time': time,
+  }, extra: extra);
+
+  /// Get Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, time? (comp s)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [time]: The key `time`: time? (comp s)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep getStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.get', <String, Object?>{
     'layer': layer,
     'path': path,
     'prop': prop,
@@ -184,6 +317,29 @@ final class PropCommands {
     extra: extra,
   );
 
+  /// Reorder Property Group. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, prop: uid, parent?: destination shape Contents uid, index (1-based in destination; siblings when parent omitted)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [prop]: The key `prop`: prop: uid
+  /// - [parent]: The key `parent`: parent?: destination shape Contents uid
+  /// - [index]: The key `index`: index (1-based in destination; siblings when parent omitted)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveGroupStep({
+    Object? layer,
+    required Object prop,
+    Object? parent,
+    required Object index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.moveGroup', <String, Object?>{
+    'layer': layer,
+    'prop': prop,
+    'parent': parent,
+    'index': index,
+  }, extra: extra);
+
   /// Pick Whip (Link Property).
   ///
   /// The engine describes its parameters as: {layer?, path|prop, target: {layer, path|prop, dimension?}, expression?, range?: \[start, end\], byIndex?: bool} → sets an AE reference expression (`dimension`: one of the target's values, `position[0]`; with `expression`: inserts it there, replacing the characters in `range`, default the end; `byIndex`: an effect's properties by their index, `effect("Color Control")(1)`, as an Alt pick whip does)
@@ -218,6 +374,38 @@ final class PropCommands {
         'byIndex': byIndex,
       }, extra: extra);
 
+  /// Pick Whip (Link Property). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, target: {layer, path|prop, dimension?}, expression?, range?: \[start, end\], byIndex?: bool} → sets an AE reference expression (`dimension`: one of the target's values, `position[0]`; with `expression`: inserts it there, replacing the characters in `range`, default the end; `byIndex`: an effect's properties by their index, `effect("Color Control")(1)`, as an Alt pick whip does)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [target]: The key `target`: target: {layer, path|prop, dimension?}
+  /// - [expression]: The key `expression`: expression?
+  /// - [range]: The key `range`: range?: \[start, end\]
+  /// - [byIndex]: The key `byIndex`: byIndex?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pickWhipStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    required Object target,
+    Object? expression,
+    Object? range,
+    bool? byIndex,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.pickWhip', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'target': target,
+    'expression': expression,
+    'range': range,
+    'byIndex': byIndex,
+  }, extra: extra);
+
   /// Delete Property Group.
   ///
   /// The engine describes its parameters as: {layer?, prop: uid}
@@ -237,6 +425,23 @@ final class PropCommands {
     <String, Object?>{'layer': layer, 'prop': prop},
     extra: extra,
   );
+
+  /// Delete Property Group. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, prop: uid}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [prop]: The key `prop`: prop: uid
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeGroupStep({
+    Object? layer,
+    required Object prop,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.removeGroup', <String, Object?>{
+    'layer': layer,
+    'prop': prop,
+  }, extra: extra);
 
   /// Rename Property Group.
   ///
@@ -260,6 +465,26 @@ final class PropCommands {
     extra: extra,
   );
 
+  /// Rename Property Group. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, prop: uid, name}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [prop]: The key `prop`: prop: uid
+  /// - [name]: The key `name`: name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep renameGroupStep({
+    Object? layer,
+    required Object prop,
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.renameGroup', <String, Object?>{
+    'layer': layer,
+    'prop': prop,
+    'name': name,
+  }, extra: extra);
+
   /// Reset Property.
   ///
   /// The engine describes its parameters as: {layer?, path|prop, default?} → removes the expression; the value becomes `default`, else the property's own (an effect parameter's, a Transform property's), as a keyframe at the current time when the property is animated
@@ -278,6 +503,29 @@ final class PropCommands {
     Object? default_,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.reset', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'default': default_,
+  }, extra: extra);
+
+  /// Reset Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, default?} → removes the expression; the value becomes `default`, else the property's own (an effect parameter's, a Transform property's), as a keyframe at the current time when the property is animated
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [default_]: The key `default`: default?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? default_,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.reset', <String, Object?>{
     'layer': layer,
     'path': path,
     'prop': prop,
@@ -311,6 +559,32 @@ final class PropCommands {
     'selectKeys': selectKeys,
   }, extra: extra);
 
+  /// Select Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, add?, selectKeys?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [add]: The key `add`: add?
+  /// - [selectKeys]: The key `selectKeys`: selectKeys?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? add,
+    Object? selectKeys,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.select', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'add': add,
+    'selectKeys': selectKeys,
+  }, extra: extra);
+
   /// Separate Dimensions.
   ///
   /// The engine describes its parameters as: {layer?, value?}
@@ -330,6 +604,23 @@ final class PropCommands {
     <String, Object?>{'layer': layer, 'value': value},
     extra: extra,
   );
+
+  /// Separate Dimensions. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, value?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep separateDimensionsStep({
+    Object? layer,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.separateDimensions', <String, Object?>{
+    'layer': layer,
+    'value': value,
+  }, extra: extra);
 
   /// Set Property Value.
   ///
@@ -385,6 +676,59 @@ final class PropCommands {
     'addend': addend,
   }, extra: extra);
 
+  /// Set Property Value. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, value, time? (layer s by default), timeBase?: layer|comp, merge?, selected? (also the other selected layers), offset? (them by the same change), proportional? (with offset: Proportional Scrubbing, each layer by its share in selection order, the first none, the last all), dims? (with selected, a typed value: the components edited, e.g. \[2\] for Z; the other layers keep the rest of their own value), follow? (with dims: components that move on each other layer by the change its first typed component takes), factor? (with selected, a typed `*` or `/`: the other layers take their own value times it, in the dims components of a vector), addend? (the same for a typed `+`: their own value plus it)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [value]: The key `value`: value
+  /// - [time]: The key `time`: time? (layer s by default)
+  /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [merge]: The key `merge`: merge?
+  /// - [selected]: The key `selected`: selected? (also the other selected layers)
+  /// - [offset]: The key `offset`: offset? (them by the same change)
+  /// - [proportional]: The key `proportional`: proportional? (with offset: Proportional Scrubbing, each layer by its share in selection order, the first none, the last all)
+  /// - [dims]: The key `dims`: dims? (with selected, a typed value: the components edited, e.g. \[2\] for Z; the other layers keep the rest of their own value)
+  /// - [follow]: The key `follow`: follow? (with dims: components that move on each other layer by the change its first typed component takes)
+  /// - [factor]: The key `factor`: factor? (with selected, a typed `*` or `/`: the other layers take their own value times it, in the dims components of a vector)
+  /// - [addend]: The key `addend`: addend? (the same for a typed `+`: their own value plus it)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    required Object value,
+    Object? time,
+    PropSetTimeBase? timeBase,
+    Object? merge,
+    Object? selected,
+    Object? offset,
+    Object? proportional,
+    Object? dims,
+    Object? follow,
+    Object? factor,
+    Object? addend,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.set', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'value': value,
+    'time': time,
+    'timeBase': timeBase,
+    'merge': merge,
+    'selected': selected,
+    'offset': offset,
+    'proportional': proportional,
+    'dims': dims,
+    'follow': follow,
+    'factor': factor,
+    'addend': addend,
+  }, extra: extra);
+
   /// Add Expression.
   ///
   /// The engine describes its parameters as: {layer?, path|prop?, expression?, enabled?} (no path/prop: the selected properties)
@@ -417,6 +761,32 @@ final class PropCommands {
     extra: extra,
   );
 
+  /// Add Expression. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop?, expression?, enabled?} (no path/prop: the selected properties)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop?
+  /// - [prop]: The key `prop`: path|prop?
+  /// - [expression]: The key `expression`: expression?
+  /// - [enabled]: The key `enabled`: enabled?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setExpressionStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? expression,
+    Object? enabled,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.setExpression', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'expression': expression,
+    'enabled': enabled,
+  }, extra: extra);
+
   /// Enable Property Group.
   ///
   /// The engine describes its parameters as: {layer?, prop: uid, value?}
@@ -438,6 +808,26 @@ final class PropCommands {
     <String, Object?>{'layer': layer, 'prop': prop, 'value': value},
     extra: extra,
   );
+
+  /// Enable Property Group. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, prop: uid, value?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [prop]: The key `prop`: prop: uid
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setGroupEnabledStep({
+    Object? layer,
+    required Object prop,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.setGroupEnabled', <String, Object?>{
+    'layer': layer,
+    'prop': prop,
+    'value': value,
+  }, extra: extra);
 
   /// Toggle Stopwatch.
   ///
@@ -474,6 +864,35 @@ final class PropCommands {
     extra: extra,
   );
 
+  /// Toggle Stopwatch. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, value?, merge?, selected?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [value]: The key `value`: value?
+  /// - [merge]: The key `merge`: merge?
+  /// - [selected]: The key `selected`: selected?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep toggleAnimationStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? value,
+    Object? merge,
+    Object? selected,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.toggleAnimation', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'value': value,
+    'merge': merge,
+    'selected': selected,
+  }, extra: extra);
+
   /// Add or Remove Keyframe at Current Time.
   ///
   /// The engine describes its parameters as: {layer?, path|prop, selected?}
@@ -502,6 +921,29 @@ final class PropCommands {
     },
     extra: extra,
   );
+
+  /// Add or Remove Keyframe at Current Time. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, path|prop, selected?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [selected]: The key `selected`: selected?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep toggleKeyStep({
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? selected,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prop.toggleKey', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'selected': selected,
+  }, extra: extra);
 }
 
 /// The `prop` commands.
