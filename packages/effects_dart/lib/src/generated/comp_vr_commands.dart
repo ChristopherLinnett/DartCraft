@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `comp.vr` commands.
 final class CompVrCommands {
@@ -35,6 +36,26 @@ final class CompVrCommands {
     extra: extra,
   );
 
+  /// Create VR Environment. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, size?: face pixels (1024), position?: \[x,y,z\]}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [size]: The key `size`: size?: face pixels (1024)
+  /// - [position]: The key `position`: position?: \[x,y,z\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep createEnvironmentStep({
+    Object? comp,
+    Object? size,
+    Vec3? position,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'comp.vr.createEnvironment',
+    <String, Object?>{'comp': comp, 'size': size, 'position': position},
+    extra: extra,
+  );
+
   /// VR Environments.
   ///
   /// The engine describes its parameters as: {} → \[{output, name, cubeMap, faces: \[{face, comp, camera}\], view: \[x, y, z\]}\]
@@ -46,6 +67,20 @@ final class CompVrCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'comp.vr.environments',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// VR Environments. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → \[{output, name, cubeMap, faces: \[{face, comp, camera}\], view: \[x, y, z\]}\]
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep environmentsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'comp.vr.environments',
     <String, Object?>{},
     extra: extra,
@@ -70,6 +105,23 @@ final class CompVrCommands {
     <String, Object?>{'comp': comp, 'faceSize': faceSize},
     extra: extra,
   );
+
+  /// Extract Cubemap. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, faceSize?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [faceSize]: The key `faceSize`: faceSize?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep extractCubemapStep({
+    Object? comp,
+    Object? faceSize,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.vr.extractCubemap', <String, Object?>{
+    'comp': comp,
+    'faceSize': faceSize,
+  }, extra: extra);
 
   /// VR View Orientation.
   ///
@@ -102,4 +154,30 @@ final class CompVrCommands {
     },
     extra: extra,
   );
+
+  /// VR View Orientation. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp? (an environment's output / cube map / face comp), orientation?: \[x, y, z\] degrees, pan?, tilt?, roll?} → turns the six face cameras together
+  ///
+  /// - [comp]: The key `comp`: comp? (an environment's output / cube map / face comp)
+  /// - [orientation]: The key `orientation`: orientation?: \[x, y, z\] degrees
+  /// - [pan]: The key `pan`: pan?
+  /// - [tilt]: The key `tilt`: tilt?
+  /// - [roll]: The key `roll`: roll?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setViewStep({
+    Object? comp,
+    Object? orientation,
+    Object? pan,
+    Object? tilt,
+    Object? roll,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('comp.vr.setView', <String, Object?>{
+    'comp': comp,
+    'orientation': orientation,
+    'pan': pan,
+    'tilt': tilt,
+    'roll': roll,
+  }, extra: extra);
 }

@@ -87,18 +87,13 @@ Future<void> addTextLayer(EffectsDocument document) async {
   );
 }
 
-/// The steps of the one `engine.batch` that makes a composition and its first text layer: the
-/// composition, and the layer naming it by the engine's reference to the first step's answer. A
-/// step of a batch is data no typed method writes; its command is named by its constant.
-const List<RunStep> firstTextSteps = <RunStep>[
-  RunStep(
-    EngineCommandIds.compNew,
-    params: <String, Object?>{'name': firstCompositionName},
-  ),
-  RunStep(
-    EngineCommandIds.layerNewText,
-    params: <String, Object?>{'comp': r'$1.comp'},
-  ),
+/// The steps of the one `engine.batch` that makes a composition and its first text layer, each the
+/// typed step of its command: the composition, and the layer naming it by the engine's reference
+/// to the first step's answer. `layer.newText` types no key for the composition, so the layer's
+/// step takes it among its extra keys, as a call would.
+final List<RunStep> firstTextSteps = <RunStep>[
+  CompCommands.newStep(name: firstCompositionName),
+  LayerCommands.newTextStep(extra: <String, Object?>{'comp': r'$1.comp'}),
 ];
 
 /// Makes [text] the whole text of the layer [layer] of the composition [comp], whatever it holds,

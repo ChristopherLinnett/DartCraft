@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 import 'mask_feather_point_commands.dart';
 
 /// The `mask` commands.
@@ -53,6 +54,35 @@ final class MaskCommands {
     extra: extra,
   );
 
+  /// Add Mask Vertex. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask, point: \[x,y\], in?, out?, index?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask
+  /// - [point]: The key `point`: point: \[x,y\]
+  /// - [in_]: The key `in`: in?
+  /// - [out]: The key `out`: out?
+  /// - [index]: The key `index`: index?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addVertexStep({
+    Object? layer,
+    required Object mask,
+    required Vec2 point,
+    Object? in_,
+    Object? out,
+    Object? index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.addVertex', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'point': point,
+    'in': in_,
+    'out': out,
+    'index': index,
+  }, extra: extra);
+
   /// Convert Vertex.
   ///
   /// The engine describes its parameters as: {layer?, mask: uid (mask or shape Path item), index, smooth?}
@@ -82,6 +112,29 @@ final class MaskCommands {
     extra: extra,
   );
 
+  /// Convert Vertex. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask: uid (mask or shape Path item), index, smooth?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask: uid (mask or shape Path item)
+  /// - [index]: The key `index`: index
+  /// - [smooth]: The key `smooth`: smooth?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep convertVertexStep({
+    Object? layer,
+    required Object mask,
+    required Object index,
+    Object? smooth,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.convertVertex', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'index': index,
+    'smooth': smooth,
+  }, extra: extra);
+
   /// Delete Mask Vertices.
   ///
   /// The engine describes its parameters as: {vertices?}
@@ -99,6 +152,20 @@ final class MaskCommands {
     <String, Object?>{'vertices': vertices},
     extra: extra,
   );
+
+  /// Delete Mask Vertices. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {vertices?}
+  ///
+  /// - [vertices]: The key `vertices`: vertices?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteVerticesStep({
+    Object? vertices,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.deleteVertices', <String, Object?>{
+    'vertices': vertices,
+  }, extra: extra);
 
   /// Add Vertex.
   ///
@@ -123,6 +190,29 @@ final class MaskCommands {
     <String, Object?>{'layer': layer, 'mask': mask, 'segment': segment, 't': t},
     extra: extra,
   );
+
+  /// Add Vertex. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask: uid (mask or shape Path item), segment, t?: 0..1}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask: uid (mask or shape Path item)
+  /// - [segment]: The key `segment`: segment
+  /// - [t]: The key `t`: t?: 0..1
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep insertVertexStep({
+    Object? layer,
+    required Object mask,
+    required Object segment,
+    Object? t,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.insertVertex', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'segment': segment,
+    't': t,
+  }, extra: extra);
 
   /// Apply Mask Interpolation.
   ///
@@ -180,6 +270,56 @@ final class MaskCommands {
     extra: extra,
   );
 
+  /// Apply Mask Interpolation. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, times?: \[from, to\] (s; default the selected Mask Path keys), keyframeRate?: n|auto, keyframeFields?, linearVertexPaths?, bendingResistance? (0-100), quality? (0-100), addVertices?: n|false, addVerticesUnit?: pixels|total|percent, matchingMethod?: auto|curve|polyline, oneToOne?, firstVerticesMatch?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [times]: The key `times`: times?: \[from, to\] (s; default the selected Mask Path keys)
+  /// - [keyframeRate]: The key `keyframeRate`: keyframeRate?: n|auto
+  /// - [keyframeFields]: The key `keyframeFields`: keyframeFields?
+  /// - [linearVertexPaths]: The key `linearVertexPaths`: linearVertexPaths?
+  /// - [bendingResistance]: The key `bendingResistance`: bendingResistance? (0-100)
+  /// - [quality]: The key `quality`: quality? (0-100)
+  /// - [addVertices]: The key `addVertices`: addVertices?: n|false
+  /// - [addVerticesUnit]: The key `addVerticesUnit`: addVerticesUnit?: pixels|total|percent
+  /// - [matchingMethod]: The key `matchingMethod`: matchingMethod?: auto|curve|polyline
+  /// - [oneToOne]: The key `oneToOne`: oneToOne?
+  /// - [firstVerticesMatch]: The key `firstVerticesMatch`: firstVerticesMatch?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep interpolateStep({
+    Object? layer,
+    Object? mask,
+    Object? times,
+    Object? keyframeRate,
+    Object? keyframeFields,
+    Object? linearVertexPaths,
+    num? bendingResistance,
+    num? quality,
+    Object? addVertices,
+    MaskInterpolateAddVerticesUnit? addVerticesUnit,
+    MaskInterpolateMatchingMethod? matchingMethod,
+    Object? oneToOne,
+    Object? firstVerticesMatch,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.interpolate', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'times': times,
+    'keyframeRate': keyframeRate,
+    'keyframeFields': keyframeFields,
+    'linearVertexPaths': linearVertexPaths,
+    'bendingResistance': bendingResistance,
+    'quality': quality,
+    'addVertices': addVertices,
+    'addVerticesUnit': addVerticesUnit,
+    'matchingMethod': matchingMethod,
+    'oneToOne': oneToOne,
+    'firstVerticesMatch': firstVerticesMatch,
+  }, extra: extra);
+
   /// Mask Interpolation Options.
   ///
   /// The engine describes its parameters as: {keyframeRate?: n|auto, keyframeFields?, linearVertexPaths?, bendingResistance?, quality?, addVertices?: n|false, addVerticesUnit?: pixels|total|percent, matchingMethod?: auto|curve|polyline, oneToOne?, firstVerticesMatch?}
@@ -227,6 +367,48 @@ final class MaskCommands {
     extra: extra,
   );
 
+  /// Mask Interpolation Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {keyframeRate?: n|auto, keyframeFields?, linearVertexPaths?, bendingResistance?, quality?, addVertices?: n|false, addVerticesUnit?: pixels|total|percent, matchingMethod?: auto|curve|polyline, oneToOne?, firstVerticesMatch?}
+  ///
+  /// - [keyframeRate]: The key `keyframeRate`: keyframeRate?: n|auto
+  /// - [keyframeFields]: The key `keyframeFields`: keyframeFields?
+  /// - [linearVertexPaths]: The key `linearVertexPaths`: linearVertexPaths?
+  /// - [bendingResistance]: The key `bendingResistance`: bendingResistance?
+  /// - [quality]: The key `quality`: quality?
+  /// - [addVertices]: The key `addVertices`: addVertices?: n|false
+  /// - [addVerticesUnit]: The key `addVerticesUnit`: addVerticesUnit?: pixels|total|percent
+  /// - [matchingMethod]: The key `matchingMethod`: matchingMethod?: auto|curve|polyline
+  /// - [oneToOne]: The key `oneToOne`: oneToOne?
+  /// - [firstVerticesMatch]: The key `firstVerticesMatch`: firstVerticesMatch?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep interpolationOptionsStep({
+    Object? keyframeRate,
+    Object? keyframeFields,
+    Object? linearVertexPaths,
+    Object? bendingResistance,
+    Object? quality,
+    Object? addVertices,
+    MaskInterpolationOptionsAddVerticesUnit? addVerticesUnit,
+    MaskInterpolationOptionsMatchingMethod? matchingMethod,
+    Object? oneToOne,
+    Object? firstVerticesMatch,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('mask.interpolationOptions', <String, Object?>{
+        'keyframeRate': keyframeRate,
+        'keyframeFields': keyframeFields,
+        'linearVertexPaths': linearVertexPaths,
+        'bendingResistance': bendingResistance,
+        'quality': quality,
+        'addVertices': addVertices,
+        'addVerticesUnit': addVerticesUnit,
+        'matchingMethod': matchingMethod,
+        'oneToOne': oneToOne,
+        'firstVerticesMatch': firstVerticesMatch,
+      }, extra: extra);
+
   /// Move Mask Vertices.
   ///
   /// The engine describes its parameters as: {vertices?: \[{layer, mask, index}\], delta: \[dx,dy\], merge?}
@@ -248,6 +430,26 @@ final class MaskCommands {
     <String, Object?>{'vertices': vertices, 'delta': delta, 'merge': merge},
     extra: extra,
   );
+
+  /// Move Mask Vertices. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {vertices?: \[{layer, mask, index}\], delta: \[dx,dy\], merge?}
+  ///
+  /// - [vertices]: The key `vertices`: vertices?: \[{layer, mask, index}\]
+  /// - [delta]: The key `delta`: delta: \[dx,dy\]
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveVerticesStep({
+    Object? vertices,
+    required Object delta,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.moveVertices', <String, Object?>{
+    'vertices': vertices,
+    'delta': delta,
+    'merge': merge,
+  }, extra: extra);
 
   /// New Mask from Points.
   ///
@@ -279,6 +481,35 @@ final class MaskCommands {
     'mode': mode,
   }, extra: extra);
 
+  /// New Mask from Points. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, vertices: \[\[x,y\]…\], inTangents?, outTangents?, closed?, mode?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [vertices]: The key `vertices`: vertices: \[\[x,y\]…\]
+  /// - [inTangents]: The key `inTangents`: inTangents?
+  /// - [outTangents]: The key `outTangents`: outTangents?
+  /// - [closed]: The key `closed`: closed?
+  /// - [mode]: The key `mode`: mode?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newStep({
+    Object? layer,
+    required Object vertices,
+    Object? inTangents,
+    Object? outTangents,
+    Object? closed,
+    Object? mode,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.new', <String, Object?>{
+    'layer': layer,
+    'vertices': vertices,
+    'inTangents': inTangents,
+    'outTangents': outTangents,
+    'closed': closed,
+    'mode': mode,
+  }, extra: extra);
+
   /// Remove Mask.
   ///
   /// The engine describes its parameters as: {layer?, mask}
@@ -293,6 +524,23 @@ final class MaskCommands {
     required Object mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'mask.remove', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+  }, extra: extra);
+
+  /// Remove Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStep({
+    Object? layer,
+    required Object mask,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.remove', <String, Object?>{
     'layer': layer,
     'mask': mask,
   }, extra: extra);
@@ -314,6 +562,20 @@ final class MaskCommands {
     <String, Object?>{'layer': layer},
     extra: extra,
   );
+
+  /// Remove All Masks. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeAllStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.removeAll', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
 
   /// Select Mask Vertices.
   ///
@@ -337,6 +599,26 @@ final class MaskCommands {
     extra: extra,
   );
 
+  /// Select Mask Vertices. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {vertices: \[{layer, mask, index}\], add?, toggle?}
+  ///
+  /// - [vertices]: The key `vertices`: vertices: \[{layer, mask, index}\]
+  /// - [add]: The key `add`: add?
+  /// - [toggle]: The key `toggle`: toggle?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectVerticesStep({
+    required Object vertices,
+    Object? add,
+    Object? toggle,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.selectVertices', <String, Object?>{
+    'vertices': vertices,
+    'add': add,
+    'toggle': toggle,
+  }, extra: extra);
+
   /// Closed.
   ///
   /// The engine describes its parameters as: {layer?, mask, closed?}
@@ -359,6 +641,26 @@ final class MaskCommands {
     extra: extra,
   );
 
+  /// Closed. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask, closed?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask
+  /// - [closed]: The key `closed`: closed?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setClosedStep({
+    Object? layer,
+    required Object mask,
+    Object? closed,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.setClosed', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'closed': closed,
+  }, extra: extra);
+
   /// Set Mask Roundness.
   ///
   /// The engine describes its parameters as: {layer?, mask, roundness (corner radius in px; 0 = square)}
@@ -380,6 +682,26 @@ final class MaskCommands {
     <String, Object?>{'layer': layer, 'mask': mask, 'roundness': roundness},
     extra: extra,
   );
+
+  /// Set Mask Roundness. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask, roundness (corner radius in px; 0 = square)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask
+  /// - [roundness]: The key `roundness`: roundness (corner radius in px; 0 = square)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setRoundnessStep({
+    Object? layer,
+    required Object mask,
+    required Object roundness,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.setRoundness', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'roundness': roundness,
+  }, extra: extra);
 
   /// Set Mask Vertex.
   ///
@@ -418,6 +740,38 @@ final class MaskCommands {
     },
     extra: extra,
   );
+
+  /// Set Mask Vertex. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask, index, point?, in?, out?, merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask
+  /// - [index]: The key `index`: index
+  /// - [point]: The key `point`: point?
+  /// - [in_]: The key `in`: in?
+  /// - [out]: The key `out`: out?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setVertexStep({
+    Object? layer,
+    required Object mask,
+    required Object index,
+    Object? point,
+    Object? in_,
+    Object? out,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.setVertex', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'index': index,
+    'point': point,
+    'in': in_,
+    'out': out,
+    'merge': merge,
+  }, extra: extra);
 }
 
 /// The `mask` commands.

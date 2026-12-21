@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `liquify` commands.
 final class LiquifyCommands {
@@ -32,6 +33,23 @@ final class LiquifyCommands {
     <String, Object?>{'layer': layer, 'effect': effect},
     extra: extra,
   );
+
+  /// Clear Liquify Mesh. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?: uid|@uid}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?: uid|@uid
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep clearStep({
+    Object? layer,
+    Object? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('liquify.clear', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
 
   /// Liquify Stroke.
   ///
@@ -79,6 +97,47 @@ final class LiquifyCommands {
     },
     extra: extra,
   );
+
+  /// Liquify Stroke. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?: uid|@uid, tool?: warp|turbulence|twirlClockwise|twirlCounterclockwise|pucker|bloat|shiftPixels|reflection|clone|reconstruction|freeze|thaw, points: \[\[x,y\],…\] (effect space), size?, pressure? (1-100), jitter? (1-100), cloneOffset?: \[dx,dy\], time? (s) | frame?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?: uid|@uid
+  /// - [tool]: The key `tool`: tool?: warp|turbulence|twirlClockwise|twirlCounterclockwise|pucker|bloat|shiftPixels|reflection|clone|reconstruction|freeze|thaw
+  /// - [points]: The key `points`: points: \[\[x,y\],…\] (effect space)
+  /// - [size]: The key `size`: size?
+  /// - [pressure]: The key `pressure`: pressure? (1-100)
+  /// - [jitter]: The key `jitter`: jitter? (1-100)
+  /// - [cloneOffset]: The key `cloneOffset`: cloneOffset?: \[dx,dy\]
+  /// - [time]: The key `time`: time? (s) | frame?
+  /// - [frame]: The key `frame`: time? (s) | frame?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep strokeStep({
+    Object? layer,
+    Object? effect,
+    LiquifyStrokeTool? tool,
+    required Object points,
+    Object? size,
+    num? pressure,
+    num? jitter,
+    Object? cloneOffset,
+    Object? time,
+    Object? frame,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('liquify.stroke', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'tool': tool,
+    'points': points,
+    'size': size,
+    'pressure': pressure,
+    'jitter': jitter,
+    'cloneOffset': cloneOffset,
+    'time': time,
+    'frame': frame,
+  }, extra: extra);
 }
 
 /// The `liquify` commands.

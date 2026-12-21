@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `item` commands.
 final class ItemCommands {
@@ -29,6 +30,20 @@ final class ItemCommands {
     <String, Object?>{'item': item},
     extra: extra,
   );
+
+  /// Metadata. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?: id|name}
+  ///
+  /// - [item]: The key `item`: item?: id|name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep metadataStep({
+    ItemReference? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('item.metadata', <String, Object?>{
+    'item': item,
+  }, extra: extra);
 }
 
 /// The `item` commands.

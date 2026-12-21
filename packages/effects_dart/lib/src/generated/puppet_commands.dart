@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `puppet` commands.
 final class PuppetCommands {
@@ -60,6 +61,50 @@ final class PuppetCommands {
         'merge': merge,
       }, extra: extra);
 
+  /// Add Puppet Pin. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, kind?: position|advanced|bend|starch|overlap, position: \[x,y\] (effect space), time? (s) | frame?, mesh?: uid, newMesh?, density?, expansion?, triangles?, merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [kind]: The key `kind`: kind?: position|advanced|bend|starch|overlap
+  /// - [position]: The key `position`: position: \[x,y\] (effect space)
+  /// - [time]: The key `time`: time? (s) | frame?
+  /// - [frame]: The key `frame`: time? (s) | frame?
+  /// - [mesh]: The key `mesh`: mesh?: uid
+  /// - [newMesh]: The key `newMesh`: newMesh?
+  /// - [density]: The key `density`: density?
+  /// - [expansion]: The key `expansion`: expansion?
+  /// - [triangles]: The key `triangles`: triangles?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addPinStep({
+    Object? layer,
+    PuppetAddPinKind? kind,
+    required Vec2 position,
+    Object? time,
+    Object? frame,
+    Object? mesh,
+    Object? newMesh,
+    Object? density,
+    Object? expansion,
+    Object? triangles,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.addPin', <String, Object?>{
+    'layer': layer,
+    'kind': kind,
+    'position': position,
+    'time': time,
+    'frame': frame,
+    'mesh': mesh,
+    'newMesh': newMesh,
+    'density': density,
+    'expansion': expansion,
+    'triangles': triangles,
+    'merge': merge,
+  }, extra: extra);
+
   /// Follow-Through.
   ///
   /// The engine describes its parameters as: {layer?, leader?: uid | name (default: the first selected pin), pins?: \[uid | name…\] (default: the other selected pins), delay? (s, 0.1), amount? (%, 100), cascade? (true: the k-th nearest pin trails k × delay)}
@@ -91,6 +136,35 @@ final class PuppetCommands {
         'cascade': cascade,
       }, extra: extra);
 
+  /// Follow-Through. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, leader?: uid | name (default: the first selected pin), pins?: \[uid | name…\] (default: the other selected pins), delay? (s, 0.1), amount? (%, 100), cascade? (true: the k-th nearest pin trails k × delay)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [leader]: The key `leader`: leader?: uid | name (default: the first selected pin)
+  /// - [pins]: The key `pins`: pins?: \[uid | name…\] (default: the other selected pins)
+  /// - [delay]: The key `delay`: delay? (s, 0.1)
+  /// - [amount]: The key `amount`: amount? (%, 100)
+  /// - [cascade]: The key `cascade`: cascade? (true: the k-th nearest pin trails k × delay)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep followStep({
+    Object? layer,
+    ItemReference? leader,
+    Object? pins,
+    Object? delay,
+    Object? amount,
+    Object? cascade,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.follow', <String, Object?>{
+    'layer': layer,
+    'leader': leader,
+    'pins': pins,
+    'delay': delay,
+    'amount': amount,
+    'cascade': cascade,
+  }, extra: extra);
+
   /// Puppet Mesh Info.
   ///
   /// The engine describes its parameters as: {layer?, time? | frame?}
@@ -107,6 +181,26 @@ final class PuppetCommands {
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'puppet.info', <String, Object?>{
+    'layer': layer,
+    'time': time,
+    'frame': frame,
+  }, extra: extra);
+
+  /// Puppet Mesh Info. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, time? | frame?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [time]: The key `time`: time? | frame?
+  /// - [frame]: The key `frame`: time? | frame?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep infoStep({
+    Object? layer,
+    Object? time,
+    Object? frame,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.info', <String, Object?>{
     'layer': layer,
     'time': time,
     'frame': frame,
@@ -138,6 +232,41 @@ final class PuppetCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'puppet.mesh', <String, Object?>{
+    'layer': layer,
+    'mesh': mesh,
+    'density': density,
+    'expansion': expansion,
+    'triangles': triangles,
+    'showMesh': showMesh,
+    'time': time,
+    'merge': merge,
+  }, extra: extra);
+
+  /// Puppet Mesh Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mesh?: uid, density?, expansion?, triangles?, showMesh?, time?, merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mesh]: The key `mesh`: mesh?: uid
+  /// - [density]: The key `density`: density?
+  /// - [expansion]: The key `expansion`: expansion?
+  /// - [triangles]: The key `triangles`: triangles?
+  /// - [showMesh]: The key `showMesh`: showMesh?
+  /// - [time]: The key `time`: time?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep meshStep({
+    Object? layer,
+    Object? mesh,
+    Object? density,
+    Object? expansion,
+    Object? triangles,
+    Object? showMesh,
+    Object? time,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.mesh', <String, Object?>{
     'layer': layer,
     'mesh': mesh,
     'density': density,
@@ -189,6 +318,41 @@ final class PuppetCommands {
     extra: extra,
   );
 
+  /// Move Puppet Pin. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, pin: uid | name, position: \[x,y\], time? | frame?, merge?, place?, madeMesh?: uid (the mesh the press that placed the pin made; removed when the placement leaves it empty)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [pin]: The key `pin`: pin: uid | name
+  /// - [position]: The key `position`: position: \[x,y\]
+  /// - [time]: The key `time`: time? | frame?
+  /// - [frame]: The key `frame`: time? | frame?
+  /// - [merge]: The key `merge`: merge?
+  /// - [place]: The key `place`: place?
+  /// - [madeMesh]: The key `madeMesh`: madeMesh?: uid (the mesh the press that placed the pin made; removed when the placement leaves it empty)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep movePinStep({
+    Object? layer,
+    required ItemReference pin,
+    required Vec2 position,
+    Object? time,
+    Object? frame,
+    Object? merge,
+    Object? place,
+    Object? madeMesh,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.movePin', <String, Object?>{
+    'layer': layer,
+    'pin': pin,
+    'position': position,
+    'time': time,
+    'frame': frame,
+    'merge': merge,
+    'place': place,
+    'madeMesh': madeMesh,
+  }, extra: extra);
+
   /// Record Options.
   ///
   /// The engine describes its parameters as: {speed? (%, 100), smoothing? (0-100), useDraftDeformation?, showMesh?}
@@ -217,6 +381,29 @@ final class PuppetCommands {
     },
     extra: extra,
   );
+
+  /// Record Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {speed? (%, 100), smoothing? (0-100), useDraftDeformation?, showMesh?}
+  ///
+  /// - [speed]: The key `speed`: speed? (%, 100)
+  /// - [smoothing]: The key `smoothing`: smoothing? (0-100)
+  /// - [useDraftDeformation]: The key `useDraftDeformation`: useDraftDeformation?
+  /// - [showMesh]: The key `showMesh`: showMesh?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep recordOptionsStep({
+    Object? speed,
+    num? smoothing,
+    Object? useDraftDeformation,
+    Object? showMesh,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.recordOptions', <String, Object?>{
+    'speed': speed,
+    'smoothing': smoothing,
+    'useDraftDeformation': useDraftDeformation,
+    'showMesh': showMesh,
+  }, extra: extra);
 
   /// Record Puppet Pin.
   ///
@@ -256,6 +443,38 @@ final class PuppetCommands {
     extra: extra,
   );
 
+  /// Record Puppet Pin. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, pin: uid | name, samples: \[\[t, x, y\]…\] (t = seconds since the drag began, effect space), pins?: \[uid | name…\] (more pins that move by the same displacement), start? (s, default current time), speed? (%, Record Options), smoothing? (Record Options)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [pin]: The key `pin`: pin: uid | name
+  /// - [samples]: The key `samples`: samples: \[\[t, x, y\]…\] (t = seconds since the drag began, effect space)
+  /// - [pins]: The key `pins`: pins?: \[uid | name…\] (more pins that move by the same displacement)
+  /// - [start]: The key `start`: start? (s, default current time)
+  /// - [speed]: The key `speed`: speed? (%, Record Options)
+  /// - [smoothing]: The key `smoothing`: smoothing? (Record Options)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep recordPinStep({
+    Object? layer,
+    required ItemReference pin,
+    required Object samples,
+    Object? pins,
+    Object? start,
+    Object? speed,
+    Object? smoothing,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.recordPin', <String, Object?>{
+    'layer': layer,
+    'pin': pin,
+    'samples': samples,
+    'pins': pins,
+    'start': start,
+    'speed': speed,
+    'smoothing': smoothing,
+  }, extra: extra);
+
   /// Delete Puppet Pin.
   ///
   /// The engine describes its parameters as: {layer?, pin?: uid | name, pins?: \[uid | name…\]} (default: the selected pins)
@@ -277,6 +496,26 @@ final class PuppetCommands {
     <String, Object?>{'layer': layer, 'pin': pin, 'pins': pins},
     extra: extra,
   );
+
+  /// Delete Puppet Pin. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, pin?: uid | name, pins?: \[uid | name…\]} (default: the selected pins)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [pin]: The key `pin`: pin?: uid | name
+  /// - [pins]: The key `pins`: pins?: \[uid | name…\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removePinStep({
+    Object? layer,
+    ItemReference? pin,
+    Object? pins,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.removePin', <String, Object?>{
+    'layer': layer,
+    'pin': pin,
+    'pins': pins,
+  }, extra: extra);
 
   /// Select Puppet Pins.
   ///
@@ -306,6 +545,29 @@ final class PuppetCommands {
     },
     extra: extra,
   );
+
+  /// Select Puppet Pins. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, pins: \[uid | name…\] (\[\] deselects), add?, toggle?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [pins]: The key `pins`: pins: \[uid | name…\] (\[\] deselects)
+  /// - [add]: The key `add`: add?
+  /// - [toggle]: The key `toggle`: toggle?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectPinsStep({
+    Object? layer,
+    required Object pins,
+    Object? add,
+    Object? toggle,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.selectPins', <String, Object?>{
+    'layer': layer,
+    'pins': pins,
+    'add': add,
+    'toggle': toggle,
+  }, extra: extra);
 
   /// Edit Puppet Pin.
   ///
@@ -352,6 +614,50 @@ final class PuppetCommands {
         'frame': frame,
         'merge': merge,
       }, extra: extra);
+
+  /// Edit Puppet Pin. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, pin: uid | name, position?, scale? (%), rotation? (°), amount? (%), extent? (px), inFront?, time? | frame?, merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [pin]: The key `pin`: pin: uid | name
+  /// - [position]: The key `position`: position?
+  /// - [scale]: The key `scale`: scale? (%)
+  /// - [rotation]: The key `rotation`: rotation? (°)
+  /// - [amount]: The key `amount`: amount? (%)
+  /// - [extent]: The key `extent`: extent? (px)
+  /// - [inFront]: The key `inFront`: inFront?
+  /// - [time]: The key `time`: time? | frame?
+  /// - [frame]: The key `frame`: time? | frame?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setPinStep({
+    Object? layer,
+    required ItemReference pin,
+    Object? position,
+    num? scale,
+    num? rotation,
+    num? amount,
+    num? extent,
+    Object? inFront,
+    Object? time,
+    Object? frame,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('puppet.setPin', <String, Object?>{
+    'layer': layer,
+    'pin': pin,
+    'position': position,
+    'scale': scale,
+    'rotation': rotation,
+    'amount': amount,
+    'extent': extent,
+    'inFront': inFront,
+    'time': time,
+    'frame': frame,
+    'merge': merge,
+  }, extra: extra);
 }
 
 /// The `puppet` commands.

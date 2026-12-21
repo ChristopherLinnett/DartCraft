@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `journal` commands.
 final class JournalCommands {
@@ -28,6 +29,20 @@ final class JournalCommands {
     <String, Object?>{'path': path},
     extra: extra,
   );
+
+  /// Export Command Journal. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path? (write the script there)} → {script, steps} or {path, steps}: the commands run since the project was last opened, as a replay script (docs/agents.md, Repro scripts)
+  ///
+  /// - [path]: The key `path`: path? (write the script there)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exportStep({
+    Object? path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('journal.export', <String, Object?>{
+    'path': path,
+  }, extra: extra);
 }
 
 /// The `journal` commands.

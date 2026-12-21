@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 import 'effect_helpers_commands.dart';
 import 'effect_plugins_commands.dart';
 
@@ -42,6 +43,23 @@ final class EffectCommands {
     extra: extra,
   );
 
+  /// Apply Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {effect: id|name (e.g. Gaussian Blur), layers?}
+  ///
+  /// - [effect]: The key `effect`: effect: id|name (e.g. Gaussian Blur)
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyStep({
+    required ItemReference effect,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.apply', <String, Object?>{
+    'effect': effect,
+    'layers': layers,
+  }, extra: extra);
+
   /// Last Effect.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -60,6 +78,20 @@ final class EffectCommands {
     extra: extra,
   );
 
+  /// Last Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyLastStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.applyLast', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Copy Effects.
   ///
   /// The engine describes its parameters as: {layer?, effect? | effects?: \[uid|name|index\]} (default: the selected effects)
@@ -76,6 +108,26 @@ final class EffectCommands {
     Object? effects,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'effect.copy', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'effects': effects,
+  }, extra: extra);
+
+  /// Copy Effects. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect? | effects?: \[uid|name|index\]} (default: the selected effects)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect? | effects?: \[uid|name|index\]
+  /// - [effects]: The key `effects`: effect? | effects?: \[uid|name|index\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep copyStep({
+    Object? layer,
+    Object? effect,
+    Object? effects,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.copy', <String, Object?>{
     'layer': layer,
     'effect': effect,
     'effects': effects,
@@ -119,6 +171,38 @@ final class EffectCommands {
     extra: extra,
   );
 
+  /// Cryptomatte At. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?: index|uid|name, x, y (effect space), scale?, time?, probeOnly?: bool (don't build the probe)} → {name, hash, layer, selected} | {pending} | null — the Cryptomatte ID under the point
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?: index|uid|name
+  /// - [x]: The key `x`: x
+  /// - [y]: The key `y`: y (effect space)
+  /// - [scale]: The key `scale`: scale?
+  /// - [time]: The key `time`: time?
+  /// - [probeOnly]: The key `probeOnly`: probeOnly?: bool (don't build the probe)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cryptomatteAtStep({
+    Object? layer,
+    ItemReference? effect,
+    required Object x,
+    required Object y,
+    Object? scale,
+    Object? time,
+    bool? probeOnly,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.cryptomatteAt', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'x': x,
+    'y': y,
+    'scale': scale,
+    'time': time,
+    'probeOnly': probeOnly,
+  }, extra: extra);
+
   /// Duplicate Effect.
   ///
   /// The engine describes its parameters as: {layer?, effect}
@@ -138,6 +222,23 @@ final class EffectCommands {
     <String, Object?>{'layer': layer, 'effect': effect},
     extra: extra,
   );
+
+  /// Duplicate Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep duplicateStep({
+    Object? layer,
+    required Object effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.duplicate', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
 
   /// Edit Dropdown Menu.
   ///
@@ -168,6 +269,29 @@ final class EffectCommands {
     extra: extra,
   );
 
+  /// Edit Dropdown Menu. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer, path?|prop?, items: \[string\]}
+  ///
+  /// - [layer]: The key `layer`: layer
+  /// - [path]: The key `path`: path?|prop?
+  /// - [prop]: The key `prop`: path?|prop?
+  /// - [items]: The key `items`: items: \[string\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep editDropdownStep({
+    required Object layer,
+    Object? path,
+    Object? prop,
+    required Object items,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.editDropdown', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'items': items,
+  }, extra: extra);
+
   /// List Effects.
   ///
   /// The engine describes its parameters as: {filter?} → \[{params: \[{id, name, type, default, options?, min?, max?, sliderMin?, sliderMax?, decimals?}\]}\]; popup indices are zero-based (JSX uses one-based values)
@@ -183,6 +307,20 @@ final class EffectCommands {
     'filter': filter,
   }, extra: extra);
 
+  /// List Effects. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {filter?} → \[{params: \[{id, name, type, default, options?, min?, max?, sliderMin?, sliderMax?, decimals?}\]}\]; popup indices are zero-based (JSX uses one-based values)
+  ///
+  /// - [filter]: The key `filter`: filter?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Object? filter,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.list', <String, Object?>{
+    'filter': filter,
+  }, extra: extra);
+
   /// Manage Effects.
   ///
   /// The engine describes its parameters as: {}
@@ -194,6 +332,20 @@ final class EffectCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'effect.manage',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Manage Effects. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep manageStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'effect.manage',
     <String, Object?>{},
     extra: extra,
@@ -216,6 +368,20 @@ final class EffectCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Paste Effects. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?} — adds the copied effects to the layers
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pasteStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.paste', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Pick Effect Colour.
   ///
@@ -254,6 +420,38 @@ final class EffectCommands {
     },
     extra: extra,
   );
+
+  /// Pick Effect Colour. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?: index|uid|name, param: id (e.g. screenColour) | prop: uid, x, y (effect space), average?: bool (5×5), time?} — the colour of the effect's input there
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?: index|uid|name
+  /// - [param]: The key `param`: param: id (e.g. screenColour) | prop: uid
+  /// - [x]: The key `x`: x
+  /// - [y]: The key `y`: y (effect space)
+  /// - [average]: The key `average`: average?: bool (5×5)
+  /// - [time]: The key `time`: time?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pickColorStep({
+    Object? layer,
+    ItemReference? effect,
+    required Object param,
+    required Object x,
+    required Object y,
+    bool? average,
+    Object? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.pickColor', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'param': param,
+    'x': x,
+    'y': y,
+    'average': average,
+    'time': time,
+  }, extra: extra);
 
   /// Pick Cryptomatte.
   ///
@@ -296,6 +494,41 @@ final class EffectCommands {
     extra: extra,
   );
 
+  /// Pick Cryptomatte. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?: index|uid|name, x, y (effect space), mode?: replace|add|remove (default replace), scale? (preview resolution, default 1), time?, probeOnly?} → {name, hash, layer, selection, changed, selected} | {pending} — edits the Cryptomatte effect's Selection with the ID under the point
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?: index|uid|name
+  /// - [x]: The key `x`: x
+  /// - [y]: The key `y`: y (effect space)
+  /// - [mode]: The key `mode`: mode?: replace|add|remove (default replace)
+  /// - [scale]: The key `scale`: scale? (preview resolution, default 1)
+  /// - [time]: The key `time`: time?
+  /// - [probeOnly]: The key `probeOnly`: probeOnly?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pickCryptomatteStep({
+    Object? layer,
+    ItemReference? effect,
+    required Object x,
+    required Object y,
+    EffectPickCryptomatteMode? mode,
+    Object? scale,
+    Object? time,
+    Object? probeOnly,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.pickCryptomatte', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'x': x,
+    'y': y,
+    'mode': mode,
+    'scale': scale,
+    'time': time,
+    'probeOnly': probeOnly,
+  }, extra: extra);
+
   /// Remove Effect.
   ///
   /// The engine describes its parameters as: {layer?, effect: index|uid|name}
@@ -316,6 +549,23 @@ final class EffectCommands {
     extra: extra,
   );
 
+  /// Remove Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect: index|uid|name}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect: index|uid|name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStep({
+    Object? layer,
+    required ItemReference effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.remove', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
+
   /// Remove All.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -333,6 +583,20 @@ final class EffectCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Remove All. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeAllStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.removeAll', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Reorder Effect.
   ///
@@ -356,6 +620,26 @@ final class EffectCommands {
     extra: extra,
   );
 
+  /// Reorder Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect, index}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect
+  /// - [index]: The key `index`: index
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep reorderStep({
+    Object? layer,
+    required Object effect,
+    required Object index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.reorder', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'index': index,
+  }, extra: extra);
+
   /// Reset Effect.
   ///
   /// The engine describes its parameters as: {layer?, effect}
@@ -375,6 +659,23 @@ final class EffectCommands {
     <String, Object?>{'layer': layer, 'effect': effect},
     extra: extra,
   );
+
+  /// Reset Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetStep({
+    Object? layer,
+    required Object effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.reset', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
 
   /// Effect Label.
   ///
@@ -398,6 +699,26 @@ final class EffectCommands {
     extra: extra,
   );
 
+  /// Effect Label. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect, label: name|index 0-16 (None clears)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect
+  /// - [label]: The key `label`: label: name|index 0-16 (None clears)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setLabelStep({
+    Object? layer,
+    required Object effect,
+    required Object label,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.setLabel', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'label': label,
+  }, extra: extra);
+
   /// Swap Tint Colors.
   ///
   /// The engine describes its parameters as: {comp?, layer?, effect?: index|uid|name} — swaps Tint's Map Black To and Map White To at the current layer time in one undo step
@@ -419,6 +740,26 @@ final class EffectCommands {
     <String, Object?>{'comp': comp, 'layer': layer, 'effect': effect},
     extra: extra,
   );
+
+  /// Swap Tint Colors. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layer?, effect?: index|uid|name} — swaps Tint's Map Black To and Map White To at the current layer time in one undo step
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?: index|uid|name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep swapTintColorsStep({
+    Object? comp,
+    Object? layer,
+    ItemReference? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.swapTintColors', <String, Object?>{
+    'comp': comp,
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
 
   /// Toggle Effect.
   ///
@@ -442,6 +783,26 @@ final class EffectCommands {
     extra: extra,
   );
 
+  /// Toggle Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect, value?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep toggleStep({
+    Object? layer,
+    required Object effect,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.toggle', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'value': value,
+  }, extra: extra);
+
   /// Effect Warning.
   ///
   /// The engine describes its parameters as: {layer?, effect?: index|uid|name (default: the selected effect), time?} → {effect, warning: string|null} — what Effect Controls warns about (an OCIO config it can't read, transforms it passes through)
@@ -463,6 +824,26 @@ final class EffectCommands {
     <String, Object?>{'layer': layer, 'effect': effect, 'time': time},
     extra: extra,
   );
+
+  /// Effect Warning. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?: index|uid|name (default: the selected effect), time?} → {effect, warning: string|null} — what Effect Controls warns about (an OCIO config it can't read, transforms it passes through)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?: index|uid|name (default: the selected effect)
+  /// - [time]: The key `time`: time?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep warningStep({
+    Object? layer,
+    ItemReference? effect,
+    Object? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('effect.warning', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'time': time,
+  }, extra: extra);
 }
 
 /// The `effect` commands.

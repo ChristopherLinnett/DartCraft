@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `storage` commands.
 final class StorageCommands {
@@ -31,6 +32,20 @@ final class StorageCommands {
     extra: extra,
   );
 
+  /// Clear Browser Storage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {what: diskCache|media|projects|autoSaves|all} → {cleared, entries, bytes}
+  ///
+  /// - [what]: The key `what`: what: diskCache|media|projects|autoSaves|all
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep clearStep({
+    required StorageClearWhat what,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('storage.clear', <String, Object?>{
+    'what': what,
+  }, extra: extra);
+
   /// Browser Storage.
   ///
   /// The engine describes its parameters as: {} → {available, backend, usage, quota, persisted, files: {count, bytes, media, projects, autoSaves}, diskCache: {enabled, entries, bytes, maxBytes, hits, misses, writes, evictions}}
@@ -47,6 +62,20 @@ final class StorageCommands {
     extra: extra,
   );
 
+  /// Browser Storage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → {available, backend, usage, quota, persisted, files: {count, bytes, media, projects, autoSaves}, diskCache: {enabled, entries, bytes, maxBytes, hits, misses, writes, evictions}}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep infoStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'storage.info',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Request Persistent Storage.
   ///
   /// The engine describes its parameters as: {} → {requested, persisted}
@@ -58,6 +87,20 @@ final class StorageCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'storage.persist',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Request Persistent Storage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → {requested, persisted}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep persistStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'storage.persist',
     <String, Object?>{},
     extra: extra,

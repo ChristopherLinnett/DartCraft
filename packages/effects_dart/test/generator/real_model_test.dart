@@ -271,10 +271,13 @@ void main() {
         model.throwsDoc,
         model.wordDoc,
         model.fromWordDoc,
+        model.stepReturnsDoc,
+        model.runOnlyStepReturnsDoc,
         for (final NamespaceModel n in model.namespaces) ...<String>[
           n.doc,
           for (final MethodModel m in n.methods) ...<String>[
             m.summary,
+            '${m.summary} ${model.stepDoc}',
             m.detail,
             for (final ParamModel param in m.params) param.doc,
           ],

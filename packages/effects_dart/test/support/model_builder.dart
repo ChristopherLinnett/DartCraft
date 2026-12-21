@@ -18,6 +18,15 @@ const String wordDoc = 'The word of this value.';
 /// The sentence of making an enum value.
 const String fromWordDoc = 'The value of any word.';
 
+/// The sentence a typed step adds to its command's summary.
+const String stepDoc = 'The step a call makes.';
+
+/// The step's sentence.
+const String stepReturnsDoc = 'The step, for a run or a batch.';
+
+/// The step's sentence, for a command the batch refuses as a step.
+const String runOnlyStepReturnsDoc = 'The step, for a run alone.';
+
 /// The JSON of a key: [type] is one of the model's key types.
 Map<String, Object?> paramJson(
   String key,
@@ -35,16 +44,21 @@ Map<String, Object?> paramJson(
   'doc': doc,
 };
 
-/// The JSON of a command of [id].
+/// The JSON of a command of [id], whose step is named after its name unless
+/// [step] names it.
 Map<String, Object?> methodJson(
   String id, {
   String? name,
+  String? step,
+  bool inBatch = true,
   List<Map<String, Object?>> params = const <Map<String, Object?>>[],
   String summary = 'A command.',
   String detail = 'Its detail.',
 }) => <String, Object?>{
   'id': id,
   'name': name ?? id.split('.').last,
+  'step': step ?? '${name ?? id.split('.').last}Step',
+  'inBatch': inBatch,
   'summary': summary,
   'detail': detail,
   'journal': true,
@@ -106,6 +120,7 @@ Map<String, Object?> modelJson(
   List<Map<String, Object?>> namespaces, {
   Object? schemaVersion = knownSchemaVersion,
   Map<String, Object?>? sdkTypes,
+  Object? stepType = knownStepType,
 }) => <String, Object?>{
   'schemaVersion': schemaVersion,
   'app': 'effectcraft',
@@ -118,6 +133,10 @@ Map<String, Object?> modelJson(
   'throwsDoc': throwsDoc,
   'wordDoc': wordDoc,
   'fromWordDoc': fromWordDoc,
+  'stepType': stepType,
+  'stepDoc': stepDoc,
+  'stepReturnsDoc': stepReturnsDoc,
+  'runOnlyStepReturnsDoc': runOnlyStepReturnsDoc,
   'sdkTypes':
       sdkTypes ??
       <String, Object?>{

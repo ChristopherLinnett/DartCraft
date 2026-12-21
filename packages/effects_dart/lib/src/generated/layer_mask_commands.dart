@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `layer.mask` commands.
 final class LayerMaskCommands {
@@ -35,6 +36,26 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Feather Falloff. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, mode: smooth|linear}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [mode]: The key `mode`: mode: smooth|linear
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep featherFalloffStep({
+    Object? layer,
+    Object? mask,
+    required LayerMaskFeatherFalloffMode mode,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'layer.mask.featherFalloff',
+    <String, Object?>{'layer': layer, 'mask': mask, 'mode': mode},
+    extra: extra,
+  );
+
   /// Hide Locked Masks.
   ///
   /// The engine describes its parameters as: {value?}
@@ -52,6 +73,20 @@ final class LayerMaskCommands {
     <String, Object?>{'value': value},
     extra: extra,
   );
+
+  /// Hide Locked Masks. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep hideLockedStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.hideLocked', <String, Object?>{
+    'value': value,
+  }, extra: extra);
 
   /// Inverted.
   ///
@@ -75,6 +110,26 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Inverted. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, value?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep invertStep({
+    Object? layer,
+    Object? mask,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.invert', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'value': value,
+  }, extra: extra);
+
   /// Locked.
   ///
   /// The engine describes its parameters as: {layer?, mask?, value?}
@@ -97,6 +152,26 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Locked. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, value?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep lockStep({
+    Object? layer,
+    Object? mask,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.lock', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'value': value,
+  }, extra: extra);
+
   /// Lock Other Masks.
   ///
   /// The engine describes its parameters as: {layer?, mask?}
@@ -116,6 +191,23 @@ final class LayerMaskCommands {
     <String, Object?>{'layer': layer, 'mask': mask},
     extra: extra,
   );
+
+  /// Lock Other Masks. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep lockOthersStep({
+    Object? layer,
+    Object? mask,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.lockOthers', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+  }, extra: extra);
 
   /// Mask Mode.
   ///
@@ -139,6 +231,26 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Mask Mode. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, mode: None|Add|Subtract|Intersect|Lighten|Darken|Difference}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [mode]: The key `mode`: mode: None|Add|Subtract|Intersect|Lighten|Darken|Difference
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep modeStep({
+    Object? layer,
+    Object? mask,
+    required LayerMaskModeMode mode,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.mode', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'mode': mode,
+  }, extra: extra);
+
   /// Motion Blur.
   ///
   /// The engine describes its parameters as: {layer?, mask?, mode: sameAsLayer|on|off}
@@ -161,6 +273,26 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Motion Blur. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, mode: sameAsLayer|on|off}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [mode]: The key `mode`: mode: sameAsLayer|on|off
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep motionBlurStep({
+    Object? layer,
+    Object? mask,
+    required LayerMaskMotionBlurMode mode,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.motionBlur', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'mode': mode,
+  }, extra: extra);
+
   /// Remove Mask.
   ///
   /// The engine describes its parameters as: {layer?, mask?}
@@ -181,6 +313,23 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Remove Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStep({
+    Object? layer,
+    Object? mask,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.remove', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+  }, extra: extra);
+
   /// Remove All Masks.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -198,6 +347,20 @@ final class LayerMaskCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Remove All Masks. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeAllStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.removeAll', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Reset Mask.
   ///
@@ -219,6 +382,23 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Reset Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetStep({
+    Object? layer,
+    Object? mask,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.reset', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+  }, extra: extra);
+
   /// Select Next Mask.
   ///
   /// The engine describes its parameters as: {layer?}
@@ -237,6 +417,20 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Select Next Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectNextStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.selectNext', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
+
   /// Select Previous Mask.
   ///
   /// The engine describes its parameters as: {layer?}
@@ -250,6 +444,22 @@ final class LayerMaskCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'layer.mask.selectPrevious',
+    <String, Object?>{'layer': layer},
+    extra: extra,
+  );
+
+  /// Select Previous Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectPreviousStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'layer.mask.selectPrevious',
     <String, Object?>{'layer': layer},
     extra: extra,
@@ -284,6 +494,29 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Mask Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, field: feather|opacity|expansion, value}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [field]: The key `field`: field: feather|opacity|expansion
+  /// - [value]: The key `value`: value
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    Object? layer,
+    Object? mask,
+    required LayerMaskSetField field,
+    required Object value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.set', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'field': field,
+    'value': value,
+  }, extra: extra);
+
   /// Mask Shape.
   ///
   /// The engine describes its parameters as: {layer?, mask?, rect: \[x, y, w, h\], shape?: rect|ellipse}
@@ -313,6 +546,29 @@ final class LayerMaskCommands {
     extra: extra,
   );
 
+  /// Mask Shape. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, rect: \[x, y, w, h\], shape?: rect|ellipse}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [rect]: The key `rect`: rect: \[x, y, w, h\]
+  /// - [shape]: The key `shape`: shape?: rect|ellipse
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep shapeStep({
+    Object? layer,
+    Object? mask,
+    required Object rect,
+    LayerMaskShapeShape? shape,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.shape', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'rect': rect,
+    'shape': shape,
+  }, extra: extra);
+
   /// Unlock All Masks.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -330,6 +586,20 @@ final class LayerMaskCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Unlock All Masks. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep unlockAllStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.unlockAll', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 }
 
 /// The values the engine accepts for the key `mode` of `layer.mask.featherFalloff`.

@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `time` commands.
 final class TimeCommands {
@@ -29,6 +30,20 @@ final class TimeCommands {
     extra: extra,
   );
 
+  /// Back 10 Frames. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep back10Step({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'time.back10',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Go to End.
   ///
   /// The engine describes its parameters as: {}
@@ -45,6 +60,17 @@ final class TimeCommands {
     extra: extra,
   );
 
+  /// Go to End. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep endStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('time.end', <String, Object?>{}, extra: extra);
+
   /// Forward 10 Frames.
   ///
   /// The engine describes its parameters as: {}
@@ -56,6 +82,20 @@ final class TimeCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'time.forward10',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Forward 10 Frames. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep forward10Step({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'time.forward10',
     <String, Object?>{},
     extra: extra,
@@ -82,6 +122,26 @@ final class TimeCommands {
     'visible': visible,
   }, extra: extra);
 
+  /// Go To. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {to: start|end|workStart|workEnd|layerIn|layerOut|nextInOut|prevInOut|nextKey|prevKey, prop?: uid, visible?: \[{layer, prop}\]}
+  ///
+  /// - [to]: The key `to`: to: start|end|workStart|workEnd|layerIn|layerOut|nextInOut|prevInOut|nextKey|prevKey
+  /// - [prop]: The key `prop`: prop?: uid
+  /// - [visible]: The key `visible`: visible?: \[{layer, prop}\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep goStep({
+    required TimeGoTo to,
+    Object? prop,
+    Object? visible,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('time.go', <String, Object?>{
+    'to': to,
+    'prop': prop,
+    'visible': visible,
+  }, extra: extra);
+
   /// Go to Layer In Point.
   ///
   /// The engine describes its parameters as: {}
@@ -93,6 +153,20 @@ final class TimeCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'time.layerIn',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Go to Layer In Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep layerInStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'time.layerIn',
     <String, Object?>{},
     extra: extra,
@@ -114,6 +188,20 @@ final class TimeCommands {
     extra: extra,
   );
 
+  /// Go to Layer Out Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep layerOutStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'time.layerOut',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Next Frame.
   ///
   /// The engine describes its parameters as: {}
@@ -130,6 +218,20 @@ final class TimeCommands {
     extra: extra,
   );
 
+  /// Next Frame. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nextFrameStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'time.nextFrame',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Go to Next In or Out Point.
   ///
   /// The engine describes its parameters as: {}
@@ -141,6 +243,20 @@ final class TimeCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'time.nextInOut',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Go to Next In or Out Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nextInOutStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'time.nextInOut',
     <String, Object?>{},
     extra: extra,
@@ -164,6 +280,20 @@ final class TimeCommands {
     extra: extra,
   );
 
+  /// Go to Next Keyframe or Marker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {visible?: \[{layer, prop}\] (only these properties' keys, as the Timeline shows them)}
+  ///
+  /// - [visible]: The key `visible`: visible?: \[{layer, prop}\] (only these properties' keys, as the Timeline shows them)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nextKeyStep({
+    Object? visible,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('time.nextKey', <String, Object?>{
+    'visible': visible,
+  }, extra: extra);
+
   /// Previous Frame.
   ///
   /// The engine describes its parameters as: {}
@@ -180,6 +310,20 @@ final class TimeCommands {
     extra: extra,
   );
 
+  /// Previous Frame. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep previousFrameStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'time.previousFrame',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Go to Previous In or Out Point.
   ///
   /// The engine describes its parameters as: {}
@@ -191,6 +335,20 @@ final class TimeCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'time.previousInOut',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Go to Previous In or Out Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep previousInOutStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'time.previousInOut',
     <String, Object?>{},
     extra: extra,
@@ -214,6 +372,20 @@ final class TimeCommands {
     extra: extra,
   );
 
+  /// Go to Previous Keyframe or Marker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {visible?: \[{layer, prop}\]}
+  ///
+  /// - [visible]: The key `visible`: visible?: \[{layer, prop}\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep previousKeyStep({
+    Object? visible,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('time.previousKey', <String, Object?>{
+    'visible': visible,
+  }, extra: extra);
+
   /// Go to Time.
   ///
   /// The engine describes its parameters as: {time? (s) | frame? | timecode?}
@@ -235,6 +407,26 @@ final class TimeCommands {
     'timecode': timecode,
   }, extra: extra);
 
+  /// Go to Time. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {time? (s) | frame? | timecode?}
+  ///
+  /// - [time]: The key `time`: time? (s) | frame? | timecode?
+  /// - [frame]: The key `frame`: time? (s) | frame? | timecode?
+  /// - [timecode]: The key `timecode`: time? (s) | frame? | timecode?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    Object? time,
+    Object? frame,
+    Object? timecode,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('time.set', <String, Object?>{
+    'time': time,
+    'frame': frame,
+    'timecode': timecode,
+  }, extra: extra);
+
   /// Go to Start.
   ///
   /// The engine describes its parameters as: {}
@@ -246,6 +438,20 @@ final class TimeCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'time.start',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Go to Start. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep startStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'time.start',
     <String, Object?>{},
     extra: extra,
@@ -266,6 +472,20 @@ final class TimeCommands {
     'frames': frames,
   }, extra: extra);
 
+  /// Step Frames. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {frames}
+  ///
+  /// - [frames]: The key `frames`: frames
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stepStep({
+    required Object frames,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('time.step', <String, Object?>{
+    'frames': frames,
+  }, extra: extra);
+
   /// Go to Work Area End.
   ///
   /// The engine describes its parameters as: {}
@@ -282,6 +502,20 @@ final class TimeCommands {
     extra: extra,
   );
 
+  /// Go to Work Area End. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep workAreaEndStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'time.workAreaEnd',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Go to Work Area Start.
   ///
   /// The engine describes its parameters as: {}
@@ -293,6 +527,20 @@ final class TimeCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'time.workAreaStart',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Go to Work Area Start. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep workAreaStartStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'time.workAreaStart',
     <String, Object?>{},
     extra: extra,

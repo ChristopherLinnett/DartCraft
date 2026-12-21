@@ -12,6 +12,10 @@ import '../../test/support/recorded_engine.dart'
     show answersProjectEpoch, withProjectEpoch;
 import '../integration_test/recorded_refusals.dart' show recordedRefusal;
 
+/// [value] as an engine reads it: the JSON the core writes of it, a typed value as what it says it
+/// is, as a typed step's reference is the id it names, and a whole number whole.
+Object? asSent(Object? value) => jsonDecode(utf8.decode(encodeJson(value)));
+
 /// A stand-in for an engine: it keeps what each call sends, as the text an
 /// encoder writes, and answers it as it was made to.
 final class StandInEngine implements EngineTransport {
@@ -51,11 +55,11 @@ final class StandInEngine implements EngineTransport {
     sent.add('$method ${jsonEncode(params)}');
     // A batch is one command of itself. A test whose own answers fold it, as the inspector's
     // scene does, keep it; one that answers none of it is stood in for here: the steps run in
-    // their turn through the same answers, each parameter that names an earlier step's answer
-    // given that answer, and the list of their results is answered as the engine answers it. A
-    // step that is refused ends the batch there; what the engine's atomic batch rolls back of the
-    // steps before it, this does not, so a test that holds what a refused batch leaves runs on a
-    // real engine.
+    // their turn through the same answers, each read as the engine reads it ([asSent]), each
+    // parameter that names an earlier step's answer given that answer, and the list of their
+    // results is answered as the engine answers it. A step that is refused ends the batch there;
+    // what the engine's atomic batch rolls back of the steps before it, this does not, so a test
+    // that holds what a refused batch leaves runs on a real engine.
     if (method == 'exec' && params['command'] == EngineCommandIds.engineBatch) {
       if (await answer(method, params) case final Object folded) {
         return folded;
@@ -65,13 +69,13 @@ final class StandInEngine implements EngineTransport {
           (params['params']! as Map<String, Object?>)['steps']!
               as List<Object?>;
       for (final Object? step in steps) {
-        final RunStep one = step! as RunStep;
+        final Map<String, Object?> one = asSent(step)! as Map<String, Object?>;
         results.add(
           await answer('exec', <String, Object?>{
-            'command': one.command,
+            'command': one['command'],
             'params': <String, Object?>{
               for (final MapEntry<String, Object?>(:String key, :Object? value)
-                  in one.params.entries)
+                  in (one['params']! as Map<String, Object?>).entries)
                 key: _answerNamed(value, results),
             },
           }),

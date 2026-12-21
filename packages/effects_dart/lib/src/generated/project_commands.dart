@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `project` commands.
 final class ProjectCommands {
@@ -30,6 +31,20 @@ final class ProjectCommands {
     extra: extra,
   );
 
+  /// Delete Project Items. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?: \[id|name\] (default: selected)} (folders with their contents; layers using the items go too)
+  ///
+  /// - [items]: The key `items`: items?: \[id|name\] (default: selected)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteStep({
+    Object? items,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.delete', <String, Object?>{
+    'items': items,
+  }, extra: extra);
+
   /// Delete Project Items Without Confirmation.
   ///
   /// The engine describes its parameters as: {} — the Project panel's selection, with the layers that use it; one undo step
@@ -41,6 +56,20 @@ final class ProjectCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'project.deleteWithoutConfirmation',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Delete Project Items Without Confirmation. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} — the Project panel's selection, with the layers that use it; one undo step
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteWithoutConfirmationStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'project.deleteWithoutConfirmation',
     <String, Object?>{},
     extra: extra,
@@ -64,6 +93,20 @@ final class ProjectCommands {
     extra: extra,
   );
 
+  /// Duplicate Project Items. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?: \[id|name\] (default: selected)} → {items}
+  ///
+  /// - [items]: The key `items`: items?: \[id|name\] (default: selected)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep duplicateStep({
+    Object? items,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.duplicate', <String, Object?>{
+    'items': items,
+  }, extra: extra);
+
   /// Move to Folder.
   ///
   /// The engine describes its parameters as: {items?: \[id|name\] (default: selected), folder: id|name|null (root)}
@@ -83,6 +126,23 @@ final class ProjectCommands {
     <String, Object?>{'items': items, 'folder': folder},
     extra: extra,
   );
+
+  /// Move to Folder. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?: \[id|name\] (default: selected), folder: id|name|null (root)}
+  ///
+  /// - [items]: The key `items`: items?: \[id|name\] (default: selected)
+  /// - [folder]: The key `folder`: folder: id|name|null (root)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveStep({
+    Object? items,
+    required Object folder,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.move', <String, Object?>{
+    'items': items,
+    'folder': folder,
+  }, extra: extra);
 
   /// New Folder.
   ///
@@ -106,6 +166,26 @@ final class ProjectCommands {
     extra: extra,
   );
 
+  /// New Folder. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name?, parent?, items?: \[id|name\] (moved into it)}
+  ///
+  /// - [name]: The key `name`: name?
+  /// - [parent]: The key `parent`: parent?
+  /// - [items]: The key `items`: items?: \[id|name\] (moved into it)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newFolderStep({
+    Object? name,
+    Object? parent,
+    Object? items,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.newFolder', <String, Object?>{
+    'name': name,
+    'parent': parent,
+    'items': items,
+  }, extra: extra);
+
   /// Rename Item.
   ///
   /// The engine describes its parameters as: {item?: id|name (default: selected), name}
@@ -125,6 +205,23 @@ final class ProjectCommands {
     <String, Object?>{'item': item, 'name': name},
     extra: extra,
   );
+
+  /// Rename Item. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?: id|name (default: selected), name}
+  ///
+  /// - [item]: The key `item`: item?: id|name (default: selected)
+  /// - [name]: The key `name`: name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep renameStep({
+    ItemReference? item,
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.rename', <String, Object?>{
+    'item': item,
+    'name': name,
+  }, extra: extra);
 
   /// Select Project Items.
   ///
@@ -146,6 +243,23 @@ final class ProjectCommands {
     extra: extra,
   );
 
+  /// Select Project Items. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items: \[id|name\], add?}
+  ///
+  /// - [items]: The key `items`: items: \[id|name\]
+  /// - [add]: The key `add`: add?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectStep({
+    required Object items,
+    Object? add,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.select', <String, Object?>{
+    'items': items,
+    'add': add,
+  }, extra: extra);
+
   /// Item Comment.
   ///
   /// The engine describes its parameters as: {items?, comment}
@@ -165,6 +279,23 @@ final class ProjectCommands {
     <String, Object?>{'items': items, 'comment': comment},
     extra: extra,
   );
+
+  /// Item Comment. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?, comment}
+  ///
+  /// - [items]: The key `items`: items?
+  /// - [comment]: The key `comment`: comment
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setCommentStep({
+    Object? items,
+    required Object comment,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.setComment', <String, Object?>{
+    'items': items,
+    'comment': comment,
+  }, extra: extra);
 
   /// Item Label.
   ///
@@ -186,6 +317,23 @@ final class ProjectCommands {
     extra: extra,
   );
 
+  /// Item Label. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?, label: name|index}
+  ///
+  /// - [items]: The key `items`: items?
+  /// - [label]: The key `label`: label: name|index
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setLabelStep({
+    Object? items,
+    required ItemReference label,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.setLabel', <String, Object?>{
+    'items': items,
+    'label': label,
+  }, extra: extra);
+
   /// Project Comment.
   ///
   /// The engine describes its parameters as: {comment}
@@ -204,6 +352,22 @@ final class ProjectCommands {
     extra: extra,
   );
 
+  /// Project Comment. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comment}
+  ///
+  /// - [comment]: The key `comment`: comment
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setProjectCommentStep({
+    required Object comment,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'project.setProjectComment',
+    <String, Object?>{'comment': comment},
+    extra: extra,
+  );
+
   /// Project Summary.
   ///
   /// The engine describes its parameters as: {}
@@ -215,6 +379,20 @@ final class ProjectCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'project.summary',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Project Summary. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep summaryStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'project.summary',
     <String, Object?>{},
     extra: extra,
@@ -238,6 +416,20 @@ final class ProjectCommands {
     extra: extra,
   );
 
+  /// Project Item Usage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?: \[id|name\] (default: selected)} → {items, layers, comps} that deleting them removes
+  ///
+  /// - [items]: The key `items`: items?: \[id|name\] (default: selected)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep usageStep({
+    Object? items,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.usage', <String, Object?>{
+    'items': items,
+  }, extra: extra);
+
   /// Project Item Used In.
   ///
   /// The engine describes its parameters as: {item?: id|name (default: selected)} → {item, count, comps: \[{id, name, layers}\]}
@@ -255,6 +447,20 @@ final class ProjectCommands {
     <String, Object?>{'item': item},
     extra: extra,
   );
+
+  /// Project Item Used In. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?: id|name (default: selected)} → {item, count, comps: \[{id, name, layers}\]}
+  ///
+  /// - [item]: The key `item`: item?: id|name (default: selected)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep usedInStep({
+    ItemReference? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('project.usedIn', <String, Object?>{
+    'item': item,
+  }, extra: extra);
 }
 
 /// The `project` commands.

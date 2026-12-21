@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `mediaBrowser` commands.
 final class MediaBrowserCommands {
@@ -29,6 +30,20 @@ final class MediaBrowserCommands {
     extra: extra,
   );
 
+  /// Media Browser Action. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {action}: an action from mediaBrowser.list's `actions` (web: openFolder, addFiles, uploadFolder)
+  ///
+  /// - [action]: The key `action`: action
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep actionStep({
+    required Object action,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mediaBrowser.action', <String, Object?>{
+    'action': action,
+  }, extra: extra);
+
   /// Add to Favorites.
   ///
   /// The engine describes its parameters as: {path?}
@@ -42,6 +57,22 @@ final class MediaBrowserCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'mediaBrowser.addFavorite',
+    <String, Object?>{'path': path},
+    extra: extra,
+  );
+
+  /// Add to Favorites. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path?}
+  ///
+  /// - [path]: The key `path`: path?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addFavoriteStep({
+    Object? path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'mediaBrowser.addFavorite',
     <String, Object?>{'path': path},
     extra: extra,
@@ -65,6 +96,20 @@ final class MediaBrowserCommands {
     extra: extra,
   );
 
+  /// File Info. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path}
+  ///
+  /// - [path]: The key `path`: path
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fileInfoStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mediaBrowser.fileInfo', <String, Object?>{
+    'path': path,
+  }, extra: extra);
+
   /// Go to Folder.
   ///
   /// The engine describes its parameters as: {path?: folder | "..", importableOnly?}
@@ -84,6 +129,23 @@ final class MediaBrowserCommands {
     <String, Object?>{'path': path, 'importableOnly': importableOnly},
     extra: extra,
   );
+
+  /// Go to Folder. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path?: folder | "..", importableOnly?}
+  ///
+  /// - [path]: The key `path`: path?: folder | ".."
+  /// - [importableOnly]: The key `importableOnly`: importableOnly?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep goStep({
+    Object? path,
+    Object? importableOnly,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mediaBrowser.go', <String, Object?>{
+    'path': path,
+    'importableOnly': importableOnly,
+  }, extra: extra);
 
   /// Import.
   ///
@@ -120,6 +182,35 @@ final class MediaBrowserCommands {
     extra: extra,
   );
 
+  /// Import. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {paths, sequence? (default true: a numbered still brings its image sequence), addToComp?, time?, index?, position? (where the layers go, as in layer.addItem)}
+  ///
+  /// - [paths]: The key `paths`: paths
+  /// - [sequence]: The key `sequence`: sequence? (default true: a numbered still brings its image sequence)
+  /// - [addToComp]: The key `addToComp`: addToComp?
+  /// - [time]: The key `time`: time?
+  /// - [index]: The key `index`: index?
+  /// - [position]: The key `position`: position? (where the layers go, as in layer.addItem)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importStep({
+    required Object paths,
+    Object? sequence,
+    Object? addToComp,
+    Object? time,
+    Object? index,
+    Object? position,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mediaBrowser.import', <String, Object?>{
+    'paths': paths,
+    'sequence': sequence,
+    'addToComp': addToComp,
+    'time': time,
+    'index': index,
+    'position': position,
+  }, extra: extra);
+
   /// List Folder.
   ///
   /// The engine describes its parameters as: {path?, importableOnly?, collapseSequences?: each image sequence as one entry}
@@ -146,6 +237,26 @@ final class MediaBrowserCommands {
     extra: extra,
   );
 
+  /// List Folder. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path?, importableOnly?, collapseSequences?: each image sequence as one entry}
+  ///
+  /// - [path]: The key `path`: path?
+  /// - [importableOnly]: The key `importableOnly`: importableOnly?
+  /// - [collapseSequences]: The key `collapseSequences`: collapseSequences?: each image sequence as one entry
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Object? path,
+    Object? importableOnly,
+    Object? collapseSequences,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mediaBrowser.list', <String, Object?>{
+    'path': path,
+    'importableOnly': importableOnly,
+    'collapseSequences': collapseSequences,
+  }, extra: extra);
+
   /// Remove from Favorites.
   ///
   /// The engine describes its parameters as: {path?}
@@ -159,6 +270,22 @@ final class MediaBrowserCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'mediaBrowser.removeFavorite',
+    <String, Object?>{'path': path},
+    extra: extra,
+  );
+
+  /// Remove from Favorites. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path?}
+  ///
+  /// - [path]: The key `path`: path?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeFavoriteStep({
+    Object? path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'mediaBrowser.removeFavorite',
     <String, Object?>{'path': path},
     extra: extra,

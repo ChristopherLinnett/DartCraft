@@ -8,6 +8,8 @@ An editor's timeline and inspector are built on two controllers over the documen
 
 A typed call leaves out a parameter that is `null`. To send JSON `null`, where the engine takes one (a property that names a layer set to no layer), pass `jsonNull`: `engine.prop.set_(layer: 28, path: 'effects/#1/takeMatteFromLayer', value: jsonNull)`. `InspectorController.setValue` takes `null` for it.
 
+Each command also has a typed step, which carries the keys its call would send and makes no call: `LayerCommands.newTextStep(text: 'Hello')`. `engine.run` and the engine's batch command, `engine.engine.batch`, which makes its steps one undo step, take a list of them.
+
 EffectsDart is an independent library, based on EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft).
 
 **Status:** pre-release. Nothing is published yet. An engine starts on Android and on iOS.

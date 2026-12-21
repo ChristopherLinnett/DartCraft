@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `mask.featherPoint` commands.
 final class MaskFeatherPointCommands {
@@ -51,6 +52,38 @@ final class MaskFeatherPointCommands {
     extra: extra,
   );
 
+  /// Add Mask Feather Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask, segment?, t?: 0..1, point?: \[x,y\] (layer space), radius? (px, negative = inner), tension? (%)} → {index}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask
+  /// - [segment]: The key `segment`: segment?
+  /// - [t]: The key `t`: t?: 0..1
+  /// - [point]: The key `point`: point?: \[x,y\] (layer space)
+  /// - [radius]: The key `radius`: radius? (px, negative = inner)
+  /// - [tension]: The key `tension`: tension? (%)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addStep({
+    Object? layer,
+    required Object mask,
+    Object? segment,
+    Object? t,
+    Vec2? point,
+    Object? radius,
+    num? tension,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.featherPoint.add', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'segment': segment,
+    't': t,
+    'point': point,
+    'radius': radius,
+    'tension': tension,
+  }, extra: extra);
+
   /// Mask Feather Points.
   ///
   /// The engine describes its parameters as: {layer?, mask}
@@ -71,6 +104,23 @@ final class MaskFeatherPointCommands {
     extra: extra,
   );
 
+  /// Mask Feather Points. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Object? layer,
+    required Object mask,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.featherPoint.list', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+  }, extra: extra);
+
   /// Delete Mask Feather Point.
   ///
   /// The engine describes its parameters as: {layer?, mask, index? | all?}
@@ -90,6 +140,28 @@ final class MaskFeatherPointCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'mask.featherPoint.remove',
+    <String, Object?>{'layer': layer, 'mask': mask, 'index': index, 'all': all},
+    extra: extra,
+  );
+
+  /// Delete Mask Feather Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask, index? | all?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask
+  /// - [index]: The key `index`: index? | all?
+  /// - [all]: The key `all`: index? | all?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStep({
+    Object? layer,
+    required Object mask,
+    Object? index,
+    Object? all,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'mask.featherPoint.remove',
     <String, Object?>{'layer': layer, 'mask': mask, 'index': index, 'all': all},
     extra: extra,
@@ -141,4 +213,45 @@ final class MaskFeatherPointCommands {
     },
     extra: extra,
   );
+
+  /// Move Mask Feather Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask, index, segment?, t?, point? (slide along the path), radius?, toward?: \[x,y\] (radius from the drag point, layer space), tension? (%), merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask
+  /// - [index]: The key `index`: index
+  /// - [segment]: The key `segment`: segment?
+  /// - [t]: The key `t`: t?
+  /// - [point]: The key `point`: point? (slide along the path)
+  /// - [radius]: The key `radius`: radius?
+  /// - [toward]: The key `toward`: toward?: \[x,y\] (radius from the drag point, layer space)
+  /// - [tension]: The key `tension`: tension? (%)
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    Object? layer,
+    required Object mask,
+    required Object index,
+    Object? segment,
+    Object? t,
+    Object? point,
+    Object? radius,
+    Vec2? toward,
+    num? tension,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('mask.featherPoint.set', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'index': index,
+    'segment': segment,
+    't': t,
+    'point': point,
+    'radius': radius,
+    'toward': toward,
+    'tension': tension,
+    'merge': merge,
+  }, extra: extra);
 }

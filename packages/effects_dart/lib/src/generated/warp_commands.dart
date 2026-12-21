@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `warp` commands.
 final class WarpCommands {
@@ -34,6 +35,26 @@ final class WarpCommands {
     extra: extra,
   );
 
+  /// Analyze. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?: uid|name|index, wait?: block until done}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?: uid|name|index
+  /// - [wait]: The key `wait`: wait?: block until done
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep analyzeStep({
+    Object? layer,
+    ItemReference? effect,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('warp.analyze', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+    'wait': wait,
+  }, extra: extra);
+
   /// Cancel.
   ///
   /// The engine describes its parameters as: {}
@@ -45,6 +66,20 @@ final class WarpCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'warp.cancel',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Cancel. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cancelStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'warp.cancel',
     <String, Object?>{},
     extra: extra,
@@ -64,6 +99,23 @@ final class WarpCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'warp.status', <String, Object?>{
+    'layer': layer,
+    'effect': effect,
+  }, extra: extra);
+
+  /// Warp Stabilizer Status. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, effect?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [effect]: The key `effect`: effect?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep statusStep({
+    Object? layer,
+    Object? effect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('warp.status', <String, Object?>{
     'layer': layer,
     'effect': effect,
   }, extra: extra);

@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `effect.helpers` commands.
 final class EffectHelpersCommands {
@@ -22,6 +23,20 @@ final class EffectHelpersCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'effect.helpers.list',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// List Effect Helpers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → {helpers: \[{program, name, version, loads, running, effects, restarts, error}\], blocked: \[effect ids\]}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'effect.helpers.list',
     <String, Object?>{},
     extra: extra,

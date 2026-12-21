@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `playback.settings` commands.
 final class PlaybackSettingsCommands {
@@ -30,6 +31,20 @@ final class PlaybackSettingsCommands {
     <String, Object?>{'shortcut': shortcut},
     extra: extra,
   );
+
+  /// Preview Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {shortcut?: spacebar|shiftSpacebar|numpad0|shiftNumpad0|altNumpad0 (default: the one shown in the Preview panel)} → options + plan {start, end, first, step, fps}
+  ///
+  /// - [shortcut]: The key `shortcut`: shortcut?: spacebar|shiftSpacebar|numpad0|shiftNumpad0|altNumpad0 (default: the one shown in the Preview panel)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep getStep({
+    PlaybackSettingsGetShortcut? shortcut,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('playback.settings.get', <String, Object?>{
+    'shortcut': shortcut,
+  }, extra: extra);
 
   /// Change Preview Settings.
   ///
@@ -110,6 +125,80 @@ final class PlaybackSettingsCommands {
     },
     extra: extra,
   );
+
+  /// Change Preview Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {shortcut?, current?: shortcut shown in the panel, reset?: bool, values?: {…}, includeVideo?, includeAudio?, includeOverlays?, includeLayerControls?, loop?, cacheBeforePlayback?, range?: workArea|workAreaExtended|entireDuration|aroundCurrentTime, preRoll?, postRoll?: seconds, playFrom?: rangeStart|currentTime, frameRate?: fps|"auto", skip?, resolution?: auto|full|half|third|quarter|custom, customResolution?, fullScreen?, playCachedFrames?, moveTimeToPreviewTime?}
+  ///
+  /// - [shortcut]: The key `shortcut`: shortcut?
+  /// - [current]: The key `current`: current?: shortcut shown in the panel
+  /// - [reset]: The key `reset`: reset?: bool
+  /// - [values]: The key `values`: values?: {…}
+  /// - [includeVideo]: The key `includeVideo`: includeVideo?
+  /// - [includeAudio]: The key `includeAudio`: includeAudio?
+  /// - [includeOverlays]: The key `includeOverlays`: includeOverlays?
+  /// - [includeLayerControls]: The key `includeLayerControls`: includeLayerControls?
+  /// - [loop]: The key `loop`: loop?
+  /// - [cacheBeforePlayback]: The key `cacheBeforePlayback`: cacheBeforePlayback?
+  /// - [range]: The key `range`: range?: workArea|workAreaExtended|entireDuration|aroundCurrentTime
+  /// - [preRoll]: The key `preRoll`: preRoll?
+  /// - [postRoll]: The key `postRoll`: postRoll?: seconds
+  /// - [playFrom]: The key `playFrom`: playFrom?: rangeStart|currentTime
+  /// - [frameRate]: The key `frameRate`: frameRate?: fps|"auto"
+  /// - [skip]: The key `skip`: skip?
+  /// - [resolution]: The key `resolution`: resolution?: auto|full|half|third|quarter|custom
+  /// - [customResolution]: The key `customResolution`: customResolution?
+  /// - [fullScreen]: The key `fullScreen`: fullScreen?
+  /// - [playCachedFrames]: The key `playCachedFrames`: playCachedFrames?
+  /// - [moveTimeToPreviewTime]: The key `moveTimeToPreviewTime`: moveTimeToPreviewTime?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    Object? shortcut,
+    Object? current,
+    bool? reset,
+    Object? values,
+    Object? includeVideo,
+    Object? includeAudio,
+    Object? includeOverlays,
+    Object? includeLayerControls,
+    Object? loop,
+    Object? cacheBeforePlayback,
+    PlaybackSettingsSetRange? range,
+    Object? preRoll,
+    Object? postRoll,
+    PlaybackSettingsSetPlayFrom? playFrom,
+    Object? frameRate,
+    Object? skip,
+    PlaybackSettingsSetResolution? resolution,
+    Object? customResolution,
+    Object? fullScreen,
+    Object? playCachedFrames,
+    Object? moveTimeToPreviewTime,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('playback.settings.set', <String, Object?>{
+    'shortcut': shortcut,
+    'current': current,
+    'reset': reset,
+    'values': values,
+    'includeVideo': includeVideo,
+    'includeAudio': includeAudio,
+    'includeOverlays': includeOverlays,
+    'includeLayerControls': includeLayerControls,
+    'loop': loop,
+    'cacheBeforePlayback': cacheBeforePlayback,
+    'range': range,
+    'preRoll': preRoll,
+    'postRoll': postRoll,
+    'playFrom': playFrom,
+    'frameRate': frameRate,
+    'skip': skip,
+    'resolution': resolution,
+    'customResolution': customResolution,
+    'fullScreen': fullScreen,
+    'playCachedFrames': playCachedFrames,
+    'moveTimeToPreviewTime': moveTimeToPreviewTime,
+  }, extra: extra);
 }
 
 /// The values the engine accepts for the key `shortcut` of `playback.settings.get`.
