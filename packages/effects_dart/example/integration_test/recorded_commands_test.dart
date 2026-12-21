@@ -5,9 +5,10 @@
 // the sentence the parent's host command line gave each, what they throw, so a reply of another
 // kind, a field that differs, or a refusal of another kind or in other words fails here by its name.
 // A session's reads are not sent, since a read leaves the project as it found it, but for the jobs'
-// read, which applies a task that has ended: what a read answers, the fields the state layer reads
-// of every recorded read, is held to a real engine by `state_engine_test.dart`. Nothing in this file
-// asks which platform it runs on.
+// read, which is still sent because the sessions were recorded on EffectCraft's command line, where
+// a task that has ended is applied only at that read: what a read answers, the fields the state
+// layer reads of every recorded read, is held to a real engine by `state_engine_test.dart`. Nothing
+// in this file asks which platform it runs on.
 
 import 'dart:io';
 import 'dart:ui' as ui;

@@ -449,13 +449,15 @@ final class EffectsDocument {
   /// The engine's background work: its own tasks, such as an import that runs with no call from the
   /// app, and the exports started through [engine] or found running by [running].
   ///
-  /// A task that ends changes nothing until a read of the jobs applies it, and no call of the app
-  /// has to. So while a task runs the document reads the jobs alone, one read at a time and the next
-  /// one 100 milliseconds after the last read of the jobs was answered, and a read that shows a task
-  /// finished is followed by a round that reads every slice. A round reads the jobs first, so the
-  /// read alone is never sent beside a round, and the 100 milliseconds count from the round's read
-  /// when one ran meanwhile. It never waits for the tasks, which would block the engine. The read
-  /// stops when nothing runs and when the document ends, and leaves no timer behind.
+  /// A task that ends lands in the engine's document by itself, with no call of the app, and the
+  /// engine then tells the document, over a transport that tells it (a `TaskTellingTransport`, as
+  /// the one [start] makes is): the word asks for one round, which reads the jobs, listing the task
+  /// as finished, and every slice that shows what it made. A word that tasks may have landed untold
+  /// asks for the same one round. Between the landing and that round this slice can still show the
+  /// task running. Nothing is read while a task runs and nothing is called: the document holds no
+  /// timer, and never waits for the tasks, which would block the engine. A document over a
+  /// transport that tells of no task shows a landing from the next round its calls ask for, or a
+  /// [refresh].
   ///
   /// An export is a job of the bridge, not a task of the engine, and its progress is pushed by the
   /// engine: the slice shows it from the moment `engine.export` answers its job, or [running]
