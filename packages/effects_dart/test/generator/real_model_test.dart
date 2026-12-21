@@ -173,7 +173,7 @@ void main() {
       writeModelFile(
         standIn,
         facadeModelFile,
-        modelJson(<Map<String, Object?>>[], schemaVersion: 2),
+        modelJson(<Map<String, Object?>>[], schemaVersion: 1),
       );
       writeModelFile(standIn, surfaceFile, surfaceJson(<String>[]));
       final ProcessResult result = await generate(<String>[
@@ -183,8 +183,8 @@ void main() {
       expect(result.exitCode, 1);
       expect(
         result.stderr,
-        'generate: refused: the facade model has schemaVersion 2, which this '
-        'generator does not know (it reads 1)\n',
+        'generate: refused: the facade model has schemaVersion 1, which this '
+        'generator does not know (it reads 2)\n',
       );
       expect(place.listSync(), isEmpty);
     });

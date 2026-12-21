@@ -7,7 +7,12 @@ library;
 import 'refusal.dart';
 
 /// The `schemaVersion` of the facade model this generator reads.
-const int knownSchemaVersion = 1;
+///
+/// Of that version it reads what a typed call needs. The typed step the model
+/// gives each command beside its call (each method's `step` and `inBatch`, and
+/// the model's `stepType` with its sentences) is not read, so the facade
+/// writes no step.
+const int knownSchemaVersion = 2;
 
 /// The key types the model names, and what each is.
 enum KeyType {

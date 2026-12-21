@@ -2,5 +2,5 @@
 # SDKs are the native side of every call.
 craftbridge:
   repository: https://github.com/ChristopherLinnett/craftbridge
-  commit: 6b44b5942f36323bd14d59fdbb4eda184ff043dd
+  commit: 99d5677b873c95546fb969ac6919ffbfeaa7f528
   version: 0.1.0

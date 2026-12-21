@@ -30,19 +30,24 @@ void main() {
 
     test('refuses a schema version it does not know, by name', () {
       expect(
-        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: 2)),
-        'the facade model has schemaVersion 2, which this generator does not '
-        'know (it reads 1)',
+        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: 1)),
+        'the facade model has schemaVersion 1, which this generator does not '
+        'know (it reads 2)',
+      );
+      expect(
+        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: 3)),
+        'the facade model has schemaVersion 3, which this generator does not '
+        'know (it reads 2)',
       );
       expect(
         refusal(modelJson(<Map<String, Object?>>[], schemaVersion: null)),
         'the facade model has schemaVersion null, which this generator does '
-        'not know (it reads 1)',
+        'not know (it reads 2)',
       );
       expect(
-        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: '1')),
-        'the facade model has schemaVersion 1, which this generator does not '
-        'know (it reads 1)',
+        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: '2')),
+        'the facade model has schemaVersion 2, which this generator does not '
+        'know (it reads 2)',
       );
     });
 
