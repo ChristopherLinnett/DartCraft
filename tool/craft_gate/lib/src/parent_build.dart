@@ -146,8 +146,9 @@ String _partIn(Directory folder, String part) =>
 /// A built parent holds, beside its libraries and models, what its own scripts
 /// make and what its own corpus is: the Birthday Card by
 /// `tools/birthday-card.sh`, the engine's command line by `tools/oracle.sh`,
-/// and the conformance corpus copied from the checkout with the folder of its
-/// fixtures beside it, byte for byte ([builtParentMadeParts]). A commit whose
+/// the host command line of the SDKs' answers by `tools/answers.sh`, and the
+/// conformance corpus copied from the checkout with the folder of its fixtures
+/// beside it, byte for byte ([builtParentMadeParts]). A commit whose
 /// checkout lacks one of the scripts, or holds no corpus, is refused before
 /// anything is built, naming the script or the file. A parent that stands
 /// without one of them, built before the command made it, is not left so: the
@@ -1056,7 +1057,7 @@ final class _Build {
   }
 
   /// Whether [checkout] holds what every part of a built parent beside its
-  /// libraries is made from: the two scripts that run, and the conformance
+  /// libraries is made from: the three scripts that run, and the conformance
   /// corpus that is copied. The refusal said when one is missing: a commit
   /// that cannot make a part is no commit to build from, and it is found
   /// before anything is built.
@@ -1087,12 +1088,12 @@ final class _Build {
   }
 
   /// Makes [parts] of a built parent in [into], laid out as a built parent is:
-  /// the Birthday Card by the parent's own `tools/birthday-card.sh`, the
-  /// engine's command line by the program `tools/oracle.sh` prints the path
-  /// of, copied with its mode, and the conformance corpus by a copy of its
-  /// file with the folder of its fixtures beside it, byte for byte as the
-  /// checkout holds them. Answers nothing when each stands, or the words that
-  /// say how one did not.
+  /// the Birthday Card by the parent's own `tools/birthday-card.sh`, each
+  /// program of [_programParts] by the script that builds it
+  /// ([_makeProgram]), and the conformance corpus by a copy of its file with
+  /// the folder of its fixtures beside it, byte for byte as the checkout holds
+  /// them. Answers nothing when each stands, or the words that say how one did
+  /// not.
   Future<String?> _makeParts(
     Directory checkout,
     Directory into,
@@ -1114,41 +1115,17 @@ final class _Build {
         return 'tools/$_birthdayCardScript wrote no $builtParentBirthdayCard';
       }
     }
-    if (parts.contains(builtParentCommandLine)) {
-      final printed = await _toolPrinting(
-        'tools/$_oracleScript',
-        p.join(checkout.path, 'tools', _oracleScript),
-        saying: 'running tools/$_oracleScript in ${checkout.path}',
-        directory: checkout,
-      );
-      if (printed.failure != null) return printed.failure;
-      final named = printed.output.trim().split('\n').last.trim();
-      final program = File(named);
-      if (named.isEmpty || !program.existsSync()) {
-        return 'tools/$_oracleScript printed no program that stands: '
-            '${named.isEmpty ? 'nothing' : named}';
-      }
-      final target = File(_partIn(into, builtParentCommandLine));
-      if (p.basename(program.path) != p.basename(target.path)) {
-        return 'tools/$_oracleScript built ${p.basename(program.path)}, '
-            'where a built parent holds ${p.basename(target.path)}';
-      }
-      target.parent.createSync(recursive: true);
-      final copied = await _tool(
-        'the copy of the engine\'s command line',
-        'rsync',
-        ['-a', program.path, '${target.parent.path}${p.separator}'],
-        saying: 'copying ${program.path} into ${target.parent.path}',
-        directory: checkout,
-      );
-      if (copied != null) return copied;
+    for (final (:script, :part) in _programParts) {
+      if (!parts.contains(part)) continue;
+      final failure = await _makeProgram(checkout, into, script, part);
+      if (failure != null) return failure;
     }
     if (parts.contains(builtParentCorpus)) {
       final corpus = File(_partIn(into, builtParentCorpus));
-      // The step makes the folder it copies into, as the step that copies
-      // the engine's command line does: which folders a copy makes on the
-      // way to the place it is told is the copy's own business, and one
-      // that makes none must find its destination standing.
+      // The step makes the folder it copies into, as the step that copies a
+      // program does: which folders a copy makes on the way to the place it
+      // is told is the copy's own business, and one that makes none must
+      // find its destination standing.
       corpus.parent.createSync(recursive: true);
       final copied = await _tool(
         'the copy of the conformance corpus',
@@ -1167,9 +1144,50 @@ final class _Build {
     return null;
   }
 
+  /// Makes [part], one of [_programParts], in [into]: the program that
+  /// [script], the parent's own script in its `tools/`, builds and prints the
+  /// path of, copied with its mode under the name the part gives it. Answers
+  /// nothing when it stands, or the words that say how it did not.
+  Future<String?> _makeProgram(
+    Directory checkout,
+    Directory into,
+    String script,
+    String part,
+  ) async {
+    final printed = await _toolPrinting(
+      'tools/$script',
+      p.join(checkout.path, 'tools', script),
+      saying: 'running tools/$script in ${checkout.path}',
+      directory: checkout,
+    );
+    if (printed.failure != null) return printed.failure;
+    final named = printed.output.trim().split('\n').last.trim();
+    final program = File(named);
+    if (named.isEmpty || !program.existsSync()) {
+      return 'tools/$script printed no program that stands: '
+          '${named.isEmpty ? 'nothing' : named}';
+    }
+    final target = File(_partIn(into, part));
+    if (p.basename(program.path) != p.basename(target.path)) {
+      return 'tools/$script built ${p.basename(program.path)}, '
+          'where a built parent holds ${p.basename(target.path)}';
+    }
+    final what = builtParentMadeParts
+        .firstWhere((made) => made.part == part)
+        .what;
+    target.parent.createSync(recursive: true);
+    return _tool(
+      'the copy of the $what',
+      'rsync',
+      ['-a', program.path, '${target.parent.path}${p.separator}'],
+      saying: 'copying ${program.path} into ${target.parent.path}',
+      directory: checkout,
+    );
+  }
+
   /// Runs [executable] in [directory] as [_tool] does, but holds what it
-  /// prints apart, since the parent's script that finds the engine's command
-  /// line answers by printing where it is. [failure] is null when it
+  /// prints apart, since the parent's scripts that build a program of
+  /// [_programParts] answer by printing where it is. [failure] is null when it
   /// succeeded.
   Future<({String? failure, String output})> _toolPrinting(
     String what,
@@ -1539,13 +1557,22 @@ String? _executableOf(String messages, String name) {
   return null;
 }
 
-/// The parent's script that makes the Birthday Card, and the one that builds
-/// the engine's command line and prints where it is.
+/// The parent's script that makes the Birthday Card.
 const _birthdayCardScript = 'birthday-card.sh';
-const _oracleScript = 'oracle.sh';
+
+/// The programs a built parent holds, each with the parent's script that
+/// builds it and prints where it is: the engine's command line, and the host
+/// command line of the SDKs' answers.
+const _programParts = [
+  (script: 'oracle.sh', part: builtParentCommandLine),
+  (script: 'answers.sh', part: builtParentAnswers),
+];
 
 /// The scripts a checkout must hold to make [builtParentMadeParts].
-const _partScripts = [_birthdayCardScript, _oracleScript];
+final _partScripts = [
+  _birthdayCardScript,
+  for (final (:script, part: _) in _programParts) script,
+];
 
 /// The branch of the parent a pin moves along: a pin names only a commit it
 /// reaches.

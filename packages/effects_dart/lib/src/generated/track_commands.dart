@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `track` commands.
 final class TrackCommands {
@@ -45,6 +46,35 @@ final class TrackCommands {
         'wait': wait,
       }, extra: extra);
 
+  /// Analyze. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?, direction?: forward|backward|frameForward|frameBackward, start? (s), end? (s), wait?: block until done}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?
+  /// - [direction]: The key `direction`: direction?: forward|backward|frameForward|frameBackward
+  /// - [start]: The key `start`: start? (s)
+  /// - [end]: The key `end`: end? (s)
+  /// - [wait]: The key `wait`: wait?: block until done
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep analyzeStep({
+    Object? layer,
+    Object? tracker,
+    TrackAnalyzeDirection? direction,
+    num? start,
+    num? end,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.analyze', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+    'direction': direction,
+    'start': start,
+    'end': end,
+    'wait': wait,
+  }, extra: extra);
+
   /// Apply.
   ///
   /// The engine describes its parameters as: {layer?, tracker?, dimensions?: xy|x|y}
@@ -61,6 +91,26 @@ final class TrackCommands {
     TrackApplyDimensions? dimensions,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'track.apply', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+    'dimensions': dimensions,
+  }, extra: extra);
+
+  /// Apply. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?, dimensions?: xy|x|y}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?
+  /// - [dimensions]: The key `dimensions`: dimensions?: xy|x|y
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyStep({
+    Object? layer,
+    Object? tracker,
+    TrackApplyDimensions? dimensions,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.apply', <String, Object?>{
     'layer': layer,
     'tracker': tracker,
     'dimensions': dimensions,
@@ -103,6 +153,41 @@ final class TrackCommands {
         'wait': wait,
       }, extra: extra);
 
+  /// Track Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, shotType?: fixed|variable|specify, aov?: degrees, solveMethod?: auto|typical|flat|tripod, detailed?, lensDistortion?: solve k1/k2, undistort?: render undistorted, wait?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [shotType]: The key `shotType`: shotType?: fixed|variable|specify
+  /// - [aov]: The key `aov`: aov?: degrees
+  /// - [solveMethod]: The key `solveMethod`: solveMethod?: auto|typical|flat|tripod
+  /// - [detailed]: The key `detailed`: detailed?
+  /// - [lensDistortion]: The key `lensDistortion`: lensDistortion?: solve k1/k2
+  /// - [undistort]: The key `undistort`: undistort?: render undistorted
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cameraStep({
+    Object? layer,
+    TrackCameraShotType? shotType,
+    Object? aov,
+    TrackCameraSolveMethod? solveMethod,
+    Object? detailed,
+    Object? lensDistortion,
+    Object? undistort,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.camera', <String, Object?>{
+    'layer': layer,
+    'shotType': shotType,
+    'aov': aov,
+    'solveMethod': solveMethod,
+    'detailed': detailed,
+    'lensDistortion': lensDistortion,
+    'undistort': undistort,
+    'wait': wait,
+  }, extra: extra);
+
   /// Delete Tracker.
   ///
   /// The engine describes its parameters as: {layer?, tracker?}
@@ -123,6 +208,23 @@ final class TrackCommands {
     extra: extra,
   );
 
+  /// Delete Tracker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteStep({
+    Object? layer,
+    Object? tracker,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.delete', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+  }, extra: extra);
+
   /// Edit Target.
   ///
   /// The engine describes its parameters as: {}
@@ -134,6 +236,20 @@ final class TrackCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'track.editTargetDialog',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Edit Target. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep editTargetDialogStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'track.editTargetDialog',
     <String, Object?>{},
     extra: extra,
@@ -152,6 +268,22 @@ final class TrackCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'track.extractFaceMeasurements',
+    <String, Object?>{'layer': layer},
+    extra: extra,
+  );
+
+  /// Extract & Copy Face Measurements. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?} → keys a Face Measurements effect from the layer's Face Track Points (one key per tracked frame) and copies those keys
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep extractFaceMeasurementsStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'track.extractFaceMeasurements',
     <String, Object?>{'layer': layer},
     extra: extra,
@@ -190,6 +322,38 @@ final class TrackCommands {
     'wait': wait,
   }, extra: extra);
 
+  /// Track Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?: uid|index|name, method?: position|positionScale|positionScaleRotation|positionScaleRotationSkew|perspective|faceOutline|faceDetailed, direction?: forward|backward|frameForward|frameBackward, start? (s), end? (s), wait?: block until done}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?: uid|index|name
+  /// - [method]: The key `method`: method?: position|positionScale|positionScaleRotation|positionScaleRotationSkew|perspective|faceOutline|faceDetailed
+  /// - [direction]: The key `direction`: direction?: forward|backward|frameForward|frameBackward
+  /// - [start]: The key `start`: start? (s)
+  /// - [end]: The key `end`: end? (s)
+  /// - [wait]: The key `wait`: wait?: block until done
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep maskStep({
+    Object? layer,
+    ItemReference? mask,
+    TrackMaskMethod? method,
+    TrackMaskDirection? direction,
+    num? start,
+    num? end,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.mask', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'method': method,
+    'direction': direction,
+    'start': start,
+    'end': end,
+    'wait': wait,
+  }, extra: extra);
+
   /// Mask Tracking Method.
   ///
   /// The engine describes its parameters as: {method: position|positionScale|positionScaleRotation|positionScaleRotationSkew|perspective|faceOutline|faceDetailed}
@@ -208,6 +372,20 @@ final class TrackCommands {
     extra: extra,
   );
 
+  /// Mask Tracking Method. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {method: position|positionScale|positionScaleRotation|positionScaleRotationSkew|perspective|faceOutline|faceDetailed}
+  ///
+  /// - [method]: The key `method`: method: position|positionScale|positionScaleRotation|positionScaleRotationSkew|perspective|faceOutline|faceDetailed
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep maskMethodStep({
+    required TrackMaskMethodMethod method,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.maskMethod', <String, Object?>{
+    'method': method,
+  }, extra: extra);
+
   /// Track Motion.
   ///
   /// The engine describes its parameters as: {layer?}
@@ -225,6 +403,20 @@ final class TrackCommands {
     <String, Object?>{'layer': layer},
     extra: extra,
   );
+
+  /// Track Motion. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep motionStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.motion', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
 
   /// New Tracker.
   ///
@@ -248,6 +440,35 @@ final class TrackCommands {
     Object? target,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'track.new', <String, Object?>{
+    'layer': layer,
+    'kind': kind,
+    'position': position,
+    'rotation': rotation,
+    'scale': scale,
+    'target': target,
+  }, extra: extra);
+
+  /// New Tracker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, kind?: transform|stabilize|affine|perspective|raw, position?, rotation?, scale?, target?: layer}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [kind]: The key `kind`: kind?: transform|stabilize|affine|perspective|raw
+  /// - [position]: The key `position`: position?
+  /// - [rotation]: The key `rotation`: rotation?
+  /// - [scale]: The key `scale`: scale?
+  /// - [target]: The key `target`: target?: layer
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newStep({
+    Object? layer,
+    TrackNewKind? kind,
+    Object? position,
+    Object? rotation,
+    Object? scale,
+    Object? target,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.new', <String, Object?>{
     'layer': layer,
     'kind': kind,
     'position': position,
@@ -302,6 +523,50 @@ final class TrackCommands {
         'trackShape': trackShape,
       }, extra: extra);
 
+  /// Motion Tracker Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?, name?, channel?: rgb|luminance|saturation, blur? (px, 0 = off), enhance?, subpixel?, adaptEveryFrame?, threshold? (%), action?: continue|stop|extrapolate|adapt, trackShape?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?
+  /// - [name]: The key `name`: name?
+  /// - [channel]: The key `channel`: channel?: rgb|luminance|saturation
+  /// - [blur]: The key `blur`: blur? (px, 0 = off)
+  /// - [enhance]: The key `enhance`: enhance?
+  /// - [subpixel]: The key `subpixel`: subpixel?
+  /// - [adaptEveryFrame]: The key `adaptEveryFrame`: adaptEveryFrame?
+  /// - [threshold]: The key `threshold`: threshold? (%)
+  /// - [action]: The key `action`: action?: continue|stop|extrapolate|adapt
+  /// - [trackShape]: The key `trackShape`: trackShape?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep optionsStep({
+    Object? layer,
+    Object? tracker,
+    Object? name,
+    TrackOptionsChannel? channel,
+    Object? blur,
+    Object? enhance,
+    Object? subpixel,
+    Object? adaptEveryFrame,
+    num? threshold,
+    TrackOptionsAction? action,
+    Object? trackShape,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.options', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+    'name': name,
+    'channel': channel,
+    'blur': blur,
+    'enhance': enhance,
+    'subpixel': subpixel,
+    'adaptEveryFrame': adaptEveryFrame,
+    'threshold': threshold,
+    'action': action,
+    'trackShape': trackShape,
+  }, extra: extra);
+
   /// Options.
   ///
   /// The engine describes its parameters as: {}
@@ -313,6 +578,20 @@ final class TrackCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'track.optionsDialog',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep optionsDialogStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'track.optionsDialog',
     <String, Object?>{},
     extra: extra,
@@ -338,6 +617,23 @@ final class TrackCommands {
     extra: extra,
   );
 
+  /// Track this Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, source?: layer}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [source]: The key `source`: source?: layer
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep propertyStep({
+    Object? layer,
+    Object? source,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.property', <String, Object?>{
+    'layer': layer,
+    'source': source,
+  }, extra: extra);
+
   /// Reset.
   ///
   /// The engine describes its parameters as: {layer?, tracker?}
@@ -352,6 +648,23 @@ final class TrackCommands {
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'track.reset', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+  }, extra: extra);
+
+  /// Reset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetStep({
+    Object? layer,
+    Object? tracker,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.reset', <String, Object?>{
     'layer': layer,
     'tracker': tracker,
   }, extra: extra);
@@ -375,6 +688,23 @@ final class TrackCommands {
     <String, Object?>{'layer': layer, 'tracker': tracker},
     extra: extra,
   );
+
+  /// Current Track. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?: uid|name|#n}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?: uid|name|#n
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectStep({
+    Object? layer,
+    ItemReference? tracker,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.select', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+  }, extra: extra);
 
   /// Move Track Point.
   ///
@@ -423,6 +753,47 @@ final class TrackCommands {
     extra: extra,
   );
 
+  /// Move Track Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?, point: n (1-based), center?: \[x,y\], featureSize?: \[w,h\], searchOffset?: \[x,y\], searchSize?: \[w,h\], attachOffset?: \[x,y\], move?: \[dx,dy\], time? (s)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?
+  /// - [point]: The key `point`: point: n (1-based)
+  /// - [center]: The key `center`: center?: \[x,y\]
+  /// - [featureSize]: The key `featureSize`: featureSize?: \[w,h\]
+  /// - [searchOffset]: The key `searchOffset`: searchOffset?: \[x,y\]
+  /// - [searchSize]: The key `searchSize`: searchSize?: \[w,h\]
+  /// - [attachOffset]: The key `attachOffset`: attachOffset?: \[x,y\]
+  /// - [move]: The key `move`: move?: \[dx,dy\]
+  /// - [time]: The key `time`: time? (s)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setPointStep({
+    Object? layer,
+    Object? tracker,
+    required num point,
+    Vec2? center,
+    Object? featureSize,
+    Vec2? searchOffset,
+    Object? searchSize,
+    Vec2? attachOffset,
+    Object? move,
+    num? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.setPoint', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+    'point': point,
+    'center': center,
+    'featureSize': featureSize,
+    'searchOffset': searchOffset,
+    'searchSize': searchSize,
+    'attachOffset': attachOffset,
+    'move': move,
+    'time': time,
+  }, extra: extra);
+
   /// Edit Target.
   ///
   /// The engine describes its parameters as: {layer?, tracker?, target: layer|null}
@@ -444,6 +815,26 @@ final class TrackCommands {
     <String, Object?>{'layer': layer, 'tracker': tracker, 'target': target},
     extra: extra,
   );
+
+  /// Edit Target. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?, target: layer|null}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?
+  /// - [target]: The key `target`: target: layer|null
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setTargetStep({
+    Object? layer,
+    Object? tracker,
+    required Object target,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.setTarget', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+    'target': target,
+  }, extra: extra);
 
   /// Track Type.
   ///
@@ -476,6 +867,35 @@ final class TrackCommands {
         'scale': scale,
       }, extra: extra);
 
+  /// Track Type. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?, kind?: transform|stabilize|affine|perspective|raw, position?, rotation?, scale?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?
+  /// - [kind]: The key `kind`: kind?: transform|stabilize|affine|perspective|raw
+  /// - [position]: The key `position`: position?
+  /// - [rotation]: The key `rotation`: rotation?
+  /// - [scale]: The key `scale`: scale?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setTypeStep({
+    Object? layer,
+    Object? tracker,
+    TrackSetTypeKind? kind,
+    Object? position,
+    Object? rotation,
+    Object? scale,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.setType', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+    'kind': kind,
+    'position': position,
+    'rotation': rotation,
+    'scale': scale,
+  }, extra: extra);
+
   /// Stabilize Motion.
   ///
   /// The engine describes its parameters as: {layer?}
@@ -493,6 +913,20 @@ final class TrackCommands {
     <String, Object?>{'layer': layer},
     extra: extra,
   );
+
+  /// Stabilize Motion. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stabilizeStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.stabilize', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
 
   /// Tracker Status.
   ///
@@ -514,6 +948,23 @@ final class TrackCommands {
     extra: extra,
   );
 
+  /// Tracker Status. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, tracker?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [tracker]: The key `tracker`: tracker?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep statusStep({
+    Object? layer,
+    Object? tracker,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.status', <String, Object?>{
+    'layer': layer,
+    'tracker': tracker,
+  }, extra: extra);
+
   /// Stop Analysis.
   ///
   /// The engine describes its parameters as: {}
@@ -525,6 +976,20 @@ final class TrackCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'track.stop',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Stop Analysis. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stopStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'track.stop',
     <String, Object?>{},
     extra: extra,
@@ -549,6 +1014,23 @@ final class TrackCommands {
     <String, Object?>{'layer': layer, 'wait': wait},
     extra: extra,
   );
+
+  /// Warp Stabilizer VFX. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, wait?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep warpStabilizerStep({
+    Object? layer,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('track.warpStabilizer', <String, Object?>{
+    'layer': layer,
+    'wait': wait,
+  }, extra: extra);
 }
 
 /// The `track` commands.

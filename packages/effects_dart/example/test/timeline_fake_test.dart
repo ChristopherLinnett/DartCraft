@@ -8,10 +8,25 @@ import 'dart:io';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../test/support/recorded_session.dart';
+import '../integration_test/recorded_refusals.dart';
+import '../integration_test/refusal_kind.dart';
 import 'timeline_fake.dart';
 
 /// The recorded session, which the package's tests of the controller run over.
 const String session = '../test/fixtures/ct.timeline';
+
+/// The session's lines as the package's stand-in reads them, each refused one with the refusal of
+/// the SDKs the recordings hold for it.
+final List<SessionLine> recorded = RecordedSession('ct.timeline').everyLine;
+
+/// Matches the failure the stand-in fails a test with that sends [what], which no timeline sends:
+/// a failure of the test and no refusal, since no answer of an engine to it is imitated.
+Matcher unsent(String what) => isA<TestFailure>().having(
+  (TestFailure failure) => failure.message,
+  'message',
+  'no part of what the stand-in stands in for: $what, which no timeline sends',
+);
 
 /// The lines of the session's file [name], decoded.
 List<Map<String, Object?>> linesOf(String name) => <Map<String, Object?>>[
@@ -103,8 +118,8 @@ Future<List<String>> replay(
     /// This line's reply, judged whole before anything else is read of it: it answers the step
     /// of its own line, and to no other; the engine refused it exactly when [refused] says the
     /// model was refused; and what it holds is weighed against what the model answered — a
-    /// refusal by the words it says, an answer by [agreement], which by default is every figure
-    /// the model gives.
+    /// refusal by the kind and the sentence the recordings hold the SDKs refusing the line with,
+    /// an answer by [agreement], which by default is every figure the model gives.
     void judge({
       required Object? given,
       bool refused = false,
@@ -125,7 +140,7 @@ Future<List<String>> replay(
                   as Map<String, Object?>)['text']!
               as String;
       if (refused) {
-        expect(given, text, reason: where);
+        expect(given, recorded[at].refusal?.toJson(), reason: where);
         return;
       }
       agreement(given, jsonDecode(text), where);
@@ -187,7 +202,7 @@ Future<List<String>> replay(
           ],
       });
     } on CraftException catch (refusal) {
-      given = refusal.message;
+      given = asRefusal(refusal).toJson();
       refused = true;
     }
     judge(given: given, refused: refused);
@@ -300,7 +315,7 @@ void main() {
     final int nextLayer = fake.nextLayer;
 
     // Each step before the refused one changes another part of what the engine holds.
-    final String refusal = refusalOf(
+    final CraftException refusal = refusalOf(
       () => fake.run(EngineCommandIds.engineBatch, <String, Object?>{
         'label': 'Many',
         'steps': <RunStep>[
@@ -351,8 +366,11 @@ void main() {
     );
     expect(
       refusal,
-      'step 7 (layer.timing): no layer 999 (use a layer id, "@id", "#n" or a name from '
-      'comp.info); the batch was rolled back (nothing changed)',
+      recordedAs(
+        EngineCommandIds.engineBatch,
+        'step 7 (layer.timing): no layer 999 (use a layer id, "@id", "#n" or a name from '
+        'comp.info); the batch was rolled back (nothing changed)',
+      ),
     );
     expect(await readsOf(fake), before);
     expect(fake.nextLayer, nextLayer);
@@ -407,7 +425,10 @@ void main() {
           'delta': 2,
         }),
       ),
-      'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
+      recordedAs(
+        EngineCommandIds.layerTiming,
+        'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
+      ),
     );
     expect(fake.layer(4).inPoint, 0);
     expect(seed.inPoint, 0);
@@ -438,7 +459,10 @@ void main() {
           'delta': 2,
         }),
       ),
-      'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
+      recordedAs(
+        EngineCommandIds.layerTiming,
+        'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
+      ),
     );
     expect((kept.inPoint, kept.outPoint, kept.start), (0.0, 10.0, 0.0));
     expect(fake.layers, listed);
@@ -467,7 +491,11 @@ void main() {
           ],
         }),
       ),
-      startsWith('step 2 (edit.splitLayer)'),
+      recordedAs(
+        EngineCommandIds.engineBatch,
+        'step 2 (edit.splitLayer): no layer 999 (use a layer id, "@id", "#n" or a name from '
+        'comp.info); the batch was rolled back (nothing changed)',
+      ),
     );
     expect((kept.inPoint, kept.outPoint, kept.start), (0.0, 10.0, 0.0));
     expect(fake.layers, listed);
@@ -488,11 +516,11 @@ void main() {
     final FakeComposition fake = FakeComposition.named(<String>['A', 'B', 'C'])
       ..selected = <int>[4];
     final Map<String, Object?> before = await readsOf(fake);
-    // The engine reads an id as a whole number and nothing else, measured on its command line:
-    // a composition written with a decimal point is no composition to it, a layer id likewise
-    // no layer, and a time written otherwise is as no time at all. Each is refused before the
-    // command of it can move a layer of the state, in the engine's own words.
-    for (final (String command, Map<String, Object?> params, String words)
+    // An app's `exec` writes a whole number whole, so a composition or a layer named by `1.0` or
+    // `4.0` reaches an engine as `1` or `4`: the engine's command line refuses either as none, and
+    // no timeline meets that refusal, so the stand-in takes either as no part of what it stands
+    // in for, before the command of it can move a layer of the state.
+    for (final (String command, Map<String, Object?> params, String what)
         in <(String, Map<String, Object?>, String)>[
           (
             EngineCommandIds.layerTiming,
@@ -501,7 +529,7 @@ void main() {
               'delta': 1,
               'comp': 1.0,
             },
-            'no composition 1.0',
+            'a composition named by 1.0, a whole number written as a real',
           ),
           (
             EngineCommandIds.layerArrange,
@@ -510,39 +538,55 @@ void main() {
               'index': 2,
               'comp': 1.0,
             },
-            'no composition 1.0',
+            'a composition named by 1.0, a whole number written as a real',
           ),
-          (
-            EngineCommandIds.layerTiming,
-            <String, Object?>{
-              'layers': <Object?>[4.0],
-              'delta': 1,
-            },
-            'no layer 4.0 (use a layer id, "@id", "#n" or a name from comp.info)',
-          ),
-          (
-            EngineCommandIds.layerArrange,
-            <String, Object?>{
-              'layers': <Object?>[4.0],
-              'index': 2,
-            },
-            'no layer 4.0 (use a layer id, "@id", "#n" or a name from comp.info)',
-          ),
-          (
-            EngineCommandIds.editSplitLayer,
-            <String, Object?>{
-              'layers': <Object?>[4.0],
-            },
-            'no layer 4.0 (use a layer id, "@id", "#n" or a name from comp.info)',
-          ),
-          (
-            EngineCommandIds.timeSet,
-            <String, Object?>{'time': '5'},
-            'invalid parameters for `time.set`: need `time`, `frame` or `timecode`',
-          ),
+          for (final (String command, Map<String, Object?> params)
+              in <(String, Map<String, Object?>)>[
+                (
+                  EngineCommandIds.layerTiming,
+                  <String, Object?>{
+                    'layers': <Object?>[4.0],
+                    'delta': 1,
+                  },
+                ),
+                (
+                  EngineCommandIds.layerArrange,
+                  <String, Object?>{
+                    'layers': <Object?>[4.0],
+                    'index': 2,
+                  },
+                ),
+                (
+                  EngineCommandIds.editSplitLayer,
+                  <String, Object?>{
+                    'layers': <Object?>[4.0],
+                  },
+                ),
+              ])
+            (
+              command,
+              params,
+              'a layer named by 4.0, a whole number written as a real',
+            ),
         ]) {
-      expect(refusalOf(() => fake.run(command, params)), words);
+      expect(
+        () => fake.run(command, params),
+        throwsA(unsent(what)),
+        reason: '$command $params',
+      );
     }
+    // A time written otherwise than as a number is as no time at all, which an app can send, and
+    // which is refused as the SDKs refuse a time that is none.
+    expect(
+      refusalOf(
+        () =>
+            fake.run(EngineCommandIds.timeSet, <String, Object?>{'time': '5'}),
+      ),
+      recordedAs(
+        EngineCommandIds.timeSet,
+        'invalid parameters for `time.set`: need `time`, `frame` or `timecode`',
+      ),
+    );
     expect(await readsOf(fake), before);
     // A place is read whole or not at all, and a `to` of no word the engine knows is none:
     // measured to be answered made, the default taking the layer to the front, not refused.
@@ -574,7 +618,9 @@ void main() {
     final FakeComposition fake = FakeComposition.named(<String>['A'])
       ..selected = <int>[4];
     final Map<String, Object?> before = await readsOf(fake);
-    for (final (String command, Map<String, Object?> params, String words)
+    // A key no timeline sends fails the test that sent it: the engine's refusal of a key it does
+    // not know lists every key the command takes, which the stand-in does not hold.
+    for (final (String command, Map<String, Object?> params, String keys)
         in <(String, Map<String, Object?>, String)>[
           (
             EngineCommandIds.layerTiming,
@@ -582,7 +628,7 @@ void main() {
               'layers': <int>[4],
               'outdelta': 1,
             },
-            'invalid parameters for `layer.timing`: unknown parameter(s) `outdelta`',
+            '`outdelta`',
           ),
           (
             EngineCommandIds.layerTiming,
@@ -591,7 +637,7 @@ void main() {
               'delta': 1,
               'by': 1,
             },
-            'invalid parameters for `layer.timing`: unknown parameter(s) `by`',
+            '`by`',
           ),
           (
             EngineCommandIds.layerArrange,
@@ -599,18 +645,23 @@ void main() {
               'layers': <int>[4],
               'place': 1,
             },
-            'invalid parameters for `layer.arrange`: unknown parameter(s) `place`',
+            '`place`',
           ),
           (
             EngineCommandIds.timeSet,
             <String, Object?>{'seconds': 1},
-            'invalid parameters for `time.set`: unknown parameter(s) `seconds`',
+            '`seconds`',
           ),
-          (
-            EngineCommandIds.layerSelect,
-            <String, Object?>{'ids': 4},
-            'invalid parameters for `layer.select`: unknown parameter(s) `ids`',
-          ),
+          (EngineCommandIds.layerSelect, <String, Object?>{'ids': 4}, '`ids`'),
+        ]) {
+      expect(
+        () => fake.run(command, params),
+        throwsA(unsent('`$command` with $keys')),
+      );
+    }
+    // A composition or a layer that is none is refused as the SDKs refuse it.
+    for (final (String command, Map<String, Object?> params, String words)
+        in <(String, Map<String, Object?>, String)>[
           (
             EngineCommandIds.layerTiming,
             <String, Object?>{
@@ -629,12 +680,15 @@ void main() {
             'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
           ),
         ]) {
-      expect(refusalOf(() => fake.run(command, params)), words);
+      expect(
+        refusalOf(() => fake.run(command, params)),
+        recordedAs(command, words),
+      );
     }
     expect(await readsOf(fake), before);
   });
 
-  test('what no timeline sends is refused as no part of the stand-in, and '
+  test('what no timeline sends fails its test as no part of the stand-in, and '
       'changes nothing, the steps ahead of the history included', () async {
     final FakeComposition fake = FakeComposition.named(<String>['A', 'B'])
       ..time = 5;
@@ -703,18 +757,13 @@ void main() {
             <String, Object?>{},
           ),
         ]) {
-      final String words = refusalOf(() => fake.run(command, params));
-      expect(
-        words,
-        'no part of what the stand-in stands in for: $what, which no timeline '
-        'sends',
-      );
+      expect(() => fake.run(command, params), throwsA(unsent(what)));
       expect(await readsOf(fake), before, reason: what);
     }
     expect(
       () => fake.run(EngineCommandIds.editSplitLayer, <String, Object?>{}),
-      throwsA(isA<UnsupportedException>()),
-      reason: 'a refusal of its own kind, which the engine gives none of',
+      throwsA(isNot(isA<CraftException>())),
+      reason: 'no refusal, since the engine was heard to give none to it',
     );
     // The cursor stands where it stood: the next undo takes the one step left behind it back.
     fake.run(EngineCommandIds.editUndo, <String, Object?>{});
@@ -733,8 +782,11 @@ void main() {
     ]) {
       expect(
         refusalOf(() => fake.run(EngineCommandIds.timeSet, params)),
-        'invalid parameters for `time.set`: need `time`, `frame` or '
-        '`timecode`',
+        recordedAs(
+          EngineCommandIds.timeSet,
+          'invalid parameters for `time.set`: need `time`, `frame` or '
+          '`timecode`',
+        ),
         reason: '$params',
       );
       expect(await readsOf(fake), before, reason: '$params');
@@ -766,7 +818,10 @@ void main() {
     final FakeComposition fake = FakeComposition.named(<String>['A']);
     expect(
       refusalOf(() => fake.run(EngineCommandIds.editUndo, <String, Object?>{})),
-      'command `edit.undo` is not available right now: nothing to undo',
+      recordedAs(
+        EngineCommandIds.editUndo,
+        'command `edit.undo` is not available right now: nothing to undo',
+      ),
     );
     expect(fake.steps, 0);
   });
@@ -785,7 +840,7 @@ void main() {
           as String;
     }
 
-    String undoNaming(String expected) => refusalOf(
+    CraftException undoNaming(String expected) => refusalOf(
       () => fake.run(EngineCommandIds.editUndo, <String, Object?>{
         'expect': expected,
       }),
@@ -798,10 +853,14 @@ void main() {
           'comp': FakeComposition.id,
         });
 
-    // The engine's words, measured with its own command line.
-    String refusedFor(String expected, String current) =>
-        'invalid parameters for `edit.undo`: expected state `$expected` but the '
-        'current state is `$current`; nothing was changed';
+    // The engine's words, measured with its own command line, name the refusal the recordings
+    // hold the SDKs giving: the stand-in counts its states from its first as a fresh engine does,
+    // so its ids are the engine's.
+    Matcher refusedFor(String expected, String current) => recordedAs(
+      EngineCommandIds.editUndo,
+      'invalid parameters for `edit.undo`: expected state `$expected` but the '
+      'current state is `$current`; nothing was changed',
+    );
 
     final String first = await now();
     expect(

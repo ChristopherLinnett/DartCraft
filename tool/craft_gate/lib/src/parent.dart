@@ -91,6 +91,13 @@ const builtParentBirthdayCard = 'template/Birthday Card.ectemplate';
 /// a plugin's recordings are made with. See [builtParentMaven].
 const builtParentCommandLine = 'command-line/effectcraft-cli';
 
+/// The parent's host command line that answers an engine call as its SDKs
+/// answer it, a refusal in the kind and the sentence they give it, in a built
+/// parent: the program the parent's `tools/answers.sh` builds, which runs with
+/// `--answers` as the parent's `conformance/effects/README.md` sets out. What
+/// a plugin's recordings take the SDKs' refusals from. See [builtParentMaven].
+const builtParentAnswers = 'answers/craftbridge-effects-conformance';
+
 /// The parent's conformance corpus in a built parent: the parent's own test
 /// corpus, copied from the checkout the build works in byte for byte, with
 /// the folder of its fixtures beside it — the one part that is a copy of the
@@ -103,7 +110,7 @@ const builtParentCorpus = 'conformance/effects/corpus.toml';
 const builtParentCorpusFixtures = 'conformance/effects/fixtures';
 
 /// What a built parent holds beyond its libraries and models, made from the
-/// checkout the build works in: what the parent's own two scripts make, and
+/// checkout the build works in: what the parent's own three scripts make, and
 /// the conformance corpus by a copy of it and its fixtures beside it. Each by
 /// its path in the built parent, with the words a refusal calls it. A parent
 /// built before one of them was added lacks it, and the command that builds a
@@ -111,8 +118,15 @@ const builtParentCorpusFixtures = 'conformance/effects/fixtures';
 const builtParentMadeParts = [
   (part: builtParentBirthdayCard, what: 'Birthday Card template'),
   (part: builtParentCommandLine, what: "engine's command line"),
+  (part: builtParentAnswers, what: "host command line of the SDKs' answers"),
   (part: builtParentCorpus, what: 'conformance corpus'),
 ];
+
+/// The parts of [builtParentMadeParts] a plugin's recordings are made with:
+/// the engine's command line, whose replies they hold, and the host command
+/// line of the SDKs' answers, which gives each refusal its kind and sentence.
+/// A move of the pin asks for each by name before it records anything.
+const builtParentRecordingParts = [builtParentCommandLine, builtParentAnswers];
 
 /// The version the libraries of the build of [commit] are published under
 /// until the parent has a release, where [version] is the parent's own at

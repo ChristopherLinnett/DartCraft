@@ -12,6 +12,10 @@ struct GpuPreview: Sendable {
     /// Lets go of the buffer the engine previews into.
     let end: ParentEngineDoor.EndPreviewCall
 
+    /// The turn each call of the engine's buffer preview takes: behind a long job of the engine's, as the frame feed's
+    /// frame waits, so a preview is drawn, or let go, once the job lets the engine draw again.
+    static let turn: PreviewTurn = .inOrder
+
     /// The engine's present of the request `params` into `buffer`, on the main actor, where the parent's call is, made
     /// only while the draw is `current`, which is read in the same step that makes the call: a draw that is no longer
     /// current throws `DrawNoLongerCurrent` and asks nothing of the engine.
@@ -27,7 +31,12 @@ struct GpuPreview: Sendable {
         _ current: DrawCurrent
     ) async throws -> Presented {
         guard current() else { throw DrawNoLongerCurrent() }
-        return try await present(params, loan.buffer)
+        return try await present(params, loan.buffer, Self.turn)
+    }
+
+    /// Lets the engine's preview go, in the preview's turn.
+    func ended() async throws {
+        try await end(Self.turn)
     }
 
 }
@@ -171,11 +180,13 @@ final class EngineEnd: @unchecked Sendable {
 /// The previews made on the GPU feed are kept under one lock, each until its own end, and the leaving that empties the
 /// feed asks the parent's end. A preview made meanwhile is joined before or after it, and either is safe: the parent
 /// orders its end against the presents of every preview, and that preview's next present attaches its own buffer.
-/// Each preview's own end follows its own draw under way (`Preview.drawEnded`), so no present of it reaches the engine
-/// after it left, and a move to frames that draw makes comes before it.
+/// Each preview's own end follows its own draw under way (`Preview.drawEnded`) while that draw can still reach the
+/// target, that is while the preview is on the GPU feed, so no present of it reaches the engine after it left, and a
+/// move to frames that draw makes comes before it. A preview that moved to frames draws frame renders, which hold
+/// nothing of the target's, and its end does not wait for them.
 ///
 /// **A preview's end answers whether its target was released, by the one operation that released it,** chosen once,
-/// in the locked step after its own draw has ended, and never again: the parent's end asked for this preview (by its
+/// in the locked step after any draw of it that could reach the target has ended, and never again: the parent's end asked for this preview (by its
 /// move to frames, or by this end, where it was the last on the GPU feed); otherwise the engine's end, where the bridge
 /// took the engine out; otherwise none, done at once, as another preview still holds the target. It forwards that
 /// operation's answer, a refusal included, and nothing else gives it: the shutdown's own result is its caller's. So:
@@ -224,9 +235,13 @@ final class EngineGpuPreviews: @unchecked Sendable {
     /// released its target was refused with.
     func end(
         _ engine: Int64, _ preview: Int64, after drawEnded: @escaping @Sendable () async -> Void,
-        end: @escaping ParentEngineDoor.EndPreviewCall
+        end: @escaping @Sendable () async throws -> Void
     ) async throws {
-        await drawEnded()
+        // The preview has closed, so it begins no draw: one under way is waited for only while it can reach the target.
+        let onGpu = state.withLock { held -> Bool in
+            if case .onGpu? = held[engine]?.previews[preview] { true } else { false }
+        }
+        if onGpu { await drawEnded() }
         switch state.withLock({ Self.leave(engine, preview, in: &$0) }) {
         case .none: return
         case .parentEnd: try await end()
@@ -238,7 +253,8 @@ final class EngineGpuPreviews: @unchecked Sendable {
     /// `preview` of `engine` has moved to frames: it leaves the GPU feed at once, and where it was the last, the
     /// parent's end is asked, whose answer the preview's own end gives, and a refusal of which `trace` notes too.
     func movedToFrames(
-        _ engine: Int64, _ preview: Int64, end: @escaping ParentEngineDoor.EndPreviewCall, trace: @escaping PreviewTrace
+        _ engine: Int64, _ preview: Int64, end: @escaping @Sendable () async throws -> Void,
+        trace: @escaping PreviewTrace
     ) {
         let asked = Answer<Void>()
         guard case .parentEnd = state.withLock({ Self.leave(engine, preview, in: &$0, movingTo: asked) }) else {

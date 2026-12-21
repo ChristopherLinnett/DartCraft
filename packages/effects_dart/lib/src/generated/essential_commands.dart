@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `essential` commands.
 final class EssentialCommands {
@@ -34,6 +35,26 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Add Comment. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, text?, group?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [text]: The key `text`: text?
+  /// - [group]: The key `group`: group?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addCommentStep({
+    Object? comp,
+    Object? text,
+    Object? group,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.addComment', <String, Object?>{
+    'comp': comp,
+    'text': text,
+    'group': group,
+  }, extra: extra);
+
   /// Add Group.
   ///
   /// The engine describes its parameters as: {comp?, name?, index?}
@@ -56,6 +77,26 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Add Group. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, name?, index?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [name]: The key `name`: name?
+  /// - [index]: The key `index`: index?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addGroupStep({
+    Object? comp,
+    Object? name,
+    Object? index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.addGroup', <String, Object?>{
+    'comp': comp,
+    'name': name,
+    'index': index,
+  }, extra: extra);
+
   /// Add Media Replacement.
   ///
   /// The engine describes its parameters as: {layer, name?, group?}
@@ -77,6 +118,26 @@ final class EssentialCommands {
     <String, Object?>{'layer': layer, 'name': name, 'group': group},
     extra: extra,
   );
+
+  /// Add Media Replacement. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer, name?, group?}
+  ///
+  /// - [layer]: The key `layer`: layer
+  /// - [name]: The key `name`: name?
+  /// - [group]: The key `group`: group?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addMediaStep({
+    required Object layer,
+    Object? name,
+    Object? group,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.addMedia', <String, Object?>{
+    'layer': layer,
+    'name': name,
+    'group': group,
+  }, extra: extra);
 
   /// Add Mirror.
   ///
@@ -109,6 +170,32 @@ final class EssentialCommands {
     },
     extra: extra,
   );
+
+  /// Add Mirror. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, control, name?, group?, index?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [control]: The key `control`: control
+  /// - [name]: The key `name`: name?
+  /// - [group]: The key `group`: group?
+  /// - [index]: The key `index`: index?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addMirrorStep({
+    Object? comp,
+    required Object control,
+    Object? name,
+    Object? group,
+    Object? index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.addMirror', <String, Object?>{
+    'comp': comp,
+    'control': control,
+    'name': name,
+    'group': group,
+    'index': index,
+  }, extra: extra);
 
   /// Add Property to Essential Graphics.
   ///
@@ -154,6 +241,44 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Add Property to Essential Graphics. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layer?, path?|prop?: uid (default: the selected properties), name?, group?: control id, index?, as?: font (Source Text font family/style/size) | scale (uniform Scale), mirror?: bool (a property already present is added as a mirror; default true)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path?|prop?: uid (default: the selected properties)
+  /// - [prop]: The key `prop`: path?|prop?: uid (default: the selected properties)
+  /// - [name]: The key `name`: name?
+  /// - [group]: The key `group`: group?: control id
+  /// - [index]: The key `index`: index?
+  /// - [as_]: The key `as`: as?: font (Source Text font family/style/size) | scale (uniform Scale)
+  /// - [mirror]: The key `mirror`: mirror?: bool (a property already present is added as a mirror; default true)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addPropertyStep({
+    Object? comp,
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Object? name,
+    Object? group,
+    Object? index,
+    Object? as_,
+    bool? mirror,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.addProperty', <String, Object?>{
+    'comp': comp,
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'name': name,
+    'group': group,
+    'index': index,
+    'as': as_,
+    'mirror': mirror,
+  }, extra: extra);
+
   /// Can Add Property to Essential Graphics.
   ///
   /// The engine describes its parameters as: {layer, path|prop, as?} → {ok, type?, reason?}
@@ -178,6 +303,29 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Can Add Property to Essential Graphics. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer, path|prop, as?} → {ok, type?, reason?}
+  ///
+  /// - [layer]: The key `layer`: layer
+  /// - [path]: The key `path`: path|prop
+  /// - [prop]: The key `prop`: path|prop
+  /// - [as_]: The key `as`: as?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep canAddStep({
+    required Object layer,
+    Object? path,
+    Object? prop,
+    Object? as_,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.canAdd', <String, Object?>{
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+    'as': as_,
+  }, extra: extra);
+
   /// Essential Graphics Template.
   ///
   /// The engine describes its parameters as: {comp?, path (.ectemplate), name?}
@@ -195,6 +343,26 @@ final class EssentialCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'essential.exportTemplate',
+    <String, Object?>{'comp': comp, 'path': path, 'name': name},
+    extra: extra,
+  );
+
+  /// Essential Graphics Template. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, path (.ectemplate), name?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [path]: The key `path`: path (.ectemplate)
+  /// - [name]: The key `name`: name?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exportTemplateStep({
+    Object? comp,
+    required Object path,
+    Object? name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'essential.exportTemplate',
     <String, Object?>{'comp': comp, 'path': path, 'name': name},
     extra: extra,
@@ -222,6 +390,26 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Essential Graphics Template. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.ectemplate), comp?, addToComp?: bool}
+  ///
+  /// - [path]: The key `path`: path (.ectemplate)
+  /// - [comp]: The key `comp`: comp?
+  /// - [addToComp]: The key `addToComp`: addToComp?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importTemplateStep({
+    required Object path,
+    Object? comp,
+    bool? addToComp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'essential.importTemplate',
+    <String, Object?>{'path': path, 'comp': comp, 'addToComp': addToComp},
+    extra: extra,
+  );
+
   /// Essential Properties of a precomp layer.
   ///
   /// The engine describes its parameters as: {instance? | layer}
@@ -241,6 +429,23 @@ final class EssentialCommands {
     <String, Object?>{'instance': instance, 'layer': layer},
     extra: extra,
   );
+
+  /// Essential Properties of a precomp layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {instance? | layer}
+  ///
+  /// - [instance]: The key `instance`: instance? | layer
+  /// - [layer]: The key `layer`: instance? | layer
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep instanceStep({
+    Object? instance,
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.instance', <String, Object?>{
+    'instance': instance,
+    'layer': layer,
+  }, extra: extra);
 
   /// Link Property to Control.
   ///
@@ -274,6 +479,32 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Link Property to Control. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, control, layer?, path?|prop? (default: the selected property)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [control]: The key `control`: control
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path?|prop? (default: the selected property)
+  /// - [prop]: The key `prop`: path?|prop? (default: the selected property)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep linkPropertyStep({
+    Object? comp,
+    required Object control,
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.linkProperty', <String, Object?>{
+    'comp': comp,
+    'control': control,
+    'layer': layer,
+    'path': path,
+    'prop': prop,
+  }, extra: extra);
+
   /// Essential Graphics controls.
   ///
   /// The engine describes its parameters as: {comp?, supported?: bool}
@@ -293,6 +524,23 @@ final class EssentialCommands {
     <String, Object?>{'comp': comp, 'supported': supported},
     extra: extra,
   );
+
+  /// Essential Graphics controls. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, supported?: bool}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [supported]: The key `supported`: supported?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Object? comp,
+    bool? supported,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.list', <String, Object?>{
+    'comp': comp,
+    'supported': supported,
+  }, extra: extra);
 
   /// Move Control.
   ///
@@ -323,6 +571,29 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Move Control. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, control, group?: id (null = top level), index?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [control]: The key `control`: control
+  /// - [group]: The key `group`: group?: id (null = top level)
+  /// - [index]: The key `index`: index?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveStep({
+    Object? comp,
+    required Object control,
+    Object? group,
+    Object? index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.move', <String, Object?>{
+    'comp': comp,
+    'control': control,
+    'group': group,
+    'index': index,
+  }, extra: extra);
+
   /// Push Override Values to Source.
   ///
   /// The engine describes its parameters as: {instance? | layer, control? (default: all overridden)}
@@ -345,6 +616,26 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Push Override Values to Source. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {instance? | layer, control? (default: all overridden)}
+  ///
+  /// - [instance]: The key `instance`: instance? | layer
+  /// - [layer]: The key `layer`: instance? | layer
+  /// - [control]: The key `control`: control? (default: all overridden)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pushToCompStep({
+    Object? instance,
+    Object? layer,
+    Object? control,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.pushToComp', <String, Object?>{
+    'instance': instance,
+    'layer': layer,
+    'control': control,
+  }, extra: extra);
+
   /// Remove Control.
   ///
   /// The engine describes its parameters as: {comp?, control}
@@ -364,6 +655,23 @@ final class EssentialCommands {
     <String, Object?>{'comp': comp, 'control': control},
     extra: extra,
   );
+
+  /// Remove Control. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, control}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [control]: The key `control`: control
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStep({
+    Object? comp,
+    required Object control,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.remove', <String, Object?>{
+    'comp': comp,
+    'control': control,
+  }, extra: extra);
 
   /// Rename Control.
   ///
@@ -387,6 +695,26 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Rename Control. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, control, name}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [control]: The key `control`: control
+  /// - [name]: The key `name`: name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep renameStep({
+    Object? comp,
+    required Object control,
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.rename', <String, Object?>{
+    'comp': comp,
+    'control': control,
+    'name': name,
+  }, extra: extra);
+
   /// Revert.
   ///
   /// The engine describes its parameters as: {instance? | layer, control? (default: all overridden)}
@@ -408,6 +736,26 @@ final class EssentialCommands {
     <String, Object?>{'instance': instance, 'layer': layer, 'control': control},
     extra: extra,
   );
+
+  /// Revert. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {instance? | layer, control? (default: all overridden)}
+  ///
+  /// - [instance]: The key `instance`: instance? | layer
+  /// - [layer]: The key `layer`: instance? | layer
+  /// - [control]: The key `control`: control? (default: all overridden)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep revertStep({
+    Object? instance,
+    Object? layer,
+    Object? control,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.revert', <String, Object?>{
+    'instance': instance,
+    'layer': layer,
+    'control': control,
+  }, extra: extra);
 
   /// Set Essential Property.
   ///
@@ -437,6 +785,32 @@ final class EssentialCommands {
         'item': item,
       }, extra: extra);
 
+  /// Set Essential Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {instance? | layer, control: id|name, value | item (media)}
+  ///
+  /// - [instance]: The key `instance`: instance? | layer
+  /// - [layer]: The key `layer`: instance? | layer
+  /// - [control]: The key `control`: control: id|name
+  /// - [value]: The key `value`: value | item (media)
+  /// - [item]: The key `item`: value | item (media)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    Object? instance,
+    Object? layer,
+    required ItemReference control,
+    Object? value,
+    Object? item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.set', <String, Object?>{
+    'instance': instance,
+    'layer': layer,
+    'control': control,
+    'value': value,
+    'item': item,
+  }, extra: extra);
+
   /// Essential Graphics Name.
   ///
   /// The engine describes its parameters as: {comp?, name}
@@ -457,6 +831,23 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Essential Graphics Name. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, name}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [name]: The key `name`: name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setNameStep({
+    Object? comp,
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.setName', <String, Object?>{
+    'comp': comp,
+    'name': name,
+  }, extra: extra);
+
   /// Primary Composition.
   ///
   /// The engine describes its parameters as: {comp}
@@ -474,6 +865,20 @@ final class EssentialCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Primary Composition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp}
+  ///
+  /// - [comp]: The key `comp`: comp
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setPrimaryStep({
+    required Object comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.setPrimary', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Solo Supported Properties.
   ///
@@ -493,6 +898,20 @@ final class EssentialCommands {
     extra: extra,
   );
 
+  /// Solo Supported Properties. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {on?}
+  ///
+  /// - [on]: The key `on`: on?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep soloSupportedStep({
+    Object? on,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.soloSupported', <String, Object?>{
+    'on': on,
+  }, extra: extra);
+
   /// Read a template's manifest.
   ///
   /// The engine describes its parameters as: {path}
@@ -510,6 +929,20 @@ final class EssentialCommands {
     <String, Object?>{'path': path},
     extra: extra,
   );
+
+  /// Read a template's manifest. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path}
+  ///
+  /// - [path]: The key `path`: path
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep templateInfoStep({
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('essential.templateInfo', <String, Object?>{
+    'path': path,
+  }, extra: extra);
 
   /// Unlink Property.
   ///
@@ -542,6 +975,33 @@ final class EssentialCommands {
     },
     extra: extra,
   );
+
+  /// Unlink Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, control, layer?, path?|prop? (default: the selected property)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [control]: The key `control`: control
+  /// - [layer]: The key `layer`: layer?
+  /// - [path]: The key `path`: path?|prop? (default: the selected property)
+  /// - [prop]: The key `prop`: path?|prop? (default: the selected property)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep unlinkPropertyStep({
+    Object? comp,
+    required Object control,
+    Object? layer,
+    Object? path,
+    Object? prop,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('essential.unlinkProperty', <String, Object?>{
+        'comp': comp,
+        'control': control,
+        'layer': layer,
+        'path': path,
+        'prop': prop,
+      }, extra: extra);
 }
 
 /// The `essential` commands.

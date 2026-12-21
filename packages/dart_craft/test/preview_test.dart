@@ -1401,6 +1401,22 @@ void main() {
   });
 
   group('dispose', () {
+    test('a listener that disposes as it hears the disposed status joins the '
+        'dispose that told it, and the native side is asked once', () async {
+      final controller = await created();
+      host.onPreviewEnd((_) {});
+      Future<void>? joined;
+      controller.handle.status.addListener(() {
+        if (controller.handle.status.value.state == PreviewState.disposed) {
+          joined ??= controller.dispose();
+        }
+      });
+      final Future<void> disposing = controller.dispose();
+      expect(identical(joined, disposing), isTrue);
+      await disposing;
+      expect(host.previewEnds, [1]);
+    });
+
     test('ends the preview natively, says so in the status with the feed that '
         'drew its last frame, and every later call is a typed failure that '
         'asks nothing', () async {

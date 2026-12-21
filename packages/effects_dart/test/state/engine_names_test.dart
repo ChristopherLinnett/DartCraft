@@ -9,12 +9,13 @@ import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/hand_written_names.dart';
+import '../support/workbench.dart';
 
 /// The folders held to the generated names, each with the library of it that names the engine
 /// most, which the search must have read to have found nothing where there is something.
 const Map<String, String> heldFolders = <String, String>{
   'lib/src/state': 'document_reads.dart',
-  'lib/src/controllers': 'inspector_controller.dart',
+  controllersFolder: 'inspector_controller.dart',
 };
 
 void main() {

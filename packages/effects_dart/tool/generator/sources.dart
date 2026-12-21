@@ -19,9 +19,13 @@ const String entrySource = 'command_entry.dart';
 /// The source that declares `ItemReference`.
 const String referenceSource = 'item_reference.dart';
 
+/// The source that declares the step a typed step answers.
+const String stepSource = 'run_step.dart';
+
 /// Every source above: what a generated file may import of the package.
 const List<String> importedSourceNames = <String>[
   engineSource,
   entrySource,
   referenceSource,
+  stepSource,
 ];

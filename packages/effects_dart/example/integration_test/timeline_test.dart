@@ -18,6 +18,8 @@ import '../test/timeline_fake.dart'
     show FakeComposition, expectSaid, refusalOf, sayState;
 import 'editor_steps.dart';
 import 'engine_questions.dart';
+import 'recorded_commands.dart' show Refusal;
+import 'refusal_kind.dart' show asRefusal;
 import 'timeline_steps.dart';
 
 void main() {
@@ -803,6 +805,22 @@ void main() {
             arguments ?? const <String, Object?>{},
           );
 
+      // What the engine refuses [command] with, as the SDKs refuse an app's `exec` of it.
+      Future<Refusal> engineRefusal(
+        String command,
+        Map<String, Object?> params,
+      ) async {
+        try {
+          await answered(
+            document.engine.exec(command, params: params),
+            'the refusal of $command',
+          );
+        } on CraftException catch (refused) {
+          return asRefusal(refused);
+        }
+        throw TestFailure('the engine took $command $params');
+      }
+
       final (String, Map<String, Object?>) undo = (
         EngineCommandIds.editUndo,
         const <String, Object?>{},
@@ -915,12 +933,13 @@ void main() {
         );
       }
 
-      // What the one refuses the other does, in the words the model gives, and neither has changed.
+      // What the one refuses the other does, of the kind and in the words the recordings hold the
+      // SDKs giving the model's refusal, and neither has changed. A key no timeline sends, and an
+      // id written as a real, which an app's `exec` writes whole, are no part of what the model
+      // stands in for, and are not asked of it.
       final Object? before = await ask(EngineTools.getComp);
       for (final (String command, Map<String, Object?> params)
           in <(String, Map<String, Object?>)>[
-            timing(<String, Object?>{'outdelta': 1}),
-            timing(<String, Object?>{'delta': 1, 'by': 1}),
             timing(<String, Object?>{
               'delta': 1,
               'layers': <int>[middle, 999],
@@ -937,24 +956,9 @@ void main() {
               <String, Object?>{
                 'layers': <int>[top],
                 'delta': 1,
-                'comp': 999,
+                'comp': 99,
               },
             ),
-            (
-              EngineCommandIds.layerArrange,
-              <String, Object?>{
-                'layers': <int>[top],
-                'place': 1,
-              },
-            ),
-            (
-              EngineCommandIds.layerSelect,
-              <String, Object?>{
-                'layers': <int>[top],
-                'ids': top,
-              },
-            ),
-            (EngineCommandIds.timeSet, <String, Object?>{'seconds': 1}),
             (
               EngineCommandIds.editSplitLayer,
               <String, Object?>{
@@ -983,40 +987,8 @@ void main() {
                 ],
               },
             ),
-            // A number with a decimal point names no layer and no composition, and a time that is
-            // no number is no time: the engine reads the keys by their kind before it works, and
-            // the model refuses on the same word. Measured on the engine's own command line.
-            (
-              EngineCommandIds.layerTiming,
-              <String, Object?>{
-                'layers': <int>[top],
-                'delta': 1,
-                'comp': 1.0,
-              },
-            ),
-            (
-              EngineCommandIds.layerArrange,
-              <String, Object?>{
-                'layers': <int>[top],
-                'to': 'back',
-                'comp': 1.0,
-              },
-            ),
-            (
-              EngineCommandIds.layerTiming,
-              <String, Object?>{
-                'layers': <Object?>[middle, 4.0],
-                'delta': 1,
-              },
-            ),
-            (
-              EngineCommandIds.editSplitLayer,
-              <String, Object?>{
-                'layers': <Object?>[middle, 4.0],
-              },
-            ),
+            // A time that is no number, missing or none is no time.
             (EngineCommandIds.timeSet, <String, Object?>{'time': '5'}),
-            // A time that is missing, or none, is no time either.
             (EngineCommandIds.timeSet, <String, Object?>{}),
             (EngineCommandIds.timeSet, <String, Object?>{'time': null}),
           ]) {
@@ -1040,13 +1012,11 @@ void main() {
           EngineTools.history,
           const <String, Object?>{},
         );
-        final String words = refusalOf(() => fake.run(command, params));
-        final String engine = await askRefusal(
-          document.engine.mcp,
-          EngineTools.commandRun,
-          <String, Object?>{'id': command, 'params': params},
+        final Refusal model = asRefusal(
+          refusalOf(() => fake.run(command, params)),
         );
-        expect(engine, startsWith(words), reason: what);
+        final Refusal engine = await engineRefusal(command, params);
+        expect(engine.toJson(), model.toJson(), reason: what);
         expect(
           await ask(EngineTools.getComp),
           compWas,

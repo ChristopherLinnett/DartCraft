@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `anim` commands.
 final class AnimCommands {
@@ -25,6 +26,20 @@ final class AnimCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'anim.addKeyframe',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Add Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} — keys the selected properties at the CTI
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addKeyframeStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'anim.addKeyframe',
     <String, Object?>{},
     extra: extra,
@@ -50,6 +65,23 @@ final class AnimCommands {
     extra: extra,
   );
 
+  /// Apply Built-in Animation Preset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {preset: id|name (see anim.builtinPresets), layers?}
+  ///
+  /// - [preset]: The key `preset`: preset: id|name (see anim.builtinPresets)
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyBuiltinPresetStep({
+    required ItemReference preset,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('anim.applyBuiltinPreset', <String, Object?>{
+    'preset': preset,
+    'layers': layers,
+  }, extra: extra);
+
   /// Apply Animation Preset.
   ///
   /// The engine describes its parameters as: {path | preset, layers?} — saved effects and text animators are added to each layer, with their keys at the CTI
@@ -71,6 +103,26 @@ final class AnimCommands {
     <String, Object?>{'path': path, 'preset': preset, 'layers': layers},
     extra: extra,
   );
+
+  /// Apply Animation Preset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path | preset, layers?} — saved effects and text animators are added to each layer, with their keys at the CTI
+  ///
+  /// - [path]: The key `path`: path | preset
+  /// - [preset]: The key `preset`: path | preset
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyPresetStep({
+    Object? path,
+    Object? preset,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('anim.applyPreset', <String, Object?>{
+    'path': path,
+    'preset': preset,
+    'layers': layers,
+  }, extra: extra);
 
   /// Recent Animation Presets.
   ///
@@ -94,6 +146,26 @@ final class AnimCommands {
     extra: extra,
   );
 
+  /// Recent Animation Presets. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {index? | path?, layers?}
+  ///
+  /// - [index]: The key `index`: index? | path?
+  /// - [path]: The key `path`: index? | path?
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyRecentPresetStep({
+    Object? index,
+    Object? path,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('anim.applyRecentPreset', <String, Object?>{
+    'index': index,
+    'path': path,
+    'layers': layers,
+  }, extra: extra);
+
   /// Browse Presets.
   ///
   /// The engine describes its parameters as: {}
@@ -105,6 +177,20 @@ final class AnimCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'anim.browsePresets',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Browse Presets. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep browsePresetsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'anim.browsePresets',
     <String, Object?>{},
     extra: extra,
@@ -128,6 +214,20 @@ final class AnimCommands {
     extra: extra,
   );
 
+  /// Built-in Animation Presets. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {category?}
+  ///
+  /// - [category]: The key `category`: category?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep builtinPresetsStep({
+    Object? category,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('anim.builtinPresets', <String, Object?>{
+    'category': category,
+  }, extra: extra);
+
   /// Clear Recent Presets.
   ///
   /// The engine describes its parameters as: {}
@@ -139,6 +239,20 @@ final class AnimCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'anim.clearRecentPresets',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Clear Recent Presets. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep clearRecentPresetsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'anim.clearRecentPresets',
     <String, Object?>{},
     extra: extra,
@@ -156,6 +270,20 @@ final class AnimCommands {
     required AnimRevealKind kind,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'anim.reveal', <String, Object?>{
+    'kind': kind,
+  }, extra: extra);
+
+  /// Reveal Properties. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind: keyframes|animation|modified}
+  ///
+  /// - [kind]: The key `kind`: kind: keyframes|animation|modified
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep revealStep({
+    required AnimRevealKind kind,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('anim.reveal', <String, Object?>{
     'kind': kind,
   }, extra: extra);
 
@@ -178,6 +306,23 @@ final class AnimCommands {
     <String, Object?>{'path': path, 'name': name},
     extra: extra,
   );
+
+  /// Save Animation Preset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path (.ecpreset), name?} — saves the selected properties/effects; a text animator with a selected property is saved whole
+  ///
+  /// - [path]: The key `path`: path (.ecpreset)
+  /// - [name]: The key `name`: name?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep savePresetStep({
+    required Object path,
+    Object? name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('anim.savePreset', <String, Object?>{
+    'path': path,
+    'name': name,
+  }, extra: extra);
 }
 
 /// The `anim` commands.

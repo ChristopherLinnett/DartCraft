@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `command` commands.
 final class CommandCommands {
@@ -29,6 +30,20 @@ final class CommandCommands {
     extra: extra,
   );
 
+  /// Describe Command. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {command} → id, label, menu, shortcut, params doc, JSON `schema`, enabled
+  ///
+  /// - [command]: The key `command`: command
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep describeStep({
+    required Object command,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('command.describe', <String, Object?>{
+    'command': command,
+  }, extra: extra);
+
   /// List Commands.
   ///
   /// The engine describes its parameters as: {filter?, enabledOnly?, schemas? (add each command's params JSON Schema)}
@@ -50,6 +65,26 @@ final class CommandCommands {
         'enabledOnly': enabledOnly,
         'schemas': schemas,
       }, extra: extra);
+
+  /// List Commands. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {filter?, enabledOnly?, schemas? (add each command's params JSON Schema)}
+  ///
+  /// - [filter]: The key `filter`: filter?
+  /// - [enabledOnly]: The key `enabledOnly`: enabledOnly?
+  /// - [schemas]: The key `schemas`: schemas? (add each command's params JSON Schema)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Object? filter,
+    Object? enabledOnly,
+    Object? schemas,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('command.list', <String, Object?>{
+    'filter': filter,
+    'enabledOnly': enabledOnly,
+    'schemas': schemas,
+  }, extra: extra);
 }
 
 /// The `command` commands.

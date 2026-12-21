@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:effects_dart/effects_dart.dart' show RunStep;
 import 'package:effects_dart/src/generated/engine_command_ids.dart';
 import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:effects_dart/src/generated/facade_counts.dart';
@@ -35,6 +36,26 @@ Map<String, CompilationUnit> namespaceFiles() => <String, CompilationUnit>{
           .unit,
 };
 
+/// The call of the generated entry's [entry] that [member]'s body is, which a method of the facade,
+/// and a step, is written as alone.
+MethodInvocation entryCall(MethodDeclaration member, String entry) {
+  final FunctionBody body = member.body;
+  expect(body, isA<ExpressionFunctionBody>(), reason: member.name.lexeme);
+  final Expression call = (body as ExpressionFunctionBody).expression;
+  expect(call, isA<MethodInvocation>(), reason: member.name.lexeme);
+  final MethodInvocation invocation = call as MethodInvocation;
+  expect(invocation.target.toString(), 'GeneratedCommandEntry');
+  expect(invocation.methodName.name, entry, reason: member.name.lexeme);
+  return invocation;
+}
+
+/// The command id [invocation], a call of the generated entry, hands on: the argument after the
+/// engine for a call, and the first for a step, which takes no engine.
+Argument commandIdOf(MethodInvocation invocation) =>
+    invocation.argumentList.arguments[invocation.methodName.name == 'step'
+        ? 0
+        : 1];
+
 bool isEnum(ClassDeclaration declaration) =>
     declaration.implementsClause?.interfaces.any(
       (NamedType type) => type.name.lexeme == 'JsonRepresentable',
@@ -54,7 +75,13 @@ void main() {
   final List<MethodDeclaration> methods = <MethodDeclaration>[
     for (final ClassDeclaration each in namespaces)
       for (final ClassMember member in each.body.members)
-        if (member is MethodDeclaration && !member.isGetter) member,
+        if (member is MethodDeclaration && !member.isGetter && !member.isStatic)
+          member,
+  ];
+  final List<MethodDeclaration> steps = <MethodDeclaration>[
+    for (final ClassDeclaration each in namespaces)
+      for (final ClassMember member in each.body.members)
+        if (member is MethodDeclaration && member.isStatic) member,
   ];
 
   group('what the facade declares is what the generator says it wrote', () {
@@ -64,6 +91,10 @@ void main() {
     });
 
     test('methods', () => expect(methods, hasLength(FacadeCounts.methods)));
+
+    test('steps, one for each command', () {
+      expect(steps, hasLength(FacadeCounts.methods));
+    });
 
     test('parameters, those of every method but its extra keys', () {
       int count = 0;
@@ -86,26 +117,64 @@ void main() {
       expect(EngineTools.all.toSet(), hasLength(FacadeCounts.tools));
     });
 
-    test('the command ids are the ids the methods call', () {
-      final Set<String> called = <String>{};
-      for (final MethodDeclaration method in methods) {
-        final FunctionBody body = method.body;
-        expect(body, isA<ExpressionFunctionBody>(), reason: method.name.lexeme);
-        final Expression call = (body as ExpressionFunctionBody).expression;
-        expect(call, isA<MethodInvocation>(), reason: method.name.lexeme);
-        final MethodInvocation invocation = call as MethodInvocation;
-        expect(invocation.target.toString(), 'GeneratedCommandEntry');
-        expect(invocation.methodName.name, 'command');
-        final Argument id = invocation.argumentList.arguments[1];
-        expect(id, isA<SimpleStringLiteral>(), reason: method.name.lexeme);
+    test('the command ids are the ids the methods call, and the ids the '
+        'steps make', () {
+      for (final (List<MethodDeclaration> members, String entry)
+          in <(List<MethodDeclaration>, String)>[
+            (methods, 'command'),
+            (steps, 'step'),
+          ]) {
+        final Set<String> called = <String>{};
+        for (final MethodDeclaration member in members) {
+          final MethodInvocation invocation = entryCall(member, entry);
+          final Argument id = commandIdOf(invocation);
+          expect(id, isA<SimpleStringLiteral>(), reason: member.name.lexeme);
+          expect(
+            called.add((id as SimpleStringLiteral).value),
+            isTrue,
+            reason: id.value,
+          );
+        }
+        expect(called, EngineCommandIds.all.toSet(), reason: entry);
+      }
+      expect(EngineCommandIds.all, hasLength(FacadeCounts.methods));
+    });
+
+    test('each step takes the parameters its call takes and hands them to '
+        'the entry as its call does, so a step and a call given the same '
+        'arguments carry the same keys', () {
+      final Map<String, MethodDeclaration> callOf = <String, MethodDeclaration>{
+        for (final MethodDeclaration method in methods)
+          (commandIdOf(
+            entryCall(method, 'command'),
+          ) as SimpleStringLiteral).value: method,
+      };
+      for (final MethodDeclaration step in steps) {
+        final String id =
+            (commandIdOf(entryCall(step, 'step')) as SimpleStringLiteral).value;
+        final MethodDeclaration call = callOf[id]!;
+        expect(step.returnType?.toSource(), '$RunStep', reason: id);
         expect(
-          called.add((id as SimpleStringLiteral).value),
-          isTrue,
-          reason: id.value,
+          step.parameters!.toSource(),
+          call.parameters!.toSource(),
+          reason: id,
+        );
+        final List<Argument> handed = entryCall(
+          step,
+          'step',
+        ).argumentList.arguments;
+        expect(
+          <String>[for (final Argument argument in handed) '$argument'],
+          <String>[
+            for (final Argument argument in entryCall(
+              call,
+              'command',
+            ).argumentList.arguments.skip(1))
+              '$argument',
+          ],
+          reason: id,
         );
       }
-      expect(called, EngineCommandIds.all.toSet());
-      expect(EngineCommandIds.all, hasLength(FacadeCounts.methods));
     });
 
     // The generator writes a method's keys in the order of its parameters, and its extra keys
@@ -152,7 +221,7 @@ void main() {
       expect(FacadeCounts.engineVersion, matches(RegExp(r'^\d+\.\d+\.\d+')));
       // The model's contract lets the parent write a pin of eight characters or more.
       expect(FacadeCounts.pin, matches(RegExp(r'^[0-9a-f]{8,40}$')));
-      expect(FacadeCounts.schemaVersion, 1);
+      expect(FacadeCounts.schemaVersion, 2);
     });
   });
 

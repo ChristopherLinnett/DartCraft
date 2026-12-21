@@ -1,7 +1,8 @@
 // Every slice of a document held to what the engine answers when it is asked another way: the
 // engine's answers, asked past the document's door; the slices a test listens to; and the two
-// compared field by field. `state_engine_test.dart` holds its recorded scene to it. Nothing here
-// asks which platform it runs on.
+// compared field by field. `state_engine_test.dart` holds its recorded scene to it. Beside that, what
+// the engine answers once an undo or a redo has taken it back to a moment is held to what it
+// answered then (`expectSameDocument`). Nothing here asks which platform it runs on.
 //
 // What the comparison can and cannot tell. The engine's MCP tools are its commands under another
 // name (`get_state` is `editor.state`, `get_project` is `project.summary`, `get_comp` is
@@ -47,6 +48,38 @@ const String opacity = 'transform/opacity';
 const String position = 'transform/position';
 const String rotation = 'transform/rotation';
 const String scale = 'transform/scale';
+
+/// The field of the editor's state that holds the layers selected in the active composition.
+const String stateSelectedLayers = 'selected_layers';
+
+/// The field of the editor's state that holds the properties selected in the active composition.
+const String stateSelectedProperties = 'selected_props';
+
+/// The field of the editor's state that holds the keyframes selected in the active composition.
+const String stateSelectedKeys = 'selected_keys';
+
+/// The field of the editor's state that holds the mask vertices selected in the active composition.
+const String stateSelectedVertices = 'selected_vertices';
+
+/// The field of the editor's state that holds the selection of each composition but the active one.
+const String stateOtherSelections = 'comp_selections';
+
+/// The field of the editor's state that holds the items selected in the project.
+const String stateProjectSelection = 'project_selection';
+
+/// The field of the project's summary that holds the layers selected in the active composition.
+const String summarySelectedLayers = 'selectedLayers';
+
+/// Every field of the editor's state and of the project's summary that holds a selection.
+const Set<String> selectionFields = <String>{
+  stateSelectedLayers,
+  stateSelectedProperties,
+  stateSelectedKeys,
+  stateSelectedVertices,
+  stateOtherSelections,
+  stateProjectSelection,
+  summarySelectedLayers,
+};
 
 /// A layer's row the test holds a slice of.
 typedef HeldRow = ({int comp, int layer});
@@ -147,8 +180,8 @@ final class EngineAnswers {
       Future<Object?> reply,
       String what,
     ) async => asMap(await answered(reply, '$what, asked of the engine'));
-    // The jobs first, as a round reads them: the read that first lists a finished task applies it,
-    // so every read after it sees what the task made.
+    // The jobs first, as a round reads them, so every read after it sees what each task it lists as
+    // finished made.
     final Map<String, Object?> jobs = await asked(
       engine.jobs.list(),
       'the jobs',
@@ -609,16 +642,16 @@ void expectEverySliceEquals(
     selection.active,
     selectionOf(
       state,
-      'selected_layers',
-      'selected_props',
-      'selected_keys',
-      'selected_vertices',
+      stateSelectedLayers,
+      stateSelectedProperties,
+      stateSelectedKeys,
+      stateSelectedVertices,
     ),
     'selection of the active composition',
   );
   expectThat(selection.others, <int, CompositionSelection>{
     for (final MapEntry<String, Object?> other in asMap(
-      state['comp_selections'],
+      state[stateOtherSelections],
     ).entries)
       int.parse(other.key): selectionOf(
         asMap(other.value),
@@ -630,7 +663,7 @@ void expectEverySliceEquals(
   }, 'selection of the other compositions');
   expectThat(
     selection.projectItems,
-    asInts(state['project_selection']),
+    asInts(state[stateProjectSelection]),
     'project selection',
   );
 
@@ -941,6 +974,61 @@ void expectEverySliceEquals(
   }
 
   slices._recordUids(answers);
+}
+
+/// Fails unless [after], what the engine answered once a step was taken back by an undo or given
+/// again by a redo, is what it answered in [before], at the moment that undo or redo was to bring it
+/// back to, naming [moment] and where the two differ. Every answer is held whole, field by field,
+/// but for two parts that the engine's history does not hold:
+///
+/// - the selection, every field of [selectionFields], which an undo and a redo leave as they find
+///   it: an undone split leaves none of the layers it made selected and selects again none that
+///   were, and its redo selects none of the layers it makes again;
+/// - the history's steps ahead of the one it is at, to which an undo adds the step it took back, so
+///   the history is held by the step it is at and by its line up to that step.
+void expectSameDocument(
+  EngineAnswers before,
+  EngineAnswers after,
+  String moment,
+) {
+  Map<String, Object?> unselected(Map<String, Object?> answer) =>
+      <String, Object?>{
+        for (final MapEntry<String, Object?> field in answer.entries)
+          if (!selectionFields.contains(field.key)) field.key: field.value,
+      };
+  List<Object?> lineUpToCurrent(Map<String, Object?> history) => <Object?>[
+    for (final Object? state in asList(history['states']))
+      if (asMap(state) case {'line': true, 'future': false}) state,
+  ];
+
+  expect(
+    unselected(after.state),
+    unselected(before.state),
+    reason: '$moment: the editor\'s state',
+  );
+  expect(
+    unselected(after.project),
+    unselected(before.project),
+    reason: '$moment: the project',
+  );
+  expect(after.comps, before.comps, reason: '$moment: the compositions');
+  expect(after.trees, before.trees, reason: '$moment: the property trees');
+  expect(
+    after.properties,
+    before.properties,
+    reason: '$moment: the properties',
+  );
+  expect(after.jobs, before.jobs, reason: '$moment: the jobs');
+  expect(
+    after.history['current'],
+    before.history['current'],
+    reason: '$moment: the step the history is at',
+  );
+  expect(
+    lineUpToCurrent(after.history),
+    lineUpToCurrent(before.history),
+    reason: '$moment: the history up to the step it is at',
+  );
 }
 
 /// How long a moment waits for the document's own round to bring a slice to the engine's answer.

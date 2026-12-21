@@ -390,10 +390,11 @@ bool _sameRelease(Parent a, Parent b) =>
 /// 5. where the move brings another engine commit than the one before it,
 ///    every set of recordings the repository registers
 ///    ([recordingsSection]) that does not stand at the new engine
-///    ([Recording.notMadeFrom]) is made again from the new parent's command
-///    line, which a parent built before it held one is refused for, by name,
-///    before anything is written; then every generator runs ([runGenerate]),
-///    after the recordings, since a generator may read them;
+///    ([Recording.notMadeFrom]) is made again from the new parent's programs
+///    ([builtParentRecordingParts]), and a parent that lacks one, built
+///    before the command made it, is refused by name before anything is
+///    written; then every generator runs ([runGenerate]), after the
+///    recordings, since a generator may read them;
 /// 6. every published package's changelog gets its entry, and then its
 ///    version its leftmost non-zero digit raised, the core package last and
 ///    every constraint on the core following its new version, and pub
@@ -843,15 +844,17 @@ Future<int> runUpdate(
   }
 
   // A plugin's recordings are the engine's own replies, so they are made
-  // again from the new parent's command line when the engine the surface names
-  // is another one, and the command line is asked for by name before anything
-  // is written: a parent that holds none is a refusal with the tree as it was.
+  // again from the new parent's programs when the engine the surface names is
+  // another one, and each program is asked for by name before anything is
+  // written: a parent that lacks one is a refusal with the tree as it was.
   ({Directory parent, String engine})? recordAt;
   if (recordings.recordings.isNotEmpty) {
     try {
       recordAt = _recordsAt(from, moved, surroundings);
       if (recordAt != null) {
-        moved.madePart(recordAt.parent, builtParentCommandLine);
+        for (final part in builtParentRecordingParts) {
+          moved.madePart(recordAt.parent, part);
+        }
       }
     } on PinRefusal catch (refusal) {
       say('update: ${refusal.message}: nothing changed.');

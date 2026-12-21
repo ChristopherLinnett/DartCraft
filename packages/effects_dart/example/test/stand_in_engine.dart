@@ -10,6 +10,11 @@ import '../../test/support/engine_life.dart';
 import '../../test/support/mcp_json.dart';
 import '../../test/support/recorded_engine.dart'
     show answersProjectEpoch, withProjectEpoch;
+import '../integration_test/recorded_refusals.dart' show recordedRefusal;
+
+/// [value] as an engine reads it: the JSON the core writes of it, a typed value as what it says it
+/// is, as a typed step's reference is the id it names, and a whole number whole.
+Object? asSent(Object? value) => jsonDecode(utf8.decode(encodeJson(value)));
 
 /// A stand-in for an engine: it keeps what each call sends, as the text an
 /// encoder writes, and answers it as it was made to.
@@ -50,11 +55,11 @@ final class StandInEngine implements EngineTransport {
     sent.add('$method ${jsonEncode(params)}');
     // A batch is one command of itself. A test whose own answers fold it, as the inspector's
     // scene does, keep it; one that answers none of it is stood in for here: the steps run in
-    // their turn through the same answers, each parameter that names an earlier step's answer
-    // given that answer, and the list of their results is answered as the engine answers it. A
-    // step that is refused ends the batch there; what the engine's atomic batch rolls back of the
-    // steps before it, this does not, so a test that holds what a refused batch leaves runs on a
-    // real engine.
+    // their turn through the same answers, each read as the engine reads it ([asSent]), each
+    // parameter that names an earlier step's answer given that answer, and the list of their
+    // results is answered as the engine answers it. A step that is refused ends the batch there;
+    // what the engine's atomic batch rolls back of the steps before it, this does not, so a test
+    // that holds what a refused batch leaves runs on a real engine.
     if (method == 'exec' && params['command'] == EngineCommandIds.engineBatch) {
       if (await answer(method, params) case final Object folded) {
         return folded;
@@ -64,13 +69,13 @@ final class StandInEngine implements EngineTransport {
           (params['params']! as Map<String, Object?>)['steps']!
               as List<Object?>;
       for (final Object? step in steps) {
-        final RunStep one = step! as RunStep;
+        final Map<String, Object?> one = asSent(step)! as Map<String, Object?>;
         results.add(
           await answer('exec', <String, Object?>{
-            'command': one.command,
+            'command': one['command'],
             'params': <String, Object?>{
               for (final MapEntry<String, Object?>(:String key, :Object? value)
-                  in one.params.entries)
+                  in (one['params']! as Map<String, Object?>).entries)
                 key: _answerNamed(value, results),
             },
           }),
@@ -183,8 +188,10 @@ final class StandInRefusal implements Exception {
 /// a jump, left on branches. Of the engine's two limits it has the one on the line, and not the one
 /// on how many states all the branches may hold.
 final class StandInHistory {
-  /// A history whose states are called [labels], the document being in the last of them.
-  StandInHistory(List<String> labels) : _line = _statesCalled(labels) {
+  /// A history whose states are called [labels], the document being in the last of them: made, as
+  /// a fresh engine makes them, from its first state on.
+  StandInHistory(List<String> labels) {
+    _line = _statesCalled(labels);
     _current = _line.length - 1;
   }
 
@@ -194,14 +201,21 @@ final class StandInHistory {
   /// What the engine calls the oldest state it keeps, whatever made it.
   static const String oldest = 'Original';
 
-  List<_State> _line;
+  late List<_State> _line;
 
   late int _current;
 
-  static List<_State> _statesCalled(List<String> labels) {
+  /// How many states this history has made: an engine counts its states' ids up from its start,
+  /// and gives none twice, a new project's among them.
+  int _made = 0;
+
+  /// The id of the state this history makes next, as the engine writes one.
+  String _nextId() => 's${(_made++).toRadixString(16)}';
+
+  List<_State> _statesCalled(List<String> labels) {
     final List<_State> line = <_State>[];
     for (final String label in labels) {
-      final _State state = _State(label, line.lastOrNull);
+      final _State state = _State(label, line.lastOrNull, _nextId());
       line.lastOrNull?.children.add(state);
       line.add(state);
     }
@@ -267,7 +281,7 @@ final class StandInHistory {
         ..remove(ahead)
         ..add(ahead);
     }
-    final _State made = _State(label, at);
+    final _State made = _State(label, at, _nextId());
     at.children.insert(0, made);
     _line = <_State>[..._line.take(_current + 1), made];
     if (_line.length > levels + 1) {
@@ -384,10 +398,11 @@ final class StandInHistory {
     return place;
   }
 
-  /// The stand-in's refusal of [command], made in [reason], for a command it will not take now:
-  /// what its callers may hold an answer to without copying it.
-  static CommandFailedException refused(String command, String reason) =>
-      _failure(
+  /// The stand-in's refusal of [command], made in [reason], for a command it will not take now: the
+  /// engine's own words for it, thrown as the SDKs refuse the command in them ([recordedRefusal]),
+  /// which its callers may hold an answer to without copying it.
+  static CraftException refused(String command, String reason) =>
+      recordedRefusal(
         command,
         'command `$command` is not available right now: $reason',
       );
@@ -398,24 +413,20 @@ final class StandInHistory {
       'expected state `$expected` but the current state is `$current`; nothing '
       'was changed';
 
-  /// The stand-in's refusal of [command] for parameters that name a state, made in [reason], in the
-  /// words the engine refuses parameters with.
-  static CommandFailedException refusedParams(String command, String reason) =>
-      _failure(command, 'invalid parameters for `$command`: $reason');
-
-  static CommandFailedException _failure(String command, String words) =>
-      CommandFailedException(command, words, message: '$command: $words');
+  /// The stand-in's refusal of [command] for parameters that name a state, made in [reason]: the
+  /// words the engine refuses parameters with, thrown as the SDKs refuse the command in them
+  /// ([recordedRefusal]).
+  static CraftException refusedParams(String command, String reason) =>
+      recordedRefusal(command, 'invalid parameters for `$command`: $reason');
 }
 
 /// One state of a [StandInHistory]: what the step that made it is called, the state it was made from,
 /// none for the oldest the history keeps, and those made from it.
 final class _State {
-  _State(this.label, this.parent);
+  _State(this.label, this.parent, this.id);
 
-  /// The state's id, which no other state is ever given: the engine gives none twice.
-  final String id = 's${(_made++).toRadixString(16)}';
-
-  static int _made = 0;
+  /// The state's id, which no other state of its history is ever given.
+  final String id;
 
   String label;
   _State? parent;

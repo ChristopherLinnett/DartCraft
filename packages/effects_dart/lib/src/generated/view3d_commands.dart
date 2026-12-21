@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `view.3d` commands.
 final class View3dCommands {
@@ -29,6 +30,20 @@ final class View3dCommands {
     extra: extra,
   );
 
+  /// Active Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep activeCameraStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.activeCamera', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Back.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -46,6 +61,20 @@ final class View3dCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Back. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep backStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.back', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Bottom.
   ///
@@ -65,6 +94,20 @@ final class View3dCommands {
     extra: extra,
   );
 
+  /// Bottom. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep bottomStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.bottom', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Custom View 1.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -82,6 +125,20 @@ final class View3dCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Custom View 1. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep custom1Step({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.custom1', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Custom View 2.
   ///
@@ -101,6 +158,20 @@ final class View3dCommands {
     extra: extra,
   );
 
+  /// Custom View 2. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep custom2Step({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.custom2', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Custom View 3.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -118,6 +189,20 @@ final class View3dCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Custom View 3. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep custom3Step({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.custom3', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Default.
   ///
@@ -137,6 +222,20 @@ final class View3dCommands {
     extra: extra,
   );
 
+  /// Default. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep defaultStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.default', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Front.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -154,6 +253,20 @@ final class View3dCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Front. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep frontStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.front', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Switch to Last 3D View.
   ///
@@ -173,6 +286,20 @@ final class View3dCommands {
     extra: extra,
   );
 
+  /// Switch to Last 3D View. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep lastStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.last', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Left.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -190,6 +317,20 @@ final class View3dCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Left. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep leftStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.left', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Right.
   ///
@@ -209,6 +350,20 @@ final class View3dCommands {
     extra: extra,
   );
 
+  /// Right. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep rightStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.right', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Top.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -221,6 +376,20 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.3d.top', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
+  /// Top. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep topStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.3d.top', <String, Object?>{
     'comp': comp,
   }, extra: extra);
 }

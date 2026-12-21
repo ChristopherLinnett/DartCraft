@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 import 'view_commands.dart';
 
 /// The `view.channel` commands.
@@ -50,6 +51,20 @@ final class ViewChannelCommands {
     extra: extra,
   );
 
+  /// Show Channel: Alpha. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep alphaStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.channel.alpha',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Show Channel: Blue.
   ///
   /// The engine describes its parameters as: {}
@@ -61,6 +76,20 @@ final class ViewChannelCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.channel.blue',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Show Channel: Blue. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep blueStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.channel.blue',
     <String, Object?>{},
     extra: extra,
@@ -82,6 +111,20 @@ final class ViewChannelCommands {
     extra: extra,
   );
 
+  /// Show Channel: Blue, Colorized. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep blueColorizedStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.channel.blueColorized',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Show Channel: Green.
   ///
   /// The engine describes its parameters as: {}
@@ -93,6 +136,20 @@ final class ViewChannelCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.channel.green',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Show Channel: Green. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep greenStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.channel.green',
     <String, Object?>{},
     extra: extra,
@@ -114,6 +171,20 @@ final class ViewChannelCommands {
     extra: extra,
   );
 
+  /// Show Channel: Green, Colorized. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep greenColorizedStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.channel.greenColorized',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Show Channel: Red.
   ///
   /// The engine describes its parameters as: {}
@@ -125,6 +196,20 @@ final class ViewChannelCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.channel.red',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Show Channel: Red. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep redStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.channel.red',
     <String, Object?>{},
     extra: extra,
@@ -146,6 +231,20 @@ final class ViewChannelCommands {
     extra: extra,
   );
 
+  /// Show Channel: Red, Colorized. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep redColorizedStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.channel.redColorized',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Show Channel: RGB Straight.
   ///
   /// The engine describes its parameters as: {}
@@ -157,6 +256,20 @@ final class ViewChannelCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.channel.rgbStraight',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Show Channel: RGB Straight. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep rgbStraightStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.channel.rgbStraight',
     <String, Object?>{},
     extra: extra,

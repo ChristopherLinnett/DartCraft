@@ -917,12 +917,7 @@ void main() {
       final CompositionLayers before = await rig.before();
       await expectLater(
         rig.timeline.move(composition: main_, layers: <int>[999], by: 1),
-        throwsA(
-          refusedCommand(
-            EngineCommandIds.layerTiming,
-            'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
-          ),
-        ),
+        throwsA(refusedAsRecorded(rig.session)),
       );
       await rig.read();
       expect(rig.layers.value, before);
@@ -934,13 +929,7 @@ void main() {
       final CompositionLayers before = await rig.before();
       await expectLater(
         rig.timeline.reorder(composition: main_, layers: <int>[a], above: a),
-        throwsA(
-          refusedCommand(
-            EngineCommandIds.layerArrange,
-            'invalid parameters for `layer.arrange`: `above` must be a layer '
-            'that isn\'t being moved',
-          ),
-        ),
+        throwsA(refusedAsRecorded(rig.session)),
       );
       await rig.read();
       expect(rig.layers.value, before);
@@ -952,13 +941,7 @@ void main() {
       final CompositionLayers before = await rig.before();
       await expectLater(
         rig.timeline.reorder(composition: main_, layers: <int>[a], index: 1),
-        throwsA(
-          refusedCommand(
-            EngineCommandIds.layerArrange,
-            'invalid parameters for `layer.arrange`: “A” is locked (Layer ▸ '
-            'Switches ▸ Unlock All Layers)',
-          ),
-        ),
+        throwsA(refusedAsRecorded(rig.session)),
       );
       await rig.read();
       expect(rig.layers.value, before);
@@ -970,14 +953,7 @@ void main() {
       final CompositionLayers before = await rig.before();
       await expectLater(
         rig.timeline.split(composition: main_, layers: <int>[999]),
-        throwsA(
-          refusedCommand(
-            EngineCommandIds.engineBatch,
-            'step 2 (edit.splitLayer): no layer 999 (use a layer id, "@id", "#n" or '
-            'a name from comp.info); the batch was rolled back (nothing '
-            'changed)',
-          ),
-        ),
+        throwsA(refusedAsRecorded(rig.session)),
       );
       await rig.read();
       expect(rig.layers.value, before);

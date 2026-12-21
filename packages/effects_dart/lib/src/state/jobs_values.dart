@@ -97,8 +97,8 @@ final class FinishedTask {
   /// so here.
   final String message;
 
-  /// How long the task took, counted to when the engine applied it to the document, which is when
-  /// a read of the jobs first listed it, and not to when it ended.
+  /// How long the task took, counted to when the engine applied it to the document, and not to when
+  /// it ended.
   final double seconds;
 
   /// What the task made, as JSON: for an import, the ids of the project items it added under

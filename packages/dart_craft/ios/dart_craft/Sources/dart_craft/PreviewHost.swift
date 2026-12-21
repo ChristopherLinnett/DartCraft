@@ -13,8 +13,8 @@ import os
 /// whether it stays there, as its doc says. Nothing here asks an engine to find a device.
 ///
 /// **A preview's end is one path** (`ending`): the preview closes and lets its texture go at once, and a GPU
-/// preview's end follows its own draw under way before it is counted out of its engine and, as the last, lets the
-/// engine's preview go, as `EngineGpuPreviews` says. No end waits for another preview's. A Dart call's end answers as
+/// preview's end follows its own draw under way, while that draw can still reach the engine's target, before it is
+/// counted out of its engine and, as the last, lets the engine's preview go, as `EngineGpuPreviews` says. No end waits for another preview's. A Dart call's end answers as
 /// the one operation `EngineGpuPreviews` gives it, a refusal of that being the call's error, once, and it completes at
 /// once where it is given none.
 ///
@@ -169,7 +169,7 @@ final class PreviewHost: @unchecked Sendable {
                 return GpuFeed(
                     gpu: gpu, frames: frames, preview: preview, trace: trace,
                     leftGpu: { [gpuPreviews, trace] in
-                        gpuPreviews.movedToFrames(handle, preview, end: gpu.end, trace: trace)
+                        gpuPreviews.movedToFrames(handle, preview, end: { try await gpu.ended() }, trace: trace)
                     })
             } else {
                 trace(
@@ -217,7 +217,8 @@ final class PreviewHost: @unchecked Sendable {
             return Task { [gpuPreviews] () -> Result<Void, any Error> in
                 do {
                     try await gpuPreviews.end(
-                        preview.engineHandle, preview.id, after: { await preview.drawEnded() }, end: gpu.end)
+                        preview.engineHandle, preview.id, after: { await preview.drawEnded() },
+                        end: { try await gpu.ended() })
                     return .success(())
                 } catch {
                     return .failure(error)

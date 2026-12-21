@@ -44,8 +44,8 @@ abstract base class DocumentController {
   @protected
   EffectsEngine get engine => document.engine;
 
-  /// The key that names the composition a command acts in, and its value: what a call passes as
-  /// its `extra`, and a step of the engine's batch among its parameters.
+  /// The key that names the composition a command acts in, and its value: what a call, or a typed
+  /// step of the engine's batch, passes as its `extra`.
   ///
   /// The engine takes the key with every command, and its description of a command, which the
   /// typed parameters are generated from, names it only for some. What a command does with it is

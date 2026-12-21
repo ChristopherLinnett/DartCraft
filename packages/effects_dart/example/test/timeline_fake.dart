@@ -12,6 +12,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../integration_test/recorded_refusals.dart' show recordedRefusal;
 import 'stand_in_engine.dart';
 
 /// A layer of [FakeComposition]: a value, equal to another of the same figures. Nothing read of
@@ -103,11 +104,9 @@ typedef _Step = ({
   int nextLayer,
 });
 
-/// The id of a state made now, which no other state is ever given: the engine gives none twice, and
-/// gives a state a new one when a call folds into it.
-String _newStateId() => 's${(_statesMade++).toRadixString(16)}';
-
-int _statesMade = 0;
+/// The id of the state an engine makes [number]th, counted from its start at 0, as the engine
+/// writes one.
+String _stateId(int number) => 's${number.toRadixString(16)}';
 
 /// Everything the engine holds of a project, one value: its one composition, which is the active
 /// one throughout, its layers, the selection, the playhead, and the history with the steps ahead of
@@ -193,7 +192,7 @@ final class FakeComposition {
         timeSet: null,
         history: <_Step>[
           (
-            id: _newStateId(),
+            id: _stateId(0),
             label: 'Original',
             merge: null,
             layers: const <FakeLayer>[],
@@ -217,6 +216,10 @@ final class FakeComposition {
   static const int _layerStep = 24;
 
   _Held _held;
+
+  /// How many states the engine has made, the first among them: it counts their ids up from its
+  /// start, gives none twice, and gives a state a new one when a call folds into it.
+  int _statesMade = 1;
 
   double get frameRate => _held.frameRate;
 
@@ -298,23 +301,20 @@ final class FakeComposition {
 
   FakeLayer layer(int id) => layers.singleWhere(
     (FakeLayer layer) => layer.id == id,
-    orElse: () => throw _refusal(
-      'no layer $id (use a layer id, "@id", "#n" or a name from comp.info)',
-    ),
+    orElse: () => throw TestFailure('the fake holds no layer $id'),
   );
 
-  /// A refusal in the engine's own words.
-  static CraftException _refusal(String words) =>
-      CommandFailedException('command', words, message: words);
+  /// A refusal of the command being answered, in the engine's own words, which [_take] throws as
+  /// the SDKs refuse that command in those words ([recordedRefusal]).
+  static _Refused _refusal(String words) => _Refused(words);
 
-  /// What the stand-in answers a call of a shape no timeline sends: no answer the engine was heard
-  /// to give, so that none is imitated, and none answered as made.
-  static CraftException _unsent(String what) {
-    final String words =
-        'no part of what the stand-in stands in for: $what, which no '
-        'timeline sends';
-    return UnsupportedException(words, message: words);
-  }
+  /// What the stand-in answers a call of a shape no timeline sends: a failure of the test that sent
+  /// it, and no refusal, since no answer the engine was heard to give is imitated, and none is
+  /// answered as made.
+  static TestFailure _unsent(String what) => TestFailure(
+    'no part of what the stand-in stands in for: $what, which no timeline '
+    'sends',
+  );
 
   /// Takes note that the engine was sent [command] with [arguments]: asked when the call came, not
   /// when it was answered, so a test holds that a call stands asked while its reply waits.
@@ -347,8 +347,20 @@ final class FakeComposition {
 
   Object? _take(String command, Map<String, Object?> arguments) {
     if (refusing[command] case final CraftException refusal) throw refusal;
+    final _Answer answer;
+    try {
+      answer = _answer(command, arguments);
+    } on _Refused catch (refused) {
+      throw recordedRefusal(command, refused.words);
+    }
+    _held = answer.held;
+    return answer.said;
+  }
+
+  /// What the engine makes of [command], or the [_Refused] it refuses it with.
+  _Answer _answer(String command, Map<String, Object?> arguments) {
     _screen(command, arguments);
-    final _Answer answer = switch (command) {
+    return switch (command) {
       EngineCommandIds.editUndo => _undo(_held, arguments['expect']),
       EngineCommandIds.engineBatch => _batch(_held, arguments),
       // A command that changes no layer makes no step, whatever it would be named.
@@ -363,8 +375,6 @@ final class FakeComposition {
         },
       ),
     };
-    _held = answer.held;
-    return answer.said;
   }
 
   /// What the timeline sends, and so all this stands in for: the library's calls and the editor's.
@@ -423,10 +433,9 @@ final class FakeComposition {
   };
 
   /// Refuses [command] before anything of it is answered: as no part of what the stand-in stands
-  /// in for when it is none the timeline sends, or lacks a key the timeline always sends it with;
-  /// and in the engine's words for a key the engine refuses, which is read first, as the engine
-  /// reads it. So no command moves a layer of its state and then hears its own parameters were
-  /// none.
+  /// in for when it is none the timeline sends, holds a key the timeline never sends it with, or
+  /// lacks one it always does; and in the engine's words for a composition that is none. So no
+  /// command moves a layer of its state and then hears its own parameters were none.
   static void _screen(String command, Map<String, Object?> arguments) {
     final _Sent? sent = _sent[command];
     if (sent == null) throw _unsent('the command `$command`');
@@ -434,18 +443,23 @@ final class FakeComposition {
         .toSet()
         .difference(sent.takes)
         .difference(const <String>{'comp'});
-    // The engine refuses a key it does not know, in these words, measured. One it knows that no
-    // timeline sends, as `layer.arrange`'s `above`, is refused here in the same words: it is
-    // never answered as made.
+    // A key no timeline sends, one the engine does not know or one it knows, as `layer.arrange`'s
+    // `above`, is never answered as made. The engine's refusal of a key it does not know lists
+    // every key the command takes, with its documentation, which the stand-in does not hold.
     if (unknown.isNotEmpty) {
-      throw _refusal(
-        'invalid parameters for `$command`: unknown parameter(s) '
-        '${unknown.map((String key) => '`$key`').join(', ')}',
+      throw _unsent(
+        '`$command` with ${unknown.map((String key) => '`$key`').join(', ')}',
       );
     }
-    // The engine reads a composition's id only as a whole number: `comp: 1.0`, which compares
-    // equal to its `1`, is refused as no composition, in its words, measured.
+    // An app's `exec` writes a whole number whole, so `comp: 1.0` reaches an engine as `1`: the
+    // engine's own refusal of it, as no composition, is its command line's, which no timeline meets.
     if (arguments.containsKey('comp')) {
+      if (arguments['comp'] case final double comp
+          when comp == comp.truncateToDouble()) {
+        throw _unsent(
+          'a composition named by $comp, a whole number written as a real',
+        );
+      }
       if (arguments['comp'] case final Object? comp
           when comp is! int || comp != id) {
         throw _refusal(
@@ -491,7 +505,7 @@ final class FakeComposition {
   /// changed: named [label], and folded into the step before when both carry [merge] and no step
   /// stands ahead of it. A step made with steps ahead of it takes their place, as the engine's line
   /// does (it keeps them as a branch, which no timeline reads).
-  static _Answer _stepped(
+  _Answer _stepped(
     _Held before,
     _Answer answer,
     String label, {
@@ -500,7 +514,7 @@ final class FakeComposition {
     final _Held after = answer.held;
     if (listEquals(before.layers, after.layers)) return answer;
     final _Step made = (
-      id: _newStateId(),
+      id: _stateId(_statesMade++),
       label: label,
       merge: merge,
       layers: after.layers,
@@ -550,8 +564,9 @@ final class FakeComposition {
       };
 
   /// The layers a strict command names, each id read whole as the engine reads one: anything it
-  /// cannot read, an id written with a decimal point among it, is refused in its words, however
-  /// the id is spelled.
+  /// cannot read is refused in its words, however the id is spelled. An id that is a whole number
+  /// written as a real reaches an engine whole, since an app's `exec` writes it so, and no timeline
+  /// sends one.
   List<FakeLayer> _ids(
     _Held held,
     Map<String, Object?> arguments,
@@ -561,6 +576,10 @@ final class FakeComposition {
         final int id
             when held.layers.any((FakeLayer layer) => layer.id == id) =>
           held.layers.firstWhere((FakeLayer layer) => layer.id == id),
+        final double whole when whole == whole.truncateToDouble() =>
+          throw _unsent(
+            'a layer named by $whole, a whole number written as a real',
+          ),
         final Object? none => throw _refusal(
           'no layer $none (use a layer id, "@id", "#n" or a name from comp.info)',
         ),
@@ -717,7 +736,7 @@ final class FakeComposition {
     _Held candidate = held;
     for (final Object? step in steps) {
       if (step is! RunStep) throw _unsent('a step of a batch that is none');
-      final Map<String, Object?> one = step.toJson();
+      final Map<String, Object?> one = asSent(step)! as Map<String, Object?>;
       final String command = one['command']! as String;
       final Map<String, Object?> params =
           one['params']! as Map<String, Object?>;
@@ -730,11 +749,9 @@ final class FakeComposition {
         final _Answer answer = _change(candidate, command, params);
         candidate = answer.held;
         results.add(answer.said);
-      } on UnsupportedException {
-        rethrow;
-      } on CraftException catch (refusal) {
+      } on _Refused catch (refused) {
         throw _refusal(
-          'step ${results.length + 1} ($command): ${refusal.message}; the '
+          'step ${results.length + 1} ($command): ${refused.words}; the '
           'batch was rolled back (nothing changed)',
         );
       }
@@ -885,11 +902,11 @@ Future<void> settle(WidgetTester tester) async {
 }
 
 /// What [call], a command of a [FakeComposition], is refused with.
-String refusalOf(void Function() call) {
+CraftException refusalOf(void Function() call) {
   try {
     call();
   } on CraftException catch (refusal) {
-    return refusal.message;
+    return refusal;
   }
   throw TestFailure('the model refused nothing');
 }
@@ -961,4 +978,12 @@ void sayState(Object? given, Object? engine, String where) {
     },
     reason: where,
   );
+}
+
+/// A refusal the model makes in the engine's own words, before it is thrown as the SDKs refuse it.
+final class _Refused implements Exception {
+  const _Refused(this.words);
+
+  /// The engine's own words for the refusal.
+  final String words;
 }

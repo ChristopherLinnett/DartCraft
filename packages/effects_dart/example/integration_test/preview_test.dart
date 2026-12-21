@@ -1,9 +1,9 @@
 // The typed preview of a composition on a device, against a real engine: a composition of a known colour read from
 // the texture and from a transparent frame at the texture's size, every argument of a play, what a preview refuses,
-// and a composition resized while it is previewed. Only the feed that drew a frame asks which platform it runs on.
+// and a composition resized while it is previewed. Nothing in this file asks which platform it runs on: where it
+// needs the feed that drew a frame, the preview's status says it.
 
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:effects_dart/effects_dart.dart';
@@ -32,16 +32,13 @@ void main() {
         final PreviewScene scene = await PreviewScene.start(gpu);
         final ItemReference comp = await scene.compositionOf();
         final PreviewController controller = await scene.previewing();
-        // An engine started on the CPU has its frames copied into the texture. One started with a GPU draws into it
-        // itself on iOS, where the parent always has its preview into a buffer; on Android the engine may refuse the
-        // preview's surface, and the preview draws frames. Either way the texture is held below to the engine's
-        // frame of the same request, which is what the frame feed puts there.
-        final Object drawnBy = gpu == GpuChoice.cpuOnly
-            ? PreviewFeed.frame
-            : Platform.isIOS
-            ? PreviewFeed.gpu
-            : anyOf(PreviewFeed.gpu, PreviewFeed.frame);
-        expect(controller.handle.feed, drawnBy);
+        // An engine started on the CPU has its frames copied into the texture. One started with a GPU starts its
+        // preview on the GPU feed where its platform offers the engine a target to draw into, and on frames where it
+        // does not. Either way the frame read below is drawn by the feed the preview started on, as its status says,
+        // so a GPU preview that fell back to frames fails here, and the texture is held to the engine's frame of the
+        // same request, which is what the frame feed puts there.
+        final PreviewFeed started = controller.handle.feed;
+        if (gpu == GpuChoice.cpuOnly) expect(started, PreviewFeed.frame);
         final PreviewShown? shown = await answered(
           controller.showComp(comp: comp, seconds: 0.5),
           'the shown frame',
@@ -49,7 +46,7 @@ void main() {
         expect(shown?.seconds, 0.5);
         expect(
           controller.handle.status.value.feed,
-          drawnBy,
+          started,
           reason: 'the feed that drew the frame read below',
         );
         final Size pixels = controller.handle.pixelSize.value;

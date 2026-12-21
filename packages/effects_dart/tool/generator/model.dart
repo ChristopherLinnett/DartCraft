@@ -7,7 +7,15 @@ library;
 import 'refusal.dart';
 
 /// The `schemaVersion` of the facade model this generator reads.
-const int knownSchemaVersion = 1;
+///
+/// Of that version it reads what a typed call needs, and the typed step the
+/// model gives each command beside its call: each method's `step` and
+/// `inBatch`, and the model's `stepType` with its sentences.
+const int knownSchemaVersion = 2;
+
+/// The type the model's `stepType` names: the step every typed step answers,
+/// which this package declares under the same name (`lib/src/run_step.dart`).
+const String knownStepType = 'RunStep';
 
 /// The key types the model names, and what each is.
 enum KeyType {
@@ -141,6 +149,8 @@ final class MethodModel {
   const MethodModel({
     required this.id,
     required this.name,
+    required this.step,
+    required this.inBatch,
     required this.summary,
     required this.detail,
     required this.params,
@@ -151,6 +161,13 @@ final class MethodModel {
 
   /// The method's name.
   final String name;
+
+  /// The name of its typed step.
+  final String step;
+
+  /// Whether the engine's batch command takes the command as a step: a step
+  /// of one it refuses so is for `run` alone.
+  final bool inBatch;
 
   /// The first sentence of its documentation.
   final String summary;
@@ -209,12 +226,15 @@ final class FacadeModel {
     required this.throwsDoc,
     required this.wordDoc,
     required this.fromWordDoc,
+    required this.stepDoc,
+    required this.stepReturnsDoc,
+    required this.runOnlyStepReturnsDoc,
     required this.namespaces,
   });
 
   /// Reads [json], the facade model the parent writes, refusing by name a
-  /// schema version, a key type or an SDK type it does not know and any shape
-  /// it cannot rely on.
+  /// schema version, a key type, an SDK type or a step type it does not know
+  /// and any shape it cannot rely on.
   factory FacadeModel.fromJson(Object? json) {
     final _Object model = _Object(json, 'the facade model');
     final Object? version = model.value('schemaVersion');
@@ -232,6 +252,13 @@ final class FacadeModel {
         );
       }
     }
+    final String stepType = model.string('stepType');
+    if (stepType != knownStepType) {
+      throw Refusal(
+        'the facade model names the step type `$stepType`, which this '
+        'generator does not know (it writes `$knownStepType`)',
+      );
+    }
     return FacadeModel(
       engineVersion: model.string('engineVersion'),
       pin: model.string('pin'),
@@ -241,6 +268,9 @@ final class FacadeModel {
       throwsDoc: model.string('throwsDoc'),
       wordDoc: model.string('wordDoc'),
       fromWordDoc: model.string('fromWordDoc'),
+      stepDoc: model.string('stepDoc'),
+      stepReturnsDoc: model.string('stepReturnsDoc'),
+      runOnlyStepReturnsDoc: model.string('runOnlyStepReturnsDoc'),
       namespaces: <NamespaceModel>[
         for (final _Object namespace in model.objects('namespaces'))
           _namespace(namespace),
@@ -272,6 +302,16 @@ final class FacadeModel {
 
   /// What documents making an enum value from a word.
   final String fromWordDoc;
+
+  /// What documents a typed step, after its command's summary.
+  final String stepDoc;
+
+  /// What documents the step a typed step answers.
+  final String stepReturnsDoc;
+
+  /// What documents the step a typed step answers, for a command the engine's
+  /// batch command refuses as a step.
+  final String runOnlyStepReturnsDoc;
 
   /// Its namespaces, in the model's order.
   final List<NamespaceModel> namespaces;
@@ -315,6 +355,8 @@ MethodModel _method(_Object json) {
   return MethodModel(
     id: id,
     name: json.string('name'),
+    step: json.string('step'),
+    inBatch: json.boolean('inBatch'),
     summary: json.string('summary'),
     detail: json.string('detail'),
     params: <ParamModel>[

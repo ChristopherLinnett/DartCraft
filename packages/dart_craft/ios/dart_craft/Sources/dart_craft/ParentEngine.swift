@@ -48,11 +48,12 @@ public struct ParentEngineDoor: Sendable {
     public typealias ShutDownCall = @Sendable () async throws -> Void
     /// Attaches `buffer`, a 32-bit BGRA pixel buffer over an IOSurface, as the engine's preview target and draws into
     /// it, on the GPU, the frame of the request `params`, JSON text the engine reads as it is; answers once the GPU has
-    /// written it, whether the buffer holds the frame.
+    /// written it, whether the buffer holds the frame. It takes its place behind a long job of the engine's as `turn`
+    /// says (the parent's `previewShownJSON(params:into:turn:)`).
     public typealias BufferPreviewCall =
-        @MainActor @Sendable (_ params: String, _ buffer: CVPixelBuffer) async throws -> Presented
-    /// Lets go of the buffer the engine previews into.
-    public typealias EndPreviewCall = @MainActor @Sendable () async throws -> Void
+        @MainActor @Sendable (_ params: String, _ buffer: CVPixelBuffer, _ turn: PreviewTurn) async throws -> Presented
+    /// Lets go of the buffer the engine previews into, in the turn `turn` says (the parent's `endPreview(turn:)`).
+    public typealias EndPreviewCall = @MainActor @Sendable (_ turn: PreviewTurn) async throws -> Void
 
     /// `JobCall`, answering the value a test can make.
     typealias ParentJobCall =

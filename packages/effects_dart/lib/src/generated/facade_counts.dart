@@ -25,5 +25,5 @@ abstract final class FacadeCounts {
   static const String pin = 'c466af1130f08336da8545949154e0c1af0bbfb6';
 
   /// The schema version of the facade model it was generated from.
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
 }

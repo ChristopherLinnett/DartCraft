@@ -1,0 +1,30 @@
+{"id":"case: at the first state","jsonrpc":"2.0","result":{}}
+{"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `edit.undo`: expected state `sNone` but the current state is `s0`; nothing was changed","type":"text"}],"isError":true}}
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `edit.history.goto`: no history state `sNone`","type":"text"}],"isError":true}}
+{"id":4,"jsonrpc":"2.0","result":{"content":[{"text":"{\"comp\":1}","type":"text"}],"isError":false}}
+{"id":"case: a state on from the first","jsonrpc":"2.0","result":{}}
+{"id":6,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `edit.undo`: expected state `s0` but the current state is `s1`; nothing was changed","type":"text"}],"isError":true}}
+{"id":7,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `edit.redo`: expected state `s0` but the current state is `s1`; nothing was changed","type":"text"}],"isError":true}}
+{"id":8,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `edit.history.goto`: expected state `s0` but the current state is `s1`; nothing was changed","type":"text"}],"isError":true}}
+{"id":9,"jsonrpc":"2.0","result":{"content":[{"text":"{\"layer\":4}","type":"text"}],"isError":false}}
+{"id":"case: a composition and a layer","jsonrpc":"2.0","result":{}}
+{"id":11,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `edit.undo`: expected state `s1` but the current state is `s2`; nothing was changed","type":"text"}],"isError":true}}
+{"id":12,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `time.set`: need `time`, `frame` or `timecode`","type":"text"}],"isError":true}}
+{"id":13,"jsonrpc":"2.0","result":{"content":[{"text":"no composition 99","type":"text"}],"isError":true}}
+{"id":14,"jsonrpc":"2.0","result":{"content":[{"text":"no layer 28 (use a layer id, \"@id\", \"#n\" or a name from comp.info)","type":"text"}],"isError":true}}
+{"id":15,"jsonrpc":"2.0","result":{"content":[{"text":"no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)","type":"text"}],"isError":true}}
+{"id":16,"jsonrpc":"2.0","result":{"content":[{"text":"step 7 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)","type":"text"}],"isError":true}}
+{"id":17,"jsonrpc":"2.0","result":{"content":[{"text":"no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)","type":"text"}],"isError":true}}
+{"id":18,"jsonrpc":"2.0","result":{"content":[{"text":"step 2 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)","type":"text"}],"isError":true}}
+{"id":"setup: an instance of a composition with a media control","jsonrpc":"2.0","result":{}}
+{"id":20,"jsonrpc":"2.0","result":{"content":[{"text":"{\"comps\":[],\"errors\":[],\"items\":[27],\"unlabeledAlpha\":[],\"warnings\":[]}","type":"text"}],"isError":false}}
+{"id":21,"jsonrpc":"2.0","result":{"content":[{"text":"{\"comp\":28}","type":"text"}],"isError":false}}
+{"id":22,"jsonrpc":"2.0","result":{"content":[{"text":"{\"layer\":29}","type":"text"}],"isError":false}}
+{"id":23,"jsonrpc":"2.0","result":{"content":[{"text":"{\"control\":52}","type":"text"}],"isError":false}}
+{"id":24,"jsonrpc":"2.0","result":{"content":[{"text":"{\"comp\":53}","type":"text"}],"isError":false}}
+{"id":25,"jsonrpc":"2.0","result":{"content":[{"text":"{\"instance\":1,\"layer\":54}","type":"text"}],"isError":false}}
+{"id":"case: a fill of the media control, and a layer that holds no instance","jsonrpc":"2.0","result":{}}
+{"id":27,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `essential.set`: replacement media must be footage with video","type":"text"}],"isError":true}}
+{"id":28,"jsonrpc":"2.0","result":{"content":[{"text":"{\"layer\":82}","type":"text"}],"isError":false}}
+{"id":29,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `essential.set`: the layer is not a precomp with Essential Properties","type":"text"}],"isError":true}}
+{"id":30,"jsonrpc":"2.0","result":{"content":[{"text":"invalid parameters for `essential.instance`: the layer is not a precomp with Essential Properties","type":"text"}],"isError":true}}

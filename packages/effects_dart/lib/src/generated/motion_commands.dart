@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `motion` commands.
 final class MotionCommands {
@@ -38,6 +39,32 @@ final class MotionCommands {
         'captureSpeed': captureSpeed,
         'smoothing': smoothing,
       }, extra: extra);
+
+  /// Motion Sketch. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, points: \[\[t, x, y\]…\] (t = capture seconds) | \[\[x, y\]…\] (one per frame), start? (s, default current time), captureSpeed? (%, 100), smoothing? (px, 1)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [points]: The key `points`: points: \[\[t, x, y\]…\] (t = capture seconds) | \[\[x, y\]…\] (one per frame)
+  /// - [start]: The key `start`: start? (s, default current time)
+  /// - [captureSpeed]: The key `captureSpeed`: captureSpeed? (%, 100)
+  /// - [smoothing]: The key `smoothing`: smoothing? (px, 1)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep sketchStep({
+    Object? layer,
+    required Object points,
+    Object? start,
+    Object? captureSpeed,
+    Object? smoothing,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('motion.sketch', <String, Object?>{
+    'layer': layer,
+    'points': points,
+    'start': start,
+    'captureSpeed': captureSpeed,
+    'smoothing': smoothing,
+  }, extra: extra);
 }
 
 /// The `motion` commands.

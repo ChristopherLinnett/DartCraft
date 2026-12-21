@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `roto.model` commands.
 final class RotoModelCommands {
@@ -33,6 +34,26 @@ final class RotoModelCommands {
     extra: extra,
   );
 
+  /// Install Roto Brush Model. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path: weights file, id?, wait?} — verified against the registry's SHA-256
+  ///
+  /// - [path]: The key `path`: path: weights file
+  /// - [id]: The key `id`: id?
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep installStep({
+    required Object path,
+    Object? id,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.model.install', <String, Object?>{
+    'path': path,
+    'id': id,
+    'wait': wait,
+  }, extra: extra);
+
   /// Remove Roto Brush Model.
   ///
   /// The engine describes its parameters as: {id}
@@ -50,6 +71,20 @@ final class RotoModelCommands {
     <String, Object?>{'id': id},
     extra: extra,
   );
+
+  /// Remove Roto Brush Model. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {id}
+  ///
+  /// - [id]: The key `id`: id
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStep({
+    required Object id,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.model.remove', <String, Object?>{
+    'id': id,
+  }, extra: extra);
 
   /// Use Roto Brush Model.
   ///
@@ -70,4 +105,21 @@ final class RotoModelCommands {
     <String, Object?>{'id': id, 'wait': wait},
     extra: extra,
   );
+
+  /// Use Roto Brush Model. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {id: classical|mobilesam|sam2.1-hiera-tiny|sam2.1-hiera-small|sam2.1-hiera-base-plus|sam2.1-hiera-large, wait?} (Roto Brush 2.0 / 3.0 use it; wait: loaded before returning)
+  ///
+  /// - [id]: The key `id`: id: classical|mobilesam|sam2.1-hiera-tiny|sam2.1-hiera-small|sam2.1-hiera-base-plus|sam2.1-hiera-large
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectStep({
+    required Object id,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('roto.model.select', <String, Object?>{
+    'id': id,
+    'wait': wait,
+  }, extra: extra);
 }

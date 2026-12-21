@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `edit.history` commands.
 final class EditHistoryCommands {
@@ -62,6 +63,29 @@ final class EditHistoryCommands {
     extra: extra,
   );
 
+  /// Go to History State. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {index? (from edit.history.list) | id? | steps? (negative = back along the line), expect?: state id (refused when it is not the current state)}
+  ///
+  /// - [index]: The key `index`: index? (from edit.history.list) | id? | steps? (negative = back along the line)
+  /// - [id]: The key `id`: index? (from edit.history.list) | id? | steps? (negative = back along the line)
+  /// - [steps]: The key `steps`: index? (from edit.history.list) | id? | steps? (negative = back along the line)
+  /// - [expect]: The key `expect`: expect?: state id (refused when it is not the current state)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep gotoStep({
+    Object? index,
+    Object? id,
+    Object? steps,
+    Object? expect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.history.goto', <String, Object?>{
+    'index': index,
+    'id': id,
+    'steps': steps,
+    'expect': expect,
+  }, extra: extra);
+
   /// History.
   ///
   /// The engine describes its parameters as: {} → {states: \[{index, id, label, parent, depth, current, line, future}\], current, branches}
@@ -73,6 +97,20 @@ final class EditHistoryCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'edit.history.list',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// History. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → {states: \[{index, id, label, parent, depth, current, line, future}\], current, branches}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'edit.history.list',
     <String, Object?>{},
     extra: extra,

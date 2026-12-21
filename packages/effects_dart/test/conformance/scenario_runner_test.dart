@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../example/integration_test/conformance/corpus.dart';
 import '../../example/integration_test/conformance/scenario_runner.dart';
+import '../../example/integration_test/refusal_kind.dart';
 import '../support/corpus_text.dart';
 import '../support/engine_life.dart';
 import '../support/recording_transport.dart';
@@ -1436,7 +1437,7 @@ reference = "frame.png"'''),
           const GpuException('d', message: 'm'),
           const ReplyTooLargeException(size: 2, limit: 1, message: 'm'),
           const InternalErrorException('d', message: 'm'),
-        ].map(kindOf),
+        ].map(refusalKind),
         <String>[
           'InvalidParams',
           'CommandFailed',

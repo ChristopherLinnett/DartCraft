@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `script.settings` commands.
 final class ScriptSettingsCommands {
@@ -31,6 +32,23 @@ final class ScriptSettingsCommands {
     extra: extra,
   );
 
+  /// Get Script Setting. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {section, key} → {have, value} (app.settings.haveSetting / getSetting)
+  ///
+  /// - [section]: The key `section`: section
+  /// - [key]: The key `key`: key
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep getStep({
+    required Object section,
+    required Object key,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('script.settings.get', <String, Object?>{
+    'section': section,
+    'key': key,
+  }, extra: extra);
+
   /// Save Script Setting.
   ///
   /// The engine describes its parameters as: {section, key, value (text)} → kept in the settings store (app.settings.saveSetting)
@@ -52,4 +70,24 @@ final class ScriptSettingsCommands {
     <String, Object?>{'section': section, 'key': key, 'value': value},
     extra: extra,
   );
+
+  /// Save Script Setting. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {section, key, value (text)} → kept in the settings store (app.settings.saveSetting)
+  ///
+  /// - [section]: The key `section`: section
+  /// - [key]: The key `key`: key
+  /// - [value]: The key `value`: value (text)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveStep({
+    required Object section,
+    required Object key,
+    required Object value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('script.settings.save', <String, Object?>{
+    'section': section,
+    'key': key,
+    'value': value,
+  }, extra: extra);
 }

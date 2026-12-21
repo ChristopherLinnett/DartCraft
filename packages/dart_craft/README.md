@@ -105,11 +105,11 @@ are at most `maxReplyBytes` together: where a newer engine's report leaves an ol
 did not end cleanly: it has ended all the same, and nothing is left to retry.
 
 A preview of an ended engine refuses `show` and `play` as `not-started`; its last frame, its size and its `dispose`
-still answer. On iOS the `dispose` of a preview that drew on the GPU answers as the one operation that let its target
-go: the parent's end asked for it, where it was the engine's last such preview, even when the engine is shut down
-meanwhile; otherwise the engine's end, where the engine was being shut down; it is done at once where another preview
-still holds the target. A shut down's own result is its caller's. Every call on a preview that has been disposed is
-refused with a message that begins `disposed`, but a second `dispose`, which does nothing.
+still answer. On iOS the `dispose` of a preview that started on the GPU feed answers as the one operation that let its
+target go: the parent's end asked for it, where it was the engine's last such preview, even when the engine is shut
+down meanwhile; otherwise the engine's end, where the engine was being shut down; it is done at once where another
+preview still holds the target. A shut down's own result is its caller's. Every call on a preview that has been
+disposed is refused with a message that begins `disposed`, but a second `dispose`, which does nothing.
 
 One rendered frame is asked for in the form the app uses it in. Its pixels never cross the channel: the native side
 answers where they are, and Dart takes that memory over.
@@ -209,8 +209,9 @@ A Craft plugin writes its native side as a registration and nothing else: under 
 starts the parent's own engine and answers it through the core's adapter, which holds what the platforms differ in
 (frames, the recovery report, and a job that is cancelled with the task that awaits it). In Kotlin the adapter is
 `Engine.asBridgeEngine()`; in Swift the plugin hands the engine's six generic calls (`requestJSON`, `mcp`, `frameJSON`,
-`jobJSON`, `recovery`, `shutDown`) and the two of its preview into a pixel buffer (`previewShownJSON`, `endPreview`)
-to a `ParentEngineDoor`, whose `asBridgeEngine()` answers the engine, and
+`jobJSON`, `recovery`, `shutDown`) and the two of its preview into a pixel buffer
+(`previewShownJSON(params:into:turn:)`, `endPreview(turn:)`, which the core asks in order, behind a long job) to a
+`ParentEngineDoor`, whose `asBridgeEngine()` answers the engine, and
 `EngineGpu.parentChoice` is the parent's own name for the GPU choice. So a plugin holds no conversion, no error mapping,
 no JSON and no engine logic.
 

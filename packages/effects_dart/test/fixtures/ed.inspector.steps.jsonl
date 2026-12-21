@@ -366,3 +366,5 @@
 {"jsonrpc":"2.0","id":366,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.redo","params":{}}}}
 {"jsonrpc":"2.0","id":367,"method":"tools/call","params":{"name":"history","arguments":{}}}
 {"jsonrpc":"2.0","id":368,"method":"tools/call","params":{"name":"get_layer","arguments":{"comp":1,"layer":4,"depth":3}}}
+{"jsonrpc":"2.0","id":369,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.set","params":{"layer":4,"path":"transform/position","value":["left",50,0],"comp":1}}}}
+{"jsonrpc":"2.0","id":370,"method":"tools/call","params":{"name":"history","arguments":{}}}

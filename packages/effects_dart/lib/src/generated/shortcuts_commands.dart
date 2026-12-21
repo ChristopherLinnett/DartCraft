@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `shortcuts` commands.
 final class ShortcutsCommands {
@@ -24,6 +25,20 @@ final class ShortcutsCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'shortcuts.conflicts',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Keyboard Shortcut Conflicts. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep conflictsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'shortcuts.conflicts',
     <String, Object?>{},
     extra: extra,
@@ -49,6 +64,23 @@ final class ShortcutsCommands {
     extra: extra,
   );
 
+  /// Export Keyboard Shortcuts. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {preset?, path?}
+  ///
+  /// - [preset]: The key `preset`: preset?
+  /// - [path]: The key `path`: path?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exportStep({
+    Object? preset,
+    Object? path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shortcuts.export', <String, Object?>{
+    'preset': preset,
+    'path': path,
+  }, extra: extra);
+
   /// Import Keyboard Shortcuts.
   ///
   /// The engine describes its parameters as: {path? | preset?: exported document, name?}
@@ -71,6 +103,26 @@ final class ShortcutsCommands {
     extra: extra,
   );
 
+  /// Import Keyboard Shortcuts. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path? | preset?: exported document, name?}
+  ///
+  /// - [path]: The key `path`: path? | preset?: exported document
+  /// - [preset]: The key `preset`: path? | preset?: exported document
+  /// - [name]: The key `name`: name?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep importStep({
+    Object? path,
+    Object? preset,
+    Object? name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shortcuts.import', <String, Object?>{
+    'path': path,
+    'preset': preset,
+    'name': name,
+  }, extra: extra);
+
   /// List Keyboard Shortcuts.
   ///
   /// The engine describes its parameters as: {query?, keys?, assigned?: bool}
@@ -92,6 +144,26 @@ final class ShortcutsCommands {
     <String, Object?>{'query': query, 'keys': keys, 'assigned': assigned},
     extra: extra,
   );
+
+  /// List Keyboard Shortcuts. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {query?, keys?, assigned?: bool}
+  ///
+  /// - [query]: The key `query`: query?
+  /// - [keys]: The key `keys`: keys?
+  /// - [assigned]: The key `assigned`: assigned?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Object? query,
+    Object? keys,
+    bool? assigned,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shortcuts.list', <String, Object?>{
+    'query': query,
+    'keys': keys,
+    'assigned': assigned,
+  }, extra: extra);
 
   /// Keyboard Shortcut Preset.
   ///
@@ -117,6 +189,29 @@ final class ShortcutsCommands {
     extra: extra,
   );
 
+  /// Keyboard Shortcut Preset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {op: select|new|duplicate|delete|rename, name?, from?, newName?}
+  ///
+  /// - [op]: The key `op`: op: select|new|duplicate|delete|rename
+  /// - [name]: The key `name`: name?
+  /// - [from]: The key `from`: from?
+  /// - [newName]: The key `newName`: newName?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep presetStep({
+    required ShortcutsPresetOp op,
+    Object? name,
+    Object? from,
+    Object? newName,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shortcuts.preset', <String, Object?>{
+    'op': op,
+    'name': name,
+    'from': from,
+    'newName': newName,
+  }, extra: extra);
+
   /// Reset Keyboard Shortcuts.
   ///
   /// The engine describes its parameters as: {command?, params?}
@@ -136,6 +231,23 @@ final class ShortcutsCommands {
     <String, Object?>{'command': command, 'params': params},
     extra: extra,
   );
+
+  /// Reset Keyboard Shortcuts. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {command?, params?}
+  ///
+  /// - [command]: The key `command`: command?
+  /// - [params]: The key `params`: params?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetStep({
+    Object? command,
+    Object? params,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shortcuts.reset', <String, Object?>{
+    'command': command,
+    'params': params,
+  }, extra: extra);
 
   /// Set Keyboard Shortcut.
   ///
@@ -158,6 +270,26 @@ final class ShortcutsCommands {
     <String, Object?>{'command': command, 'params': params, 'keys': keys},
     extra: extra,
   );
+
+  /// Set Keyboard Shortcut. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {command, params?, keys: "Cmd+Shift+K" | \[keys\] | null}
+  ///
+  /// - [command]: The key `command`: command
+  /// - [params]: The key `params`: params?
+  /// - [keys]: The key `keys`: keys: "Cmd+Shift+K" | \[keys\] | null
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    required Object command,
+    Object? params,
+    required Object keys,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shortcuts.set', <String, Object?>{
+    'command': command,
+    'params': params,
+    'keys': keys,
+  }, extra: extra);
 }
 
 /// The `shortcuts` commands.

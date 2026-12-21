@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `render` commands.
 final class RenderCommands {
@@ -63,6 +64,50 @@ final class RenderCommands {
     extra: extra,
   );
 
+  /// Add Output Module. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?|index? (default: the last item), format?, output?, channels?, quality?, bitrate?, proresProfile?, exrCompression?, exrBitDepth?, audio?}
+  ///
+  /// - [item]: The key `item`: item?|index? (default: the last item)
+  /// - [index]: The key `index`: item?|index? (default: the last item)
+  /// - [format]: The key `format`: format?
+  /// - [output]: The key `output`: output?
+  /// - [channels]: The key `channels`: channels?
+  /// - [quality]: The key `quality`: quality?
+  /// - [bitrate]: The key `bitrate`: bitrate?
+  /// - [proresProfile]: The key `proresProfile`: proresProfile?
+  /// - [exrCompression]: The key `exrCompression`: exrCompression?
+  /// - [exrBitDepth]: The key `exrBitDepth`: exrBitDepth?
+  /// - [audio]: The key `audio`: audio?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addOutputModuleStep({
+    Object? item,
+    Object? index,
+    Object? format,
+    Object? output,
+    Object? channels,
+    Object? quality,
+    Object? bitrate,
+    Object? proresProfile,
+    Object? exrCompression,
+    Object? exrBitDepth,
+    Object? audio,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('render.addOutputModule', <String, Object?>{
+    'item': item,
+    'index': index,
+    'format': format,
+    'output': output,
+    'channels': channels,
+    'quality': quality,
+    'bitrate': bitrate,
+    'proresProfile': proresProfile,
+    'exrCompression': exrCompression,
+    'exrBitDepth': exrBitDepth,
+    'audio': audio,
+  }, extra: extra);
+
   /// Video Rendering and Effects.
   ///
   /// The engine describes its parameters as: {backend?: gpu|cpu}
@@ -80,6 +125,20 @@ final class RenderCommands {
     <String, Object?>{'backend': backend},
     extra: extra,
   );
+
+  /// Video Rendering and Effects. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {backend?: gpu|cpu}
+  ///
+  /// - [backend]: The key `backend`: backend?: gpu|cpu
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep backendStep({
+    RenderBackendBackend? backend,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('render.backend', <String, Object?>{
+    'backend': backend,
+  }, extra: extra);
 
   /// Pre-render.
   ///
@@ -102,6 +161,26 @@ final class RenderCommands {
     <String, Object?>{'comp': comp, 'output': output, 'format': format},
     extra: extra,
   );
+
+  /// Pre-render. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, output?: path|template, format?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [output]: The key `output`: output?: path|template
+  /// - [format]: The key `format`: format?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep preRenderStep({
+    Object? comp,
+    Object? output,
+    Object? format,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('render.preRender', <String, Object?>{
+    'comp': comp,
+    'output': output,
+    'format': format,
+  }, extra: extra);
 }
 
 /// The `render` commands.

@@ -387,6 +387,10 @@ final class StandInBufferPreview: @unchecked Sendable {
     let holding = Shared<Gate?>(nil)
     /// Where an end waits, once it has been asked and before it lets the target go, when a test set a gate.
     let endHolding = Shared<Gate?>(nil)
+    /// Where a frame the engine renders waits, once asked, when a test set a gate.
+    let frameHolding = Shared<Gate?>(nil)
+    /// The turn each present and end was asked in, in order.
+    let turns = Shared<[PreviewTurn]>([])
     /// What the engine's own end is refused with, when a test set it.
     let shutDownFailure = Shared<CraftError?>(nil)
     /// Where the engine's own end waits, once it has been asked, when a test set a gate.
@@ -395,7 +399,8 @@ final class StandInBufferPreview: @unchecked Sendable {
     private let target = Shared<CVPixelBuffer?>(nil)
 
     var present: ParentEngineDoor.BufferPreviewCall {
-        { [self] params, buffer in
+        { [self] params, buffer, turn in
+            turns.change { $0.append(turn) }
             presents.change { $0.append((params, Self.surface(of: buffer))) }
             target.value = buffer
             events.change { $0.append("attach") }
@@ -414,7 +419,8 @@ final class StandInBufferPreview: @unchecked Sendable {
     }
 
     var end: ParentEngineDoor.EndPreviewCall {
-        { [self] in
+        { [self] turn in
+            turns.change { $0.append(turn) }
             ends.change { $0 += 1 }
             await endHolding.value?.pass()
             events.change { $0.append("end") }
@@ -429,7 +435,10 @@ final class StandInBufferPreview: @unchecked Sendable {
         let unexpected = CraftError.Internal(detail: "a call the test did not expect")
         return ParentEngineDoor(
             request: { _, _ in throw unexpected }, mcp: { _ in throw unexpected },
-            frame: { _, _ in FrameBytes(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16)) },
+            frame: { [frameHolding] _, _ in
+                await frameHolding.value?.pass()
+                return FrameBytes(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16))
+            },
             job: { _, _, _ in throw unexpected }, recovery: { throw unexpected },
             shutDown: { [shutDownFailure, shutDownHolding] in
                 await shutDownHolding.value?.pass()
