@@ -68,30 +68,35 @@ enum PreviewState {
   disposed,
 }
 
-/// A state, and the typed error that caused it, when one did.
+/// A state, the typed error that caused it, when one did, and the feed that drew the last frame shown.
 final class PreviewStatus {
-  /// The status [state], caused by [error] when something failed.
-  const PreviewStatus(this.state, {this.error});
+  /// The status [state], caused by [error] when something failed, after a frame [feed] drew.
+  const PreviewStatus(this.state, {this.error, this.feed});
 
   /// Where the preview stands.
   final PreviewState state;
 
-  /// What caused the state, or `null` when nothing failed, as when the platform took the app off the screen; on
-  /// [PreviewState.ready], the refusal that ended a play that was under way, or of the picture drawn again.
+  /// What caused the state, or `null` when nothing failed, as when the platform took the app off the screen; or the
+  /// refusal that ended a play that was under way, or of the picture drawn again, with the state the preview had,
+  /// which on Android is [PreviewState.ready] and on iOS any, since only a frame shown makes it ready.
   final CraftException? error;
+
+  /// The feed that drew the last frame the texture showed, or `null` before one is shown: the proof of how a frame
+  /// was drawn, where [PreviewHandle.feed] is the feed the preview started on.
+  final PreviewFeed? feed;
 
   @override
   bool operator ==(Object other) =>
       other is PreviewStatus &&
       other.state == state &&
-      identical(other.error, error);
+      identical(other.error, error) &&
+      other.feed == feed;
 
   @override
-  int get hashCode => Object.hash(state, error);
+  int get hashCode => Object.hash(state, error, feed);
 
   @override
-  String toString() =>
-      error == null ? 'PreviewStatus($state)' : 'PreviewStatus($state, $error)';
+  String toString() => 'PreviewStatus(${[state, ?error, ?feed].join(', ')})';
 }
 
 /// What fills a preview's texture, which decides what its size costs.
@@ -225,13 +230,15 @@ final class PreviewStats {
     this.renderMillis = 0,
   });
 
-  /// Frames put into the texture. On a `gpu` feed, only frames the engine's `present` answered that its surface
-  /// showed: a frame the present rendered onto a surface that showed nothing counts in [replaced].
+  /// Frames put into the texture. On a `gpu` feed, only frames the engine's `present` answered it showed: a frame a
+  /// `show` or a play asked for that the present rendered onto a surface that showed nothing, or drew none of, counts
+  /// in [replaced].
   final int drawn;
 
-  /// Requests replaced before they were drawn: a `show` overtaken by a newer one, a frame a play chose while
-  /// another was drawing, a frame dropped because Flutter still held every buffer, or a frame a `gpu` present
-  /// rendered onto a surface that showed nothing.
+  /// Requests replaced before they were drawn, each a frame a `show` or a play asked for: a `show` overtaken by a
+  /// newer one, a frame a play chose while another was drawing, a frame dropped because Flutter still held every
+  /// buffer, or a frame a `gpu` present rendered onto a surface that showed nothing, or drew none of. The picture
+  /// drawn again unasked, at a new size or on the surface's return, is never counted here.
   final int replaced;
 
   /// Frames of a play put into the texture more than one play-frame period after the vsync they were chosen at:
@@ -240,8 +247,9 @@ final class PreviewStats {
   final int late;
 
   /// Median over the last second of the native time from starting a frame to handing it to the texture: the
-  /// whole cost on a `frame` feed; on a `gpu` feed up to the answer of the engine's `present`, which submits the
-  /// frame before the GPU has drawn it, so the GPU's work shows later in Flutter's raster (see [PreviewHandle.feed]).
+  /// whole cost on a `frame` feed; on a `gpu` feed up to the answer of the engine's `present`, which on Android
+  /// submits the frame before the GPU has drawn it, so the GPU's work shows later in Flutter's raster, and on iOS
+  /// answers once the GPU has written the frame (see [PreviewHandle.feed]).
   final double renderMillis;
 
   @override
@@ -269,8 +277,10 @@ final class PreviewHandle {
   /// For Flutter's own `Texture(textureId: ...)`; stable for the handle's life, through every resize.
   final int textureId;
 
-  /// What fills the texture, fixed for the handle's life: always `frame` on iOS; on Android `gpu` for an engine
-  /// with a GPU once the parent can write the composition's alpha, `frame` otherwise.
+  /// The feed the preview started on: `gpu` for an engine started with a GPU that draws into the texture with the
+  /// composition's alpha, `frame` otherwise. On iOS `gpu` is the feed the first frame tries: where that present fails
+  /// for anything but the frame itself, the preview draws it, and every frame after, by `frame`, which this does not
+  /// change. [PreviewStatus.feed] names the feed that drew the last frame shown.
   final PreviewFeed feed;
 
   final ValueNotifier<Size> _pixelSize;
@@ -361,13 +371,15 @@ final class PreviewController {
     }
   }
 
-  /// Plays on the native side's own clock; completes when [from] is in the texture, with the clock a playhead
-  /// follows, and so also when the frame reached no visible surface: such a frame is told to nobody, and
-  /// `handle.shown` keeps the picture before it. Ends when the status leaves ready, at `stop`, or when drawing
-  /// stops for any reason (a failed draw, a new session, `dispose`); never resumes by itself. The playback
+  /// Plays on the native side's own clock; completes, with the clock a playhead follows, when the frame at [from] is
+  /// taken, shown or not: a `gpu` present may show none of it, and a surface that never shows would otherwise leave
+  /// this waiting for ever. Such a frame is told to nobody, and `handle.shown` keeps the picture before it: what the
+  /// texture shows, `handle.status` and [PreviewStats.drawn] say. Ends when the status leaves ready, at `stop`, or
+  /// when drawing stops for any reason (a failed draw, a new session, `dispose`); never resumes by itself. The playback
   /// answered does not say when the play ends: `handle.status` does, and a play that ended because the engine
-  /// refused a frame of it leaves the status `ready` with that refusal as its error, which a listener of the
-  /// status hears however soon a newer frame clears it. [reportShown] false stops pushing `handle.shown` during
+  /// refused a frame of it leaves that refusal as the status's error, which a listener of the status hears however
+  /// soon a newer frame clears it: with `ready` on Android, and on iOS with the state the preview has, since only a
+  /// frame shown makes it `ready`. [reportShown] false stops pushing `handle.shown` during
   /// the play. Rates of 0.5 and 2, [until] and [loop] have been measured on the iPhone only, and a negative rate
   /// on neither phone.
   ///
@@ -463,8 +475,8 @@ final class PreviewController {
   /// Asks a texture size in physical pixels, at most [maxPreviewSide] a side and [maxPreviewPixels] in all: a larger
   /// size fails with an [InvalidParamsException] naming it and the limit, and the size in use is left as it was. The
   /// size in use is `handle.pixelSize`. The next frame is drawn at it into the same texture. Completes when the size
-  /// in use is set. On a `gpu` feed whose engine has answered nothing for 30 seconds the size is left as it was, and this
-  /// fails with a [GpuException], as a frame that waited as long does.
+  /// in use is set. On Android, a `gpu` feed whose engine has answered nothing for 30 seconds leaves the size as it
+  /// was, and this fails with a [GpuException], as a frame that waited as long does.
   Future<void> setPixelSize(Size pixelSize) async {
     _refuseDisposed();
     // One at a time, in the order they were asked: the native side answers a channel's calls on many threads,
@@ -492,19 +504,44 @@ final class PreviewController {
     }
   }
 
-  /// Ends every play and lets the texture go; later calls answer a typed error. Disposing again does nothing.
+  /// Ends every play and lets the texture go; later calls answer a typed error. Completes once the native side has
+  /// ended the preview. On iOS a preview that started on the GPU feed answers whether its target, the engine's preview
+  /// into a buffer, was let go, by the one operation that let it go: the parent's end asked for it, where it was the
+  /// engine's last preview on the GPU (at its dispose, or as it moved to frames); otherwise the engine's end, where the
+  /// engine was being shut down; otherwise none, and it completes at once, as another preview still holds the target.
+  /// It fails with that operation's refusal, once; a shut down's own result is the shut down's. The preview is disposed
+  /// either way, and disposing again does nothing more, even from a listener told of the disposal, which joins it.
   ///
   /// A call asked before the dispose and not answered by then answers as if it had not been done: `show`, `stop`
   /// and `currentShown` with null, `setPixelSize` with the size left as it was; a `play` that had not started
   /// fails.
-  Future<void> dispose() => _disposal ??= _dispose();
+  Future<void> dispose() {
+    if (_disposal case final Future<void> running) return running;
+    // Held before the dispose tells anyone, so a listener that disposes as it hears the disposed status joins this
+    // dispose, and finds the preview disposed.
+    final Completer<void> done = Completer<void>();
+    _disposal = done.future;
+    done.complete(_dispose());
+    return done.future;
+  }
 
   Future<void> _dispose() async {
-    handle._status.value = const PreviewStatus(PreviewState.disposed);
+    // A disposed preview keeps the feed that drew the last frame it showed.
+    handle._status.value = PreviewStatus(
+      PreviewState.disposed,
+      feed: handle._status.value.feed,
+    );
     // From here on nothing the native side tells or answers names this preview or a source of its.
     _previews._controllers.remove(_id);
     _sources.clear();
-    await _previews._crossing(() => _previews._api.endPreview(_id));
+    try {
+      await _previews._crossing(() => _previews._api.endPreview(_id));
+    } on Object {
+      // The refusal is told by this dispose alone: the native side holds nothing of the preview any more, so a later
+      // dispose finds it disposed.
+      _disposal = Future<void>.value();
+      rethrow;
+    }
   }
 
   void _refuseDisposed() {
@@ -667,10 +704,7 @@ final class Previews {
     final controller = PreviewController._(
       this,
       made.preview,
-      PreviewHandle._(made.textureId, switch (made.feed) {
-        PreviewFeedMessage.frame => PreviewFeed.frame,
-        PreviewFeedMessage.gpu => PreviewFeed.gpu,
-      }, _size(made.size)),
+      PreviewHandle._(made.textureId, _feed(made.feed), _size(made.size)),
     );
     _controllers[made.preview] = controller;
     return controller;
@@ -700,8 +734,14 @@ PreviewSizeMessage _sizeMessage(Size size) => PreviewSizeMessage(
 Size _size(PreviewSizeMessage size) =>
     Size(size.width.toDouble(), size.height.toDouble());
 
+PreviewFeed _feed(PreviewFeedMessage feed) => switch (feed) {
+  PreviewFeedMessage.frame => PreviewFeed.frame,
+  PreviewFeedMessage.gpu => PreviewFeed.gpu,
+};
+
 PreviewStatus _status(PreviewStatusMessage status) {
   final failure = status.failure;
+  final feed = status.feed;
   return PreviewStatus(
     switch (status.state) {
       PreviewStateMessage.starting => PreviewState.starting,
@@ -720,6 +760,7 @@ PreviewStatus _status(PreviewStatusMessage status) {
               'step': ?failure.step,
             },
           ),
+    feed: feed == null ? null : _feed(feed),
   );
 }
 

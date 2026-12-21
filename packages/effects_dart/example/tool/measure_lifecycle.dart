@@ -7,10 +7,15 @@
 // waits on, so a call that never answers ends it too, with an `overdue` row naming that call ([endMeasuring]).
 // `LC1B DONE` is its last line: no row comes after it, whatever answers late.
 //
-// The engine is started with the GPU it prefers, so on Android the preview has the GPU feed where the phone offers
-// one; `start` names the feed it has. For the two parts a hand makes, the preview is asked for the whole of the
-// window in physical pixels, as an app that fills the screen with it does; for the others, for the composition's
-// own 1080 x 1920. `memory` rows are what the app holds as the platform counts it (`memoryNow` of `app_trip`).
+// The engine is started with the GPU it prefers, so the preview has the GPU feed where the phone offers one, and the
+// frame feed where its platform falls back: on Android when the engine refuses to attach the preview's surface, before
+// anything is presented; on iOS when the preview's first present fails for anything but the frame itself, as when
+// the engine refuses the GPU or the buffer, fails within, or the pool cannot make the buffer. `start` names the feed
+// the preview started on; every other row's `feed` is the one that drew the last frame shown, as the status says it,
+// which is what was measured. For the two parts a hand makes, the preview is asked for
+// the whole of the window in physical pixels, as an app that fills the screen with it does; for the others, for the
+// composition's own 1080 x 1920. `memory` rows are what the app holds as the platform counts it (`memoryNow` of
+// `app_trip`).
 //
 // - `turn`: the phone turned to landscape and back, twice: at rest, and during a looped play. Each turn is seen as
 //   the window's new physical size, which the preview is then asked for. A `turn` row says what the window and the
@@ -698,7 +703,7 @@ Future<void> _playhead(
         'jankMillis': jank,
         'rate': rate,
         'loop': loop,
-        'feed': handle.feed.name,
+        'feed': handle.status.value.feed?.name,
         'reports': offsets.length,
         'offsetMillis': spread(<num>[
           for (final double offset in offsets) (offset * 10).round() / 10,
@@ -732,7 +737,7 @@ Future<void> _gpu(
   if (!Platform.isAndroid) {
     run.row('gpu', <String, Object?>{
       'step': 'not run',
-      'why': 'the GPU feed and the probe that gives the GPU up are Android\'s alone',
+      'why': 'the probe that gives the GPU up is Android\'s alone',
     });
     return;
   }
@@ -751,7 +756,7 @@ Future<void> _gpu(
       'state': status.state.name,
       'error': ?status.error?.toString(),
       'errorType': ?status.error?.runtimeType.toString(),
-      'feed': handle.feed.name,
+      'feed': status.feed?.name,
       'textureId': handle.textureId,
     };
     steps.add(row);
@@ -828,7 +833,7 @@ Future<void> _gpu(
     'afterMillis': await statusComes(PreviewState.ready),
   });
   run.row('gpuHeld', <String, Object?>{
-    'feed': handle.feed.name,
+    'feed': handle.status.value.feed?.name,
     'lostUntilResume': <Map<String, Object?>>[lost, again, resumed].every(
       (Map<String, Object?> row) => row['state'] == PreviewState.lost.name,
     ),

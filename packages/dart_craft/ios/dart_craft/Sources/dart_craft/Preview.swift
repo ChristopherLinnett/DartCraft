@@ -45,15 +45,15 @@ typealias PreviewDraws = @Sendable (_ draw: @escaping @Sendable () async -> Void
 /// A task on no actor, at the priority of work the user waits to see.
 let detachedDraws: PreviewDraws = { draw in Task.detached(priority: .userInitiated) { await draw() } }
 
-/// One preview: a texture, the frame feed that fills it, and what Dart asked to see in it.
+/// One preview: a texture, the feed that fills it, and what Dart asked to see in it.
 ///
 /// **Requests** are drawn one at a time, the newest wins: a request that comes while another is drawing waits, a
 /// newer one replaces the one waiting, and nothing ever replaces the one being drawn.
 ///
-/// **The feed** awaits the plugin's request for a frame and the engine's frame for that request, in premultiplied
-/// BGRA, copies it into the middle of a buffer of the texture's size in use from the preview's own pool, sets that
-/// buffer as the texture's newest, and tells Flutter on the main thread. Everything before that runs in tasks that
-/// are on no actor.
+/// **A draw** awaits the plugin's request for a frame, has the preview's feed (`PreviewFeed`, chosen once as the
+/// preview is made) fill a buffer of the texture's size in use from the preview's own pool with the frame of that
+/// request, sets that buffer as the texture's newest, and tells Flutter on the main thread. Everything before that
+/// runs in tasks that are on no actor, but for the GPU feed's present, which is the parent's call of the main actor.
 ///
 /// **The generation** guards the texture. The app leaving the screen, a new size and the end of the preview each
 /// move it on, and a newer request never does. A draw reads it before it renders and sets its buffer only if it
@@ -110,10 +110,10 @@ final class Preview: @unchecked Sendable {
         let source: Data
         let clock: PlayClock
         let reportShown: Bool
-        /// Given the answer of `released(_:)` beside the vsync the play started at, when its first frame is in the
-        /// texture, or the refusal once it has ended with none there; either with the ticket it was given with.
+        /// Given the answer of `released(_:)` beside the vsync the play started at, when its first frame is taken,
+        /// shown or not, or the refusal once it has ended with none taken; either with the ticket it was given with.
         let started = Answer<Replied<PreviewStartMessage>>()
-        /// What the play is refused with, set when it ends before its first frame is in the texture.
+        /// What the play is refused with, set when it ends before its first frame is taken.
         var refusal: PigeonError?
         var pacer: (any PreviewPacer)?
         var startMicros: Int64?
@@ -138,8 +138,11 @@ final class Preview: @unchecked Sendable {
     }
 
     private enum Outcome {
-        case drawn(presentedMicros: Int64, renderMillis: Double, generation: Int)
-        /// The app left the screen, the size changed or the preview ended before the buffer was set: nothing landed.
+        /// `shown` says whether the buffer holds the frame: a GPU feed's engine can answer that it drew none, and the
+        /// texture is then given nothing.
+        case drawn(presentedMicros: Int64, renderMillis: Double, generation: Int, shown: Bool)
+        /// The app left the screen, the size changed or the preview ended before the engine was asked or before the
+        /// buffer was set: nothing landed.
         case skipped
         /// Flutter still held every buffer of the pool: the frame was dropped, and nothing waited. `generation` is the
         /// one the frame was drawn for.
@@ -148,12 +151,19 @@ final class Preview: @unchecked Sendable {
         case failed(any Error, seen: Int)
     }
 
+    /// A failure of the feed's own, as its present or its buffer failed, apart from one of building the request.
+    /// `holding` is the generation the draw was fitted to, which a refused picture drawn again is not asked for at.
+    private struct FeedFailure: Error {
+        let failure: any Error
+        let holding: Int
+    }
+
     let id: Int64
     let engineHandle: Int64
     /// What Dart hands to Flutter's own `Texture`. Set once, on the main thread, before the preview is answered.
     private(set) var textureId: Int64 = -1
 
-    private let engine: any BridgeEngine
+    private let feed: any PreviewFeed
     private let requests: any PreviewRequests
     private let textures: any PreviewTextures
     private let events: PreviewEventSender
@@ -174,6 +184,8 @@ final class Preview: @unchecked Sendable {
     /// The size of the buffers the texture was last given; nil until the first draw.
     private var textureSize: PixelSize?
     private var status = PreviewStatusMessage(state: .starting, failure: nil)
+    /// The feed that drew the last frame shown, which the status names; nil until one is shown.
+    private var drewBy: PreviewFeedMessage?
     private var offScreen = false
     private var ended = false
     private var engineGone = false
@@ -205,18 +217,18 @@ final class Preview: @unchecked Sendable {
     private var statsSentAtMicros: Int64?
     private var statsWaiting = false
 
-    /// Used by the one draw in flight, and by nothing else.
-    private var buffers = PreviewBuffers()
+    /// Used by the one draw in flight and its feed, and by nothing else.
+    private let buffers: PreviewBuffers
 
     init(
-        id: Int64, engineHandle: Int64, engine: any BridgeEngine, requests: any PreviewRequests,
+        id: Int64, engineHandle: Int64, feed: any PreviewFeed, requests: any PreviewRequests,
         textures: any PreviewTextures, asked: PixelSize, events: PreviewEventSender, main: @escaping MainThread,
         pacers: any PreviewPacers, now: @escaping @Sendable () -> Int64, trace: @escaping PreviewTrace,
         draws: @escaping PreviewDraws, pools: @escaping PoolMaker = corePools
     ) {
         self.id = id
         self.engineHandle = engineHandle
-        self.engine = engine
+        self.feed = feed
         self.requests = requests
         self.textures = textures
         self.asked = asked
@@ -237,7 +249,7 @@ final class Preview: @unchecked Sendable {
 
     /// The preview as Dart is first told of it.
     var message: PreviewMessage {
-        PreviewMessage(preview: id, textureId: textureId, feed: .frame, size: state.withLock { inUse }.message)
+        PreviewMessage(preview: id, textureId: textureId, feed: feed.kind, size: state.withLock { inUse }.message)
     }
 
     // MARK: what Dart asks
@@ -249,8 +261,8 @@ final class Preview: @unchecked Sendable {
         return try await answer.value()
     }
 
-    /// Plays `source` as `how` says, and answers the vsync it started at once its first frame is in the texture, or its
-    /// refusal: see `Play.started`.
+    /// Plays `source` as `how` says, and answers the vsync it started at once its first frame is taken, shown or not, or
+    /// its refusal: see `Play.started`.
     func play(token: Int64, source: Data, how: PreviewPlayMessage) async throws -> Replied<PreviewStartMessage> {
         let starting = Play(
             token: token, source: source,
@@ -391,6 +403,17 @@ final class Preview: @unchecked Sendable {
         textures.unregister(textureId)
     }
 
+    /// The engine's own preview this preview's feed draws through, which its end may have to let go of; nil for the
+    /// frame feed.
+    var engineGpu: GpuPreview? { feed.engineGpu }
+
+    /// Waits for the draw that was under way as the preview ended, if any, to leave it: after that nothing of this
+    /// preview reaches the engine, since an ended preview begins no draw. Called after `close`.
+    func drawEnded() async {
+        let drawing = state.withLock { inFlight?.left }
+        _ = try? await drawing?.value()
+    }
+
     // MARK: requests
 
     private func submit(_ ask: Ask) {
@@ -480,7 +503,7 @@ final class Preview: @unchecked Sendable {
         // nothing and waits for its return, where it would otherwise take the moved generation for its own. The app can
         // have left and come back by then, which only a play's frame must not outlive: its play is over.
         let begun = state.withLock {
-            offScreen || ended || ask.play?.over == true ? nil : (generation, asked)
+            offScreen || ended || engineGone || ask.play?.over == true ? nil : (generation, asked)
         }
         guard let begun else { return .skipped }
         let (seen, fitting) = begun
@@ -518,42 +541,60 @@ final class Preview: @unchecked Sendable {
             return generation
         }
         guard let holding else { return .skipped }
-        let frame = try await engine.frame(params: request.params, format: .bgra8Premultiplied)
-        guard frame.format == .bgra8Premultiplied, frame.holdsPixelRows else {
-            let words =
-                "the engine answered a preview frame that is not \(frame.width) x \(frame.height) pixels of "
-                + "premultiplied BGRA: \(frame.data.count) bytes of \(frame.format)"
-            throw PigeonError(code: "internal", message: words, details: ["detail": words])
+        let spared = spare.flatMap { $0.size == target ? $0.buffer : nil }
+        // Read again by the feed in the step that asks the engine, so a draw the preview's end, the app leaving or a new
+        // size overtook asks nothing of it.
+        let current: DrawCurrent = { [self] in state.withLock { isCurrent(holding) } }
+        let filled: FilledBuffer?
+        do {
+            filled = try await feed.fill(request.params, size: target, spare: spared, from: buffers, current: current)
+        } catch is DrawNoLongerCurrent {
+            return .skipped
+        } catch {
+            throw FeedFailure(failure: error, holding: holding)
         }
-        guard let buffer = try spare.flatMap({ $0.size == target ? $0.buffer : nil }) ?? buffers.take(target) else {
-            return .dropped(generation: holding)
-        }
-        if try buffers.fill(buffer, target, with: frame) {
-            trace(id, "buffer \(buffers.made) of the pool made for \(target.width) x \(target.height)")
-        }
-        let set = state.withLock { () -> Bool in
-            if generation != holding { return false }
-            texture.set(buffer)
-            // Flutter takes a new frame's announcement on the platform thread alone. It is handed over here, under the
-            // lock, so that it is in that thread's queue before anything that ends the preview can be.
-            main(0) { [textures, textureId] in textures.frameAvailable(textureId) }
+        guard let filled else { return .dropped(generation: holding) }
+        // What the present comes to is decided in one step, from the state as it is now: a draw no longer current is
+        // drawn again, or settled, as a skipped one is, whether the engine drew its frame or not. A frame shown goes
+        // into the texture with the feed that drew it; one the engine drew none of puts nothing there.
+        let stands = state.withLock { () -> Bool in
+            guard isCurrent(holding) else { return false }
+            if filled.shown {
+                texture.set(filled.buffer)
+                drewBy = filled.by
+                // Flutter takes a new frame's announcement on the platform thread alone. It is handed over here, under
+                // the lock, so that it is in that thread's queue before anything that ends the preview can be.
+                main(0) { [textures, textureId] in textures.frameAvailable(textureId) }
+            }
             return true
         }
-        guard set else { return .skipped }
+        guard stands else { return .skipped }
         let presented = now()
-        return .drawn(presentedMicros: presented, renderMillis: Double(presented - began) / 1000, generation: holding)
+        return .drawn(
+            presentedMicros: presented, renderMillis: Double(presented - began) / 1000, generation: holding,
+            shown: filled.shown)
+    }
+
+    /// Whether a draw fitted to `holding` may still ask the engine or put a frame in the texture: the preview has not
+    /// ended, the app is on the screen, the engine has not ended, and nothing moved the generation. Called under
+    /// `state`.
+    private func isCurrent(_ holding: Int) -> Bool {
+        !ended && !offScreen && !engineGone && generation == holding
     }
 
     /// Takes `outcome` as what became of `ask`, and answers what to draw next.
     private func settle(_ ask: Ask, _ outcome: Outcome) -> Ask? {
         state.withLock {
             switch outcome {
-            case .drawn(let presentedMicros, let renderMillis, let generation):
-                drew(ask, presentedMicros, renderMillis, generation)
+            case .drawn(let presentedMicros, let renderMillis, let generation, let shown):
+                drew(ask, presentedMicros, renderMillis, generation, shown: shown)
             case .skipped:
                 // A frame of a play that has ended has its `stop` waiting for it, and the app may never come back.
                 if ended || ask.play?.over == true {
                     leave(ask, nil)
+                } else if engineGone {
+                    // The engine ended under the draw, which asks nothing of it again.
+                    leave(ask, notStarted(engineHandle))
                 } else if waiting == nil {
                     // Drawn again at the new size, or when the app is back, unless a newer request waits.
                     waiting = ask
@@ -580,23 +621,39 @@ final class Preview: @unchecked Sendable {
         }
     }
 
-    private func drew(_ ask: Ask, _ presentedMicros: Int64, _ renderMillis: Double, _ generation: Int) {
+    private func drew(
+        _ ask: Ask, _ presentedMicros: Int64, _ renderMillis: Double, _ generation: Int, shown isShown: Bool
+    ) {
         let playing = ask.play
-        let late =
-            playing.map {
-                Double(presentedMicros - ask.chosenAtMicros) > max($0.clock.periodMicros, Double($0.vsyncPeriodMicros))
-            } ?? false
-        counts.drew(atMicros: presentedMicros, millis: renderMillis, isLate: late)
-        let report = PreviewShownMessage(
-            token: ask.token, seconds: ask.seconds, presentedMicros: presentedMicros, drawn: counts.drawn)
-        shown = report
+        // A frame the texture took is the preview's newest report: the one kept, the event posted, and the answer of
+        // the request it names. A frame the engine drew none of is no one's report: the picture still shown keeps its
+        // own, and its request answers with no frame, though it is the picture drawn again.
+        var report: PreviewShownMessage?
+        if isShown {
+            let late =
+                playing.map {
+                    Double(presentedMicros - ask.chosenAtMicros)
+                        > max($0.clock.periodMicros, Double($0.vsyncPeriodMicros))
+                } ?? false
+            counts.drew(atMicros: presentedMicros, millis: renderMillis, isLate: late)
+            report = PreviewShownMessage(
+                token: ask.token, seconds: ask.seconds, presentedMicros: presentedMicros, drawn: counts.drawn)
+            shown = report
+        } else if ask.answer != nil || ask.play != nil {
+            // The engine drew none of the frame: it is counted with the frames that did not arrive. What nobody asked
+            // for, a redraw, is not counted, as `replace` leaves it uncounted too.
+            counts.replacedOne()
+        }
         last = ask
         drawnGeneration = generation
         if !ended {
-            // A frame that landed just as the app left the screen does not make the preview ready.
-            if !offScreen && !engineGone { tell(.ready, nil, serving: ask) }
+            // Only a frame the texture took makes the preview ready, and clears a failure: one the engine drew none of
+            // leaves the texture, and so the status, as they were. Nor does a frame that landed just as the app left.
+            if isShown && !offScreen && !engineGone { tell(.ready, nil, serving: ask) }
             // The answer of `stop` is final: a frame of a play that has ended is told to nobody.
-            if playing.map({ $0.reportShown && !$0.over }) ?? true { post(event(shown: report), serving: ask) }
+            if let report, playing.map({ $0.reportShown && !$0.over }) ?? true {
+                post(event(shown: report), serving: ask)
+            }
             statsChanged(serving: ask)
         }
         if let playing, !playing.started.isGiven {
@@ -608,31 +665,40 @@ final class Preview: @unchecked Sendable {
         ask.left.give(.success(()))
     }
 
-    private func failed(_ ask: Ask, _ failure: any Error, _ seen: Int) {
+    private func failed(_ ask: Ask, _ thrown: any Error, _ seen: Int) {
+        let fromFeed = (thrown as? FeedFailure)?.failure
+        let failure = fromFeed ?? thrown
+        // A picture drawn again is refused at the generation it was fitted to, or, failing before that, began at.
+        let attempted = (thrown as? FeedFailure)?.holding ?? seen
         let error = crossing(failure)
-        // A buffer that cannot be had changes the state. A request the engine refuses fails by itself, which is all a
+        // A buffer that cannot be had, or drawn into, changes the state, as does a present the feed says loses it; a
+        // failure to build the request is never a loss. A request the engine refuses fails by itself, which is all a
         // `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it is the
-        // status's error, and the next frame drawn clears it.
-        if failure is PreviewBufferFailure && !ended && !engineGone { tell(.lost, error, serving: ask) }
+        // status's error, and the next frame shown clears it.
+        let lost = failure is PreviewBufferFailure || fromFeed.map(feed.loses) == true
+        if lost && !ended && !engineGone { tell(.lost, error, serving: ask) }
         if let playing = ask.play {
             let ongoing = playing.started.isGiven && !playing.over
             end(playing, "a frame of it could not be drawn: \(error.message ?? error.code)", error)
-            if ongoing && !(failure is PreviewBufferFailure) && !ended && status.state == .ready {
-                tell(.ready, error, serving: ask)
-            }
+            if ongoing && !lost && !ended && !engineGone && !offScreen { told(error, serving: ask) }
         }
         if ask.isRedraw {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
             // otherwise be asked for the same picture as fast as it can refuse.
-            redrawFailedAt = seen
-            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is:
-            // the texture is there to draw into, and the next frame drawn clears it.
-            if !(failure is PreviewBufferFailure) && !ended && !engineGone && !offScreen {
-                tell(.ready, error, serving: ask)
-            }
+            redrawFailedAt = attempted
+            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is,
+            // and the next frame shown clears it.
+            if !lost && !ended && !engineGone && !offScreen { told(error, serving: ask) }
             trace(id, "the texture's picture could not be drawn again: \(error.message ?? error.code)")
         }
         leave(ask, ended ? nil : error)
+    }
+
+    /// Tells `error` as the status's, keeping the state the preview has, for `serving`: only a frame shown makes a
+    /// preview ready, so a refusal leaves a lost preview lost and a ready one ready, each with the refusal to say why.
+    /// Called under `state`.
+    private func told(_ error: PigeonError, serving: Ask) {
+        tell(status.state, error, serving: serving)
     }
 
     /// Completes `ask` as left undrawn: failed with `error`, or replaced when there is none.
@@ -730,7 +796,7 @@ final class Preview: @unchecked Sendable {
                 + "\(Double(playing.longestGapMicros) / 1000) ms")
     }
 
-    /// Refuses `playing` if it has ended before its first frame was in the texture. Called under `state`.
+    /// Refuses `playing` if it has ended before its first frame was taken. Called under `state`.
     private func refuse(_ playing: Play) {
         if let refusal = playing.refusal {
             playing.started.give(.success(Replied(result: .failure(refusal), ticket: playing.told)))
@@ -759,7 +825,7 @@ final class Preview: @unchecked Sendable {
 
     /// Sets the status and tells Dart when it changed, for `serving` where a request's draw is what changed it.
     private func tell(_ to: PreviewStateMessage, _ error: PigeonError?, serving: Ask? = nil) {
-        let next = PreviewStatusMessage(state: to, failure: error.map(previewFailure))
+        let next = PreviewStatusMessage(state: to, failure: error.map(previewFailure), feed: drewBy)
         if next == status { return }
         status = next
         post(event(status: next), serving: serving)
