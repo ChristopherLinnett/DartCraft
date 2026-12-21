@@ -1805,6 +1805,12 @@ interface CraftBridgeApi {
   suspend fun appDefaultFolders(): FoldersMessage
   /** Starts the engine of the Craft app registered under [noun] and answers the handle it is held under. */
   suspend fun startEngine(noun: String, options: StartMessage): Long
+  /**
+   * Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+   * sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+   * listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+   */
+  suspend fun boundTaskWords(words: Long, bytes: Long)
   /** The engines this Flutter engine started that are still running, so a Dart that restarted finds them again. */
   suspend fun runningEngines(): List<RunningEngineMessage>
   /**
@@ -1941,6 +1947,27 @@ interface CraftBridgeApi {
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.startEngine(nounArg, optionsArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.boundTaskWords$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val wordsArg = args[0] as Long
+            val bytesArg = args[1] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                api.boundTaskWords(wordsArg, bytesArg)
+                listOf(null)
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }

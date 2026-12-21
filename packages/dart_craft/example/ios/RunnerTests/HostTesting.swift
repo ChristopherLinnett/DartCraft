@@ -211,16 +211,22 @@ final class Recorded: @unchecked Sendable {
     var values: [Bool] { lock.withLock { seen } }
 }
 
-/// A sink that keeps the events of its type it is sent, and whether each send came on the main thread.
+/// A sink that keeps the events of its type it is sent, whether each send came on the main thread, and the code and
+/// message of each error it is sent.
 final class RecordingSink<Event>: @unchecked Sendable {
     private let lock = NSLock()
     private var heard: [Event] = []
+    private var refusals: [(code: String, message: String?)] = []
     private var mainThread: [Bool] = []
     private var waiting: [(what: @Sendable ([Event]) -> Bool, met: Word)] = []
 
     /// The sink the sender is handed.
     var sink: PigeonEventSink<Event> {
         PigeonEventSink { event in
+            if let refusal = event as? FlutterError {
+                self.lock.withLock { self.refusals.append((refusal.code, refusal.message)) }
+                return
+            }
             guard let event = event as? Event else { return }
             let met = self.lock.withLock { () -> [Word] in
                 self.heard.append(event)
@@ -234,6 +240,7 @@ final class RecordingSink<Event>: @unchecked Sendable {
     }
 
     var events: [Event] { lock.withLock { heard } }
+    var errors: [(code: String, message: String?)] { lock.withLock { refusals } }
     var onMain: [Bool] { lock.withLock { mainThread } }
 
     /// Waits until what the sink has heard so far satisfies `what`: it is asked as the events come.

@@ -156,9 +156,15 @@ class ManualMain : MainThread {
     }
 }
 
-/** A sink that keeps the events of type [T] it is sent, and the name of the thread each send came on. */
-class RecordingSink<T : Any> {
+/**
+ * A sink that keeps the events of type [T] it is sent, and the name of the thread each send came on. An error sent to
+ * it fails the test, unless it [takesErrors], when it keeps the error's code and message in [errors].
+ */
+class RecordingSink<T : Any>(
+    private val takesErrors: Boolean = false,
+) {
     val events = CopyOnWriteArrayList<T>()
+    val errors = CopyOnWriteArrayList<Pair<String?, String?>>()
     val threads = CopyOnWriteArrayList<String>()
     private val arrival = ReentrantLock()
     private val arrived = arrival.newCondition()
@@ -182,7 +188,10 @@ class RecordingSink<T : Any> {
                     code: String?,
                     message: String?,
                     details: Any?,
-                ) = throw AssertionError("the sender reported an error: $code")
+                ) {
+                    if (!takesErrors) throw AssertionError("the sender reported an error: $code")
+                    errors.add(code to message)
+                }
 
                 override fun endOfStream() = throw AssertionError("the sender ended the stream")
             },

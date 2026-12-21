@@ -105,6 +105,13 @@ class CraftBridgeHost(
             handle
         }
 
+    override suspend fun boundTaskWords(
+        words: Long,
+        bytes: Long,
+    ) {
+        onIo { tasks.bound(words, bytes) }
+    }
+
     override suspend fun runningEngines(): List<RunningEngineMessage> =
         onIo {
             engines.entries

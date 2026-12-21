@@ -271,11 +271,15 @@ void main() {
     final CoreTransport transport = await CoreTransport.start();
     final List<TaskEvent> heard = <TaskEvent>[];
     transport.tasks.listen(heard.add);
+    // The bound is given to the native side before it is listened to.
+    await pumpEventQueue();
     await host.reportTask(8, const TasksMissed());
     await host.reportTask(7, const TaskLanded(<String, Object?>{'id': 't'}));
     await host.reportTask(7, const TasksMissed());
     await pumpEventQueue();
     expect(heard, <Matcher>[
+      // A listener's first word, as it listens: it heard nothing of what landed before.
+      isA<TasksMissed>(),
       isA<TaskLanded>().having(
         (TaskLanded word) => word.record,
         'record',

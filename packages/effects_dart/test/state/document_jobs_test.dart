@@ -204,6 +204,21 @@ void main() {
   });
 
   group('the native side\'s first word, TasksMissed, as it begins to send', () {
+    test('comes after Dart\'s own as the document listens, and each is read '
+        'by a round of its own, since the second covers a landing between the '
+        'two', () async {
+      final Harness h = Harness();
+      // Dart's own, as the document listens.
+      h.transport.tell(const TasksMissed());
+      await settle();
+      expect(h.rounds, <List<String>>[eagerReads]);
+      // The native side's, once it hears that Dart listens: some time later.
+      h.transport.tell(const TasksMissed());
+      await settle();
+      expect(h.rounds, <List<String>>[eagerReads, eagerReads]);
+      h.expectAllAnswered();
+    });
+
     test(
       'reaches a document that has read nothing yet, which reads once',
       () async {

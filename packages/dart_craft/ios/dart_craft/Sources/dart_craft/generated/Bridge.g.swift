@@ -1650,6 +1650,10 @@ protocol CraftBridgeApi {
   func appDefaultFolders() async throws -> FoldersMessage
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
   func startEngine(noun: String, options: StartMessage) async throws -> Int64
+  /// Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+  /// sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+  /// listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+  func boundTaskWords(words: Int64, bytes: Int64) async throws
   /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
   func runningEngines() async throws -> [RunningEngineMessage]
   /// Runs [method] on the engine under [handle] for the Dart isolate of [session]; [params] and the answer are UTF-8
@@ -1777,6 +1781,29 @@ class CraftBridgeApiSetup {
       }
     } else {
       startEngineChannel.setMessageHandler(nil)
+    }
+    /// Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+    /// sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+    /// listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+    let boundTaskWordsChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.boundTaskWords\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.boundTaskWords\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      boundTaskWordsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let wordsArg = args[0] as! Int64
+        let bytesArg = args[1] as! Int64
+        Task {
+          do {
+            try await api.boundTaskWords(words: wordsArg, bytes: bytesArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      boundTaskWordsChannel.setMessageHandler(nil)
     }
     /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
     let runningEnginesChannel = taskQueue == nil

@@ -816,6 +816,14 @@ void main() {
 
       final File picture = File('$container/picture.png')
         ..writeAsBytesSync(await pngOf(const ui.Color(0xFF3366CC)));
+      // Every round a word told so far asked for has ended, the one the native side's first
+      // `TasksMissed` asks for among them however late it came: from here on the document reads
+      // only for a word told after this.
+      await answered(
+        document.refresh(),
+        'the document, read before the import',
+      );
+      final int toldBefore = told.length;
       // Past the document's door: nothing the document sees is called, so nothing but the engine's
       // word can make it read again, and no read of the jobs of Dart's goes between the import's
       // start and its landing.
@@ -825,21 +833,26 @@ void main() {
         'the import started',
       );
       await waitUntil(
-        listsThePicture,
-        'the imported picture, in the document\'s project',
+        () =>
+            listsThePicture() &&
+            told.any(((TaskEvent, bool) heard) => heard.$1 is TaskLanded),
+        'the imported picture, in the document\'s project, and its landing told',
         standsAt: () => told,
       );
 
-      // A run whose first document this is hears a `TasksMissed` first, as the native side begins
-      // to send: no landing, and told before the import began.
-      final (TaskEvent word, bool shownBefore) = told
+      // The document shows nothing of the import before the first word told after it began: the
+      // landing, or a `TasksMissed` of the native side's, which a document reads again on too.
+      final List<(TaskEvent, bool)> toldAfter = told.sublist(toldBefore);
+      expect(
+        toldAfter.first.$2,
+        isFalse,
+        reason:
+            'the document showed the import before the engine told anything: '
+            'told $told, from $toldBefore on after the import began',
+      );
+      final (TaskEvent word, bool _) = toldAfter
           .where(((TaskEvent, bool) heard) => heard.$1 is TaskLanded)
           .single;
-      expect(
-        shownBefore,
-        isFalse,
-        reason: 'the document showed the import before the engine told it',
-      );
       final Object? record = (word as TaskLanded).record;
       expect(record, isA<Map<String, Object?>>());
       final Map<String, Object?> landed = record! as Map<String, Object?>;

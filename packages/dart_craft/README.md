@@ -81,9 +81,12 @@ then ends, moment by moment.
 
 A background task an engine runs with no call of the app's, such as an import, lands by itself: the engine applies it
 to its document and says so. `engine.tasks` hears each word from the moment it is listened to, a `TaskLanded` with the
-engine's record of the task, or `TasksMissed` where some may have gone untold: first, as the native side begins to send,
-and wherever so many landed at once, or waited to be sent, that their records were let go. An app that keeps anything of
-the document reads it again when told, and polls for nothing.
+engine's record of the task, or `TasksMissed` where some may have gone untold. One rule holds wherever words wait for a
+listener, on the native side and in Dart alike: the listener's first word is `TasksMissed`, at most `maxTaskBacklogWords`
+words and `maxTaskBacklogBytes` bytes of records wait for it, and past either they are let go and told as one
+`TasksMissed`. Dart gives the native side the bound before it listens, so the two numbers have one definition. An app
+that keeps anything of the document reads it again on each `TasksMissed`, so a listener that is slow, paused or comes
+back late misses no landing, and polls for nothing.
 
 ### What ends what
 

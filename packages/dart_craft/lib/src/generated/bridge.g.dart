@@ -1661,6 +1661,28 @@ class CraftBridgeApi {
     return pigeonVar_replyValue! as int;
   }
 
+  /// Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+  /// sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+  /// listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+  Future<void> boundTaskWords(int words, int bytes) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.boundTaskWords$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[words, bytes],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
   /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
   Future<List<RunningEngineMessage>> runningEngines() async {
     final pigeonVar_channelName =

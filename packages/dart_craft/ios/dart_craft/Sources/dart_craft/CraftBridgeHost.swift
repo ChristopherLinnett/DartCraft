@@ -122,6 +122,10 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         }
     }
 
+    func boundTaskWords(words: Int64, bytes: Int64) async throws {
+        try await bridged { try self.tasks.bound(words: words, bytes: bytes) }
+    }
+
     func runningEngines() async throws -> [RunningEngineMessage] {
         try await bridged {
             self.state.withLock { held in

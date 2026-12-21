@@ -8,8 +8,7 @@ import io.github.christopherlinnett.craftbridge.ffi.core.TaskEvent
 import io.github.christopherlinnett.craftbridge.ffi.core.TaskListener
 import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.EngineRegistry
-import io.github.christopherlinnett.dartcraft.MAX_TASK_BACKLOG_BYTES
-import io.github.christopherlinnett.dartcraft.MAX_TASK_BACKLOG_WORDS
+import io.github.christopherlinnett.dartcraft.FlutterError
 import io.github.christopherlinnett.dartcraft.TaskEventMessage
 import io.github.christopherlinnett.dartcraft.TaskEventSender
 import io.github.christopherlinnett.dartcraft.asBridgeEngine
@@ -17,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -62,7 +62,11 @@ class TellsTasks(
 class TasksTest : HostTesting() {
     private val main = ThreadMain()
     private val heard = RecordingSink<TaskEventMessage>()
-    private val sender = TaskEventSender(main).apply { onListen(null, heard.sink) }
+    private val sender =
+        TaskEventSender(main).apply {
+            bound(WORDS, BYTES)
+            onListen(null, heard.sink)
+        }
 
     private val record = """{"id":"task:1","kind":"import","status":"done"}"""
 
@@ -113,11 +117,14 @@ class TasksTest : HostTesting() {
         assertEquals(listOf(missed(first)), heard.events.filter { it.handle == first })
     }
 
-    /** A sender on a main thread of the test's own, following the engines under [handles]. */
+    /** A sender on a main thread of the test's own, bounded as Dart bounds it, following the engines [handles]. */
     private fun manualSender(
         time: ManualMain,
         vararg handles: Long,
-    ) = TaskEventSender(time).apply { handles.forEach(::follow) }
+    ) = TaskEventSender(time).apply {
+        bound(WORDS, BYTES)
+        handles.forEach(::follow)
+    }
 
     private fun missed(handle: Long) = TaskEventMessage(handle, null)
 
@@ -150,31 +157,48 @@ class TasksTest : HostTesting() {
         assertEquals(listOf(missed(1)), heard.events.toList())
     }
 
-    @Test fun `past the bound in words an engine's backlog is one Missed, and later words follow it`() {
+    @Test fun `past the bound Dart gave in words an engine's backlog is one Missed, and later words follow it`() {
         val time = ManualMain()
         val one = manualSender(time, 1, 2)
         one.onListen(null, heard.sink)
         time.advance()
         heard.events.clear()
-        repeat(MAX_TASK_BACKLOG_WORDS) { one.post(1, TaskEvent.Landed("""{"n":$it}""")) }
+        repeat(WORDS.toInt()) { one.post(1, TaskEvent.Landed("""{"n":$it}""")) }
         one.post(2, TaskEvent.Landed(record))
         time.advance()
-        assertEquals(MAX_TASK_BACKLOG_WORDS + 1, heard.events.size)
+        assertEquals(WORDS.toInt() + 1, heard.events.size)
         heard.events.clear()
-        repeat(MAX_TASK_BACKLOG_WORDS + 1) { one.post(1, TaskEvent.Landed("""{"n":$it}""")) }
+        repeat(WORDS.toInt() + 1) { one.post(1, TaskEvent.Landed("""{"n":$it}""")) }
         one.post(1, TaskEvent.Landed(record))
         one.post(2, TaskEvent.Landed(record))
         time.advance()
         assertEquals(listOf(missed(1), landed(1), landed(2)), heard.events.toList())
     }
 
-    @Test fun `past the bound in bytes an engine's backlog is one Missed, a record over it alone among them`() {
+    @Test fun `a Missed that waits is a word of the bound`() {
+        val time = ManualMain()
+        val one = manualSender(time, 1)
+        // The listener's first Missed waits, unsent, beside what lands: it and the landings are the bound.
+        one.onListen(null, heard.sink)
+        repeat(WORDS.toInt() - 1) { one.post(1, TaskEvent.Landed("""{"n":$it}""")) }
+        time.advance()
+        val landings = List(WORDS.toInt() - 1) { landed(1, """{"n":$it}""") }
+        assertEquals(listOf(missed(1)) + landings, heard.events.toList())
+        heard.events.clear()
+        one.post(1, TaskEvent.Missed)
+        repeat(WORDS.toInt()) { one.post(1, TaskEvent.Landed("""{"n":$it}""")) }
+        one.post(1, TaskEvent.Landed(record))
+        time.advance()
+        assertEquals(listOf(missed(1), landed(1)), heard.events.toList())
+    }
+
+    @Test fun `past the bound Dart gave in bytes the backlog is one Missed, a record over it alone among them`() {
         val time = ManualMain()
         val one = manualSender(time, 1)
         one.onListen(null, heard.sink)
         time.advance()
         heard.events.clear()
-        val half = "x".repeat(MAX_TASK_BACKLOG_BYTES / 2)
+        val half = "x".repeat(BYTES.toInt() / 2)
         one.post(1, TaskEvent.Landed(half))
         one.post(1, TaskEvent.Landed(half))
         time.advance()
@@ -186,9 +210,34 @@ class TasksTest : HostTesting() {
         time.advance()
         assertEquals(listOf(missed(1), landed(1)), heard.events.toList())
         heard.events.clear()
-        one.post(1, TaskEvent.Landed("x".repeat(MAX_TASK_BACKLOG_BYTES + 1)))
+        one.post(1, TaskEvent.Landed("x".repeat(BYTES.toInt() + 1)))
         time.advance()
         assertEquals(listOf(missed(1)), heard.events.toList())
+    }
+
+    @Test fun `a listener that comes before Dart gave the bound is refused, and told nothing`() {
+        val time = ManualMain()
+        val one = TaskEventSender(time).apply { follow(1) }
+        val refused = RecordingSink<TaskEventMessage>(takesErrors = true)
+        one.onListen(null, refused.sink)
+        one.post(1, TaskEvent.Landed(record))
+        time.advance()
+        val unbounded = "the task words were listened to before Dart gave their bound"
+        assertEquals(listOf("internal" to unbounded), refused.errors.toList())
+        assertEquals(emptyList<TaskEventMessage>(), refused.events.toList())
+        one.bound(WORDS, BYTES)
+        one.onListen(null, heard.sink)
+        time.advance()
+        assertEquals(listOf(missed(1)), heard.events.toList())
+    }
+
+    @Test fun `a bound of no word or no byte is refused as invalid, by the sender and through the host`() {
+        for ((words, bytes) in listOf(0L to BYTES, WORDS to 0L, -1L to -1L)) {
+            val refusal = assertThrows(FlutterError::class.java) { TaskEventSender(ManualMain()).bound(words, bytes) }
+            assertEquals("invalidParams", refusal.code)
+        }
+        assertEquals("invalidParams", failure { host(tasks = sender).boundTaskWords(0, BYTES) }.code)
+        pigeon { host(tasks = sender).boundTaskWords(1, 1) }
     }
 
     @Test fun `one send at a time takes every word that waits, and a word of an engine not followed is dropped`() {
@@ -253,6 +302,12 @@ class TasksTest : HostTesting() {
 
     private companion object {
         const val FIRST_FOUR_NOUN = "first-four-only"
+
+        /** The bound in words this test gives, as Dart gives its own: small, so a test passes it in a few words. */
+        const val WORDS = 5L
+
+        /** The bound in bytes this test gives, as Dart gives its own. */
+        const val BYTES = 256L
 
         /** The engines that refused the listener, each as it was started. */
         val refusing = CopyOnWriteArrayList<StandInEngine>()

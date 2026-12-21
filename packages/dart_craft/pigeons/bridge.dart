@@ -404,6 +404,13 @@ abstract class CraftBridgeApi {
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   int startEngine(String noun, StartMessage options);
 
+  /// Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+  /// sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+  /// listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  void boundTaskWords(int words, int bytes);
+
   /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)

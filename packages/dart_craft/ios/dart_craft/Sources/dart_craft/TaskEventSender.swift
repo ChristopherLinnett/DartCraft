@@ -2,12 +2,6 @@ import CraftBridge
 import Flutter
 import Foundation
 
-/// The most words of one engine that wait for the main thread to send them; past it they are told as one `missed`.
-let maxTaskBacklogWords = 64
-
-/// The most bytes of records of one engine that wait for the main thread; past it they are told as one `missed`.
-let maxTaskBacklogBytes = 1024 * 1024
-
 /// The one place a word of an engine's background tasks is sent to Dart: each task that lands, with its record, and
 /// each word that tasks may have landed untold, of every engine the host follows, each naming its engine.
 ///
@@ -20,11 +14,21 @@ let maxTaskBacklogBytes = 1024 * 1024
 /// (Dart listens before this side hears that it does). So a Dart that reads its document again on `missed` misses no
 /// landing, and no word of one listener reaches the next.
 ///
-/// What waits for the main thread is bounded for each engine: past `maxTaskBacklogWords` words or `maxTaskBacklogBytes`
-/// bytes of records, the engine's backlog is dropped and told as one `missed`, which a Dart answers by reading again
-/// what the records would have said. One engine that lands tasks faster than the main thread sends them holds no more
-/// than that.
+/// What waits for the main thread is bounded for each engine by the bound Dart gives (`bound(words:bytes:)`), in
+/// words, a waiting `missed` among them, and in bytes of records: past either, the engine's backlog is dropped and told
+/// as one `missed`, which a Dart answers by reading again what the records would have said. One engine that lands
+/// tasks faster than the main thread sends them holds no more than that. A listener that comes before Dart gave the
+/// bound is refused.
 final class TaskEventSender: TaskEventsStreamHandler, @unchecked Sendable {
+    /// What a listener that comes before Dart gave the bound is refused with.
+    static let unbounded = "the task words were listened to before Dart gave their bound"
+
+    /// The most words, a waiting `missed` among them, and the most bytes of records one engine holds.
+    private struct Bound {
+        let words: Int64
+        let bytes: Int64
+    }
+
     /// What one engine has still to send: a `missed` first, when one waits, then its records in order. Flutter's typed
     /// data is not `Sendable`, so a record waits as bytes and its message is made on the main thread, as it is sent.
     private struct Backlog {
@@ -39,9 +43,10 @@ final class TaskEventSender: TaskEventsStreamHandler, @unchecked Sendable {
             bytes = 0
         }
 
-        /// Adds `record`, unless it would pass the bound, which collapses the backlog.
-        mutating func add(_ record: Data) {
-            guard records.count < maxTaskBacklogWords, bytes + record.count <= maxTaskBacklogBytes else {
+        /// Adds `record`, unless it would pass `bound`, which collapses the backlog.
+        mutating func add(_ record: Data, within bound: Bound) {
+            let words = Int64(records.count + (missed ? 1 : 0) + 1)
+            guard words <= bound.words, Int64(bytes + record.count) <= bound.bytes else {
                 collapse()
                 return
             }
@@ -59,7 +64,9 @@ final class TaskEventSender: TaskEventsStreamHandler, @unchecked Sendable {
 
     private let main: MainThread
     private let lock = NSLock()
-    /// Set by Flutter on the main thread, and read there by every send. Guarded by `lock`, as all below is.
+    /// The bound Dart gave, or nil before it gave one. Guarded by `lock`, as all below is.
+    private var bound: Bound?
+    /// Set by Flutter on the main thread, and read there by every send.
     private var sink: PigeonEventSink<TaskEventMessage>?
     /// What each engine the host follows has still to send.
     private var engines: [Int64: Backlog] = [:]
@@ -71,8 +78,22 @@ final class TaskEventSender: TaskEventsStreamHandler, @unchecked Sendable {
         self.main = main
     }
 
+    /// Takes `words`, a waiting `missed` among them, and `bytes` of records as what one engine may hold from now on:
+    /// Dart's own bound, which it gives before it listens. A bound of no word or no byte is refused as invalid.
+    func bound(words: Int64, bytes: Int64) throws {
+        guard words >= 1, bytes >= 1 else {
+            let refusal = "the task words were bounded by \(words) words and \(bytes) bytes: each must be at least 1"
+            throw PigeonError(code: "invalidParams", message: refusal, details: ["detail": refusal])
+        }
+        lock.withLock { bound = Bound(words: words, bytes: bytes) }
+    }
+
     override func onListen(withArguments arguments: Any?, sink: PigeonEventSink<TaskEventMessage>) {
         lock.withLock {
+            guard bound != nil else {
+                sink.error(code: "internal", message: Self.unbounded, details: ["detail": Self.unbounded])
+                return
+            }
             self.sink = sink
             for handle in engines.keys { engines[handle]?.collapse() }
             sendSoon()
@@ -99,11 +120,12 @@ final class TaskEventSender: TaskEventsStreamHandler, @unchecked Sendable {
     /// Hands `event` of the engine under `handle` over to be sent, from the engine's own thread.
     func post(handle: Int64, event: TaskEvent) {
         lock.withLock {
-            // Nobody listens: dropped, and the next listener begins with a `missed`.
-            guard engines[handle] != nil, sink != nil else { return }
+            // Nobody listens: dropped, and the next listener begins with a `missed`. A listener is taken only once a
+            // bound is given.
+            guard engines[handle] != nil, sink != nil, let bound else { return }
             // No `default`: a word the parent adds does not compile until it is told.
             switch event {
-            case .landed(let record): engines[handle]?.add(Data(record.utf8))
+            case .landed(let record): engines[handle]?.add(Data(record.utf8), within: bound)
             case .missed: engines[handle]?.collapse()
             }
             sendSoon()

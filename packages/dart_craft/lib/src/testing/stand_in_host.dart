@@ -52,6 +52,7 @@ const hostMethods = [
   'beginSession',
   'appDefaultFolders',
   'startEngine',
+  'boundTaskWords',
   'runningEngines',
   'request',
   'mcp',
@@ -474,7 +475,21 @@ final class StandInHost {
   StandInHost() {
     // What Dart asks of its own accord is no call of a test's, and no test scripts it.
     _on('beginSession', (_) => begun);
+    _on('boundTaskWords', (arguments) {
+      _taskBound = (words: arguments[0]! as int, bytes: arguments[1]! as int);
+      return null;
+    });
   }
+
+  /// The bound of the task words Dart gave last, or `null` before it gave one.
+  ({int words, int bytes})? _taskBound;
+
+  /// The bound of the task words that stood each time Dart began to listen to them, `null` where it had given none: a
+  /// real host refuses a listener then.
+  ///
+  /// @nodoc
+  @internal
+  final List<({int words, int bytes})?> taskListens = [];
 
   int _lastJob = 0;
   bool _isListenedTo = false;
@@ -585,6 +600,9 @@ final class StandInHost {
       // when nothing listens.
       _tasksHeard =
           pigeonMethodCodec.decodeMethodCall(message).method == 'listen';
+      if (_tasksHeard) {
+        taskListens.add(_taskBound);
+      }
       return pigeonMethodCodec.encodeSuccessEnvelope(null);
     });
     setMockMessageHandler(_previewEvents, (message) async {
@@ -1014,8 +1032,9 @@ final class StandInHost {
   ///
   /// A real host tells only what its engine said, in the order it said it, and tells every engine it holds
   /// [TasksMissed] first when Dart begins to listen, and in place of a backlog past [maxTaskBacklogWords] or
-  /// [maxTaskBacklogBytes] (`CraftEngine.tasks`). Here the test says every word, those among them, and a word told
-  /// while nothing listens to the engines' words is dropped, as a real host drops one.
+  /// [maxTaskBacklogBytes] (`CraftEngine.tasks`); and it refuses a listener before Dart gave that bound. Here the test
+  /// says every word, those among them, a word told while nothing listens to the engines' words is dropped, as a real
+  /// host drops one, and the bound is taken and kept, never held to.
   ///
   /// Throws a [StateError] when nothing that runs now can hear it: an engine's words were first listened to in an
   /// earlier test ([install]), or in a `runAsync` this call is outside of.

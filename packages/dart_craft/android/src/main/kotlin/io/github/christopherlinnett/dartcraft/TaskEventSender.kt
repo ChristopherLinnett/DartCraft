@@ -2,12 +2,6 @@ package io.github.christopherlinnett.dartcraft
 
 import io.github.christopherlinnett.craftbridge.ffi.core.TaskEvent
 
-/** The most words of one engine that wait for the main thread to send them; past it they are told as one `Missed`. */
-const val MAX_TASK_BACKLOG_WORDS = 64
-
-/** The most bytes of records of one engine that wait for the main thread; past it they are told as one `Missed`. */
-const val MAX_TASK_BACKLOG_BYTES = 1024 * 1024
-
 /**
  * The one place a word of an engine's background tasks is sent to Dart: each task that lands, with its record, and
  * each word that tasks may have landed untold, of every engine the host follows, each naming its engine.
@@ -21,14 +15,20 @@ const val MAX_TASK_BACKLOG_BYTES = 1024 * 1024
  * (Dart listens before this side hears that it does). So a Dart that reads its document again on `Missed` misses no
  * landing, and no word of one listener reaches the next.
  *
- * What waits for the main thread is bounded for each engine: past [MAX_TASK_BACKLOG_WORDS] words or
- * [MAX_TASK_BACKLOG_BYTES] bytes of records, the engine's backlog is dropped and told as one `Missed`, which a Dart
- * answers by reading again what the records would have said. One engine that lands tasks faster than the main thread
- * sends them holds no more than that.
+ * What waits for the main thread is bounded for each engine by the bound Dart gives ([bound]), in words, a waiting
+ * `Missed` among them, and in bytes of records: past either, the engine's backlog is dropped and told as one `Missed`,
+ * which a Dart answers by reading again what the records would have said. One engine that lands tasks faster than the
+ * main thread sends them holds no more than that. A listener that comes before Dart gave the bound is refused.
  */
 class TaskEventSender(
     private val main: MainThread = MainLooper,
 ) : TaskEventsStreamHandler() {
+    /** The most words, a waiting `Missed` among them, and the most bytes of records one engine holds. */
+    private class Bound(
+        val words: Long,
+        val bytes: Long,
+    )
+
     /** What one engine has still to send: a `Missed` first, when one waits, then its records in order. */
     private class Backlog {
         var missed = false
@@ -42,9 +42,13 @@ class TaskEventSender(
             bytes = 0
         }
 
-        /** Adds [record], unless it would pass the bound, which collapses the backlog. */
-        fun add(record: ByteArray) {
-            if (records.size >= MAX_TASK_BACKLOG_WORDS || bytes + record.size > MAX_TASK_BACKLOG_BYTES) {
+        /** Adds [record], unless it would pass [bound], which collapses the backlog. */
+        fun add(
+            record: ByteArray,
+            bound: Bound,
+        ) {
+            val words = records.size + (if (missed) 1 else 0) + 1
+            if (words > bound.words || bytes + record.size > bound.bytes) {
                 collapse()
                 return
             }
@@ -64,7 +68,10 @@ class TaskEventSender(
 
     private val lock = Any()
 
-    /** Set by Flutter on the main thread, and read there by every send. Guarded by [lock], as all below is. */
+    /** The bound Dart gave, or null before it gave one. Guarded by [lock], as all below is. */
+    private var bound: Bound? = null
+
+    /** Set by Flutter on the main thread, and read there by every send. */
     private var sink: PigeonEventSink<TaskEventMessage>? = null
 
     /** What each engine the host follows has still to send. */
@@ -73,11 +80,30 @@ class TaskEventSender(
     /** Whether a send is on its way to the main thread: it takes every word that waits when it runs. */
     private var sending = false
 
+    /**
+     * Takes [words], a waiting `Missed` among them, and [bytes] of records as what one engine may hold from now on:
+     * Dart's own bound, which it gives before it listens. A bound of no word or no byte is refused as invalid.
+     */
+    fun bound(
+        words: Long,
+        bytes: Long,
+    ) {
+        if (words < 1 || bytes < 1) {
+            val refusal = "the task words were bounded by $words words and $bytes bytes: each must be at least 1"
+            throw FlutterError("invalidParams", refusal, mapOf("detail" to refusal))
+        }
+        synchronized(lock) { bound = Bound(words, bytes) }
+    }
+
     override fun onListen(
         p0: Any?,
         sink: PigeonEventSink<TaskEventMessage>,
     ) {
         synchronized(lock) {
+            if (bound == null) {
+                sink.error("internal", UNBOUNDED, mapOf("detail" to UNBOUNDED))
+                return
+            }
             this.sink = sink
             engines.values.forEach(Backlog::collapse)
             sendSoon()
@@ -108,11 +134,13 @@ class TaskEventSender(
     ) {
         synchronized(lock) {
             val backlog = engines[handle] ?: return
-            // Nobody listens: dropped, and the next listener begins with a `Missed`.
+            // Nobody listens: dropped, and the next listener begins with a `Missed`. A listener is taken only once a
+            // bound is given.
             if (sink == null) return
+            val limit = bound ?: return
             // No `else`: a word the parent adds does not compile until it is told.
             when (event) {
-                is TaskEvent.Landed -> backlog.add(event.record.toByteArray(Charsets.UTF_8))
+                is TaskEvent.Landed -> backlog.add(event.record.toByteArray(Charsets.UTF_8), limit)
                 is TaskEvent.Missed -> backlog.collapse()
             }
             sendSoon()
@@ -140,5 +168,9 @@ class TaskEventSender(
         for ((handle, told) in words) {
             for (landed in told) listener.success(TaskEventMessage(handle = handle, landed = landed))
         }
+    }
+
+    private companion object {
+        const val UNBOUNDED = "the task words were listened to before Dart gave their bound"
     }
 }
