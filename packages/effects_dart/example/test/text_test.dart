@@ -40,6 +40,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../integration_test/card_rows.dart';
+import '../integration_test/recorded_refusals.dart';
 import '../integration_test/timeline_steps.dart';
 import 'drawing.dart';
 import 'stand_in_engine.dart';
@@ -2053,10 +2054,13 @@ void main() {
           () => sessionOver(newsEngine()),
         ))!;
         await show(tester, other);
+        // A refusal of the test's own, in words no engine gives, so that what is told of it is
+        // told of this one alone.
         held.completeError(
-          StandInHistory.refused(
+          const CommandFailedException(
             EngineCommandIds.layerNewText,
             'not while you are away',
+            message: 'not while you are away',
           ),
         );
         await round(tester, session);
@@ -2848,12 +2852,10 @@ void main() {
     ];
 
     /// What the engine refuses [command] with, for [why], where it finds the parameters it was given
-    /// wrong.
-    InvalidParamsException invalidFor(String command, String why) =>
-        InvalidParamsException(
-          'invalid parameters for `$command`: $why',
-          message: why,
-        );
+    /// wrong: its own words for it, thrown as the SDKs refuse the command in them
+    /// ([recordedRefusal]).
+    CraftException invalidFor(String command, String why) =>
+        recordedRefusal(command, 'invalid parameters for `$command`: $why');
 
     /// An engine that opens a template at any path as composition 7 of one layer 8, answers the
     /// controls of [controls] of that instance alone, and takes every fill of it as [writes], the
@@ -3165,11 +3167,10 @@ void main() {
         );
         expect(
           refusal,
-          isA<InvalidParamsException>().having(
-            (InvalidParamsException failure) => failure.detail,
-            'detail',
+          recordedAs(
+            EngineCommandIds.essentialSet,
             'invalid parameters for `essential.set`: the layer is not a '
-                'precomp with Essential Properties',
+            'precomp with Essential Properties',
           ),
         );
         expect(writes, isEmpty);

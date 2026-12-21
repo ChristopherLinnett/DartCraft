@@ -34,6 +34,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../integration_test/recorded_refusals.dart';
 import 'inspector_finding.dart';
 import 'inspector_scene.dart';
 import 'stand_in_engine.dart';
@@ -42,9 +43,15 @@ import 'stand_in_engine.dart';
 const Size phone = Size(390, 844);
 const Size tablet = Size(1180, 820);
 
-/// How the engine refuses a value it cannot take.
-const String refusedWords =
-    'invalid parameters for `prop.set`: can\'t use "abc" for a scalar property';
+/// How the SDKs refuse a value the engine cannot take, as the scene refuses it: the kind and the
+/// sentence the recording holds.
+final CraftException refusedValue = InspectorScene.refusal(
+  EngineCommandIds.propSet,
+  'can\'t use "abc" for a scalar property',
+);
+
+/// The words of [refusedValue], which the pane shows.
+final String refusedWords = refusedValue.message;
 
 /// What happens to a call of [command] before the engine makes it: it may be kept waiting, and it may
 /// be refused, by a throw. What the engine makes of it is the scene's alone to say.
@@ -709,10 +716,9 @@ void main() {
       await expectLater(
         rig.document.undo(),
         throwsA(
-          isA<CommandFailedException>().having(
-            (CommandFailedException refused) => refused.message,
-            'message',
-            contains('nothing to undo'),
+          recordedAs(
+            EngineCommandIds.editUndo,
+            'command `edit.undo` is not available right now: nothing to undo',
           ),
         ),
       );
@@ -1544,12 +1550,7 @@ void main() {
         tester,
         heavyReadLength: 0,
         before: (String command, EngineJson params) =>
-            command == EngineCommandIds.propSet
-            ? throw const InvalidParamsException(
-                refusedWords,
-                message: refusedWords,
-              )
-            : null,
+            command == EngineCommandIds.propSet ? throw refusedValue : null,
       );
       await scrub(tester, cell('100'), -60);
       expect(find.text(refusedWords), findsOneWidget);

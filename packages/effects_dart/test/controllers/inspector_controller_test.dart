@@ -1297,11 +1297,9 @@ void main() {
     Future<void> refused<V extends Object>(
       Rig<V> rig,
       Future<Object?> Function() call,
-      String command,
-      String words,
     ) async {
       final V before = await rig.before();
-      await expectLater(call(), throwsA(refusedCommand(command, words)));
+      await expectLater(call(), throwsA(refusedAsRecorded(rig.session)));
       await rig.unchanged(before);
     }
 
@@ -1318,8 +1316,6 @@ void main() {
           path: 'transform/nope',
           value: 1,
         ),
-        EngineCommandIds.propSet,
-        'invalid parameters for `prop.set`: no property `transform/nope`',
       );
     });
 
@@ -1338,9 +1334,6 @@ void main() {
           path: opacityPath,
           value: null,
         ),
-        EngineCommandIds.propSet,
-        'invalid parameters for `prop.set`: can\'t use null for a scalar '
-        'property',
       );
     });
 
@@ -1357,9 +1350,6 @@ void main() {
           path: opacityPath,
           value: 'abc',
         ),
-        EngineCommandIds.propSet,
-        'invalid parameters for `prop.set`: can\'t use "abc" for a scalar '
-        'property',
       );
     });
 
@@ -1376,8 +1366,6 @@ void main() {
           path: 'transform/nope',
           time: 1,
         ),
-        EngineCommandIds.propAddKey,
-        'invalid parameters for `prop.addKey`: no property `transform/nope`',
       );
     });
 
@@ -1395,8 +1383,6 @@ void main() {
           from: 1,
           to: 2,
         ),
-        EngineCommandIds.keysSet,
-        'invalid parameters for `keys.set`: the property has no keyframes',
       );
     });
 
@@ -1414,10 +1400,6 @@ void main() {
           path: rotationPath,
           time: 1,
         ),
-        EngineCommandIds.engineBatch,
-        'step 2 (keys.select): invalid parameters for `keys.select`: '
-        '`Rotation` has no keyframes; the batch was rolled back (nothing '
-        'changed)',
       );
     });
 
@@ -1432,9 +1414,6 @@ void main() {
           layer: a,
           effect: 'No Such Effect',
         ),
-        EngineCommandIds.effectApply,
-        'invalid parameters for `effect.apply`: unknown effect `No Such '
-        'Effect`',
       );
     });
 
@@ -1449,8 +1428,6 @@ void main() {
           layer: a,
           effect: 999,
         ),
-        EngineCommandIds.effectRemove,
-        'invalid parameters for `effect.remove`: no such effect 999',
       );
     });
 
@@ -1466,8 +1443,6 @@ void main() {
           effect: 999,
           index: 1,
         ),
-        EngineCommandIds.effectReorder,
-        'invalid parameters for `effect.reorder`: no such effect 999',
       );
     });
 
@@ -1484,9 +1459,6 @@ void main() {
           path: 'transform/nope',
           expression: '1',
         ),
-        EngineCommandIds.propSetExpression,
-        'invalid parameters for `prop.setExpression`: no property '
-        '`transform/nope`',
       );
     });
 

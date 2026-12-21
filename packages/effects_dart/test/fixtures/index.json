@@ -620,7 +620,7 @@
  ],
  "engine": "c466af1130f08336da8545949154e0c1af0bbfb6",
  "engine_about": "The commit of the EffectCraft engine every session and every single reply here was recorded from: the `pin` of the parent's API surface (`model/api-surface.json`). A test holds it to the surface of the parent at the pin, so a pin that brings another engine, whose replies may be named otherwise, fails the gate until every recipe has been run again with that engine's command line and this is written with its commit, which a move of the pin by `dart run craft_gate:update` does.",
- "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again in a folder of its own with `effectcraft-cli mcp --empty --automation-read-root . --automation-write-root . < steps > replies`, each line with `<container>` written as that folder's path: the replies come out the same, with that path where they say `<container>`, but for what a task's timing changes in them. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change. The three `st35.*` sessions are run again with the engine's tasks in mind, which advance with time: the sender writes each line once the one before was answered, and waits 0.4 s after answering a line whose id is text before it sends the next, so a task started in one case has ended when the next case begins. A read sent right after a start finds the task running or already ended, as the engine's own thread has got on: so whether `st35.jobs` finds the import of `missing.png` running or ended at its line 24 is chance from one run to the next, the one reply that differs beyond the ids of the history's states and the tasks' `seconds`. Their working folder holds `tiny.png`, a 64 by 48 PNG of one colour, which `st35.jobs` imports by its path there beside `missing.png`, which is not there. Each picture the sender makes is a file of 128 MiB, whose end was never written: the engine reads a file whole before an import of it has ended, so the import of `tiny.png` is still running when the next line asks for the jobs, as it is not when the file ends with the picture.",
+ "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again in a folder of its own with `effectcraft-cli mcp --empty --automation-read-root . --automation-write-root . < steps > replies`, each line with `<container>` written as that folder's path: the replies come out the same, with that path where they say `<container>`, but for what a task's timing changes in them. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. A line the engine refuses is listed under `refused`, and under `refusals` the kind and the sentence the SDKs refuse it with, as the parent's host command line (`craftbridge-effects-conformance --answers`, in the built parent) answered the session's commands sent to it as an app's `exec` sends them: that is what the stand-ins throw for the line, since the engine's command line answers a refusal in its own words alone. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change. The three `st35.*` sessions are run again with the engine's tasks in mind, which advance with time: the sender writes each line once the one before was answered, and waits 0.4 s after answering a line whose id is text before it sends the next, so a task started in one case has ended when the next case begins. A read sent right after a start finds the task running or already ended, as the engine's own thread has got on: so whether `st35.jobs` finds the import of `missing.png` running or ended at its line 24 is chance from one run to the next, the one reply that differs beyond the ids of the history's states and the tasks' `seconds`. Their working folder holds `tiny.png`, a 64 by 48 PNG of one colour, which `st35.jobs` imports by its path there beside `missing.png`, which is not there. Each picture the sender makes is a file of 128 MiB, whose end was never written: the engine reads a file whole before an import of it has ended, so the import of `tiny.png` is still running when the next line asks for the jobs, as it is not when the file ends with the picture.",
  "sessions": [
   {
    "name": "ct.timeline",
@@ -644,6 +644,36 @@
     267,
     279,
     293
+   ],
+   "refusals": [
+    {
+     "line": 255,
+     "refused": {
+      "kind": "NotFound",
+      "message": "no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
+     }
+    },
+    {
+     "line": 267,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "layer.arrange: `above` must be a layer that isn't being moved"
+     }
+    },
+    {
+     "line": 279,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "engine.batch: step 2 (edit.splitLayer): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"
+     }
+    },
+    {
+     "line": 293,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "layer.arrange: “A” is locked (Layer ▸ Switches ▸ Unlock All Layers)"
+     }
+    }
    ]
   },
   {
@@ -673,6 +703,71 @@
     707,
     719,
     885
+   ],
+   "refusals": [
+    {
+     "line": 539,
+     "refused": {
+      "kind": "NotFound",
+      "message": "prop.set: no property `transform/nope`"
+     }
+    },
+    {
+     "line": 555,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "prop.set: can't use \"abc\" for a scalar property"
+     }
+    },
+    {
+     "line": 571,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "keys.set: the property has no keyframes"
+     }
+    },
+    {
+     "line": 587,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "engine.batch: step 2 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"
+     }
+    },
+    {
+     "line": 603,
+     "refused": {
+      "kind": "NotFound",
+      "message": "prop.addKey: no property `transform/nope`"
+     }
+    },
+    {
+     "line": 695,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "effect.apply: unknown effect `No Such Effect`"
+     }
+    },
+    {
+     "line": 707,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "effect.remove: no such effect 999"
+     }
+    },
+    {
+     "line": 719,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "effect.reorder: no such effect 999"
+     }
+    },
+    {
+     "line": 885,
+     "refused": {
+      "kind": "NotFound",
+      "message": "prop.setExpression: no property `transform/nope`"
+     }
+    }
    ]
   },
   {
@@ -694,6 +789,15 @@
    },
    "refused": [
     59
+   ],
+   "refusals": [
+    {
+     "line": 59,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "prop.set: can't use null for a scalar property"
+     }
+    }
    ]
   },
   {
@@ -718,6 +822,36 @@
     11,
     86,
     110
+   ],
+   "refusals": [
+    {
+     "line": 6,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.undo: command `edit.undo` is not available right now: nothing to undo"
+     }
+    },
+    {
+     "line": 11,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.redo: command `edit.redo` is not available right now: nothing to redo"
+     }
+    },
+    {
+     "line": 86,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.redo: command `edit.redo` is not available right now: nothing to redo"
+     }
+    },
+    {
+     "line": 110,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.history.goto: no state 99 (0..8)"
+     }
+    }
    ]
   },
   {
@@ -776,20 +910,20 @@
   },
   {
    "name": "ed.inspector",
-   "about": "The inspector's scene: the reads of a round, then every call an inspector sends, each followed by the history and the reads that show what it made; of the calls, fifteen are ones the engine refuses.",
+   "about": "The inspector's scene: the reads of a round, then every call an inspector sends, each followed by the history and the reads that show what it made; of the calls, sixteen are ones the engine refuses.",
    "steps": {
     "file": "ed.inspector.steps.jsonl",
-    "lines": 368,
-    "bytes": 51431,
-    "crc32": 3878700999,
-    "sha256": "c66ab067bf719e3c3b3356a19f29777186f6fe1b6ac64469ec95f43f2aaa74ac"
+    "lines": 370,
+    "bytes": 51714,
+    "crc32": 4001377615,
+    "sha256": "cf01b43e44ce90ed40bcfda9b04c144127e20db3032e53b284e006054c3f6082"
    },
    "replies": {
     "file": "ed.inspector.replies.jsonl",
-    "lines": 368,
-    "bytes": 511308,
-    "crc32": 4028939573,
-    "sha256": "231ca221cbc23b5049397fb564239d136c398a104ca7c50b98fb5fbb88917a27"
+    "lines": 370,
+    "bytes": 516390,
+    "crc32": 2329756572,
+    "sha256": "7b366ef9c366c0328929839c8eb43175f17d28c51aa6dafb7486b61817aaab65"
    },
    "refused": [
     114,
@@ -806,7 +940,272 @@
     272,
     294,
     299,
-    301
+    301,
+    369
+   ],
+   "refusals": [
+    {
+     "line": 114,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.undo: command `edit.undo` is not available right now: nothing to undo"
+     }
+    },
+    {
+     "line": 119,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.redo: command `edit.redo` is not available right now: nothing to redo"
+     }
+    },
+    {
+     "line": 129,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "prop.set: can't use \"abc\" for a scalar property"
+     }
+    },
+    {
+     "line": 139,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "prop.set: can't use \"q\" for a scalar property"
+     }
+    },
+    {
+     "line": 170,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "prop.set: can't use [\"left\",2,3] for a vec3 property"
+     }
+    },
+    {
+     "line": 172,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "prop.set: can't use \"x\" for a vec3 property"
+     }
+    },
+    {
+     "line": 174,
+     "refused": {
+      "kind": "NotFound",
+      "message": "prop.set: no property `transform/none`"
+     }
+    },
+    {
+     "line": 176,
+     "refused": {
+      "kind": "NotFound",
+      "message": "prop.set: no layer 99"
+     }
+    },
+    {
+     "line": 222,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "keys.set: the property has no keyframes"
+     }
+    },
+    {
+     "line": 249,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "engine.batch: step 4 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"
+     }
+    },
+    {
+     "line": 264,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "engine.batch: step 2 (keys.select): invalid parameters for `keys.select`: `Position` has no keyframes; the batch was rolled back (nothing changed)"
+     }
+    },
+    {
+     "line": 272,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "effect.apply: unknown effect `nope`"
+     }
+    },
+    {
+     "line": 294,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "effect.reorder: no such effect 777"
+     }
+    },
+    {
+     "line": 299,
+     "refused": {
+      "kind": "NotFound",
+      "message": "prop.set: no property `effects/#1/blend`"
+     }
+    },
+    {
+     "line": 301,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "effect.remove: no such effect 777"
+     }
+    },
+    {
+     "line": 369,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "prop.set: can't use [\"left\",50,0] for a vec3 property"
+     }
+    }
+   ]
+  },
+  {
+   "name": "ed.refusals",
+   "about": "The refusals the example's stand-ins of the engine make, each as the engine's command line refuses it, from a fresh engine whose states are counted from its first, so that a refusal naming a state names it as a stand-in counting from its own first does: an undo, a redo and a jump that expect another state than the current one, a jump to a state that is none, a time that is none, a composition and layers that are none, a split of a layer that is none, batches refused at their second and seventh steps, a fill of a media control with a composition, which is no footage with video, and the controls of a layer that holds no instance read and filled.",
+   "steps": {
+    "file": "ed.refusals.steps.jsonl",
+    "lines": 30,
+    "bytes": 4596,
+    "crc32": 2646211543,
+    "sha256": "bbd4bc3a86436e86aac6f32b9a84fee6c758c58d490c6c117857f537c694c1e1"
+   },
+   "replies": {
+    "file": "ed.refusals.replies.jsonl",
+    "lines": 30,
+    "bytes": 4316,
+    "crc32": 3774175816,
+    "sha256": "c5f1442c724365ef6b42863fadd80e58a4300e330f979046c34daa358ef2a186"
+   },
+   "refused": [
+    2,
+    3,
+    6,
+    7,
+    8,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    27,
+    29,
+    30
+   ],
+   "refusals": [
+    {
+     "line": 2,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.undo: expected state `sNone` but the current state is `s0`; nothing was changed"
+     }
+    },
+    {
+     "line": 3,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.history.goto: no history state `sNone`"
+     }
+    },
+    {
+     "line": 6,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.undo: expected state `s0` but the current state is `s1`; nothing was changed"
+     }
+    },
+    {
+     "line": 7,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.redo: expected state `s0` but the current state is `s1`; nothing was changed"
+     }
+    },
+    {
+     "line": 8,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.history.goto: expected state `s0` but the current state is `s1`; nothing was changed"
+     }
+    },
+    {
+     "line": 11,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "edit.undo: expected state `s1` but the current state is `s2`; nothing was changed"
+     }
+    },
+    {
+     "line": 12,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "time.set: need `time`, `frame` or `timecode`"
+     }
+    },
+    {
+     "line": 13,
+     "refused": {
+      "kind": "NotFound",
+      "message": "no composition 99"
+     }
+    },
+    {
+     "line": 14,
+     "refused": {
+      "kind": "NotFound",
+      "message": "no layer 28 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
+     }
+    },
+    {
+     "line": 15,
+     "refused": {
+      "kind": "NotFound",
+      "message": "no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
+     }
+    },
+    {
+     "line": 16,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "engine.batch: step 7 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"
+     }
+    },
+    {
+     "line": 17,
+     "refused": {
+      "kind": "NotFound",
+      "message": "no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
+     }
+    },
+    {
+     "line": 18,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "engine.batch: step 2 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"
+     }
+    },
+    {
+     "line": 27,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "essential.set: replacement media must be footage with video"
+     }
+    },
+    {
+     "line": 29,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "essential.set: the layer is not a precomp with Essential Properties"
+     }
+    },
+    {
+     "line": 30,
+     "refused": {
+      "kind": "CommandFailed",
+      "message": "essential.instance: the layer is not a precomp with Essential Properties"
+     }
+    }
    ]
   }
  ],

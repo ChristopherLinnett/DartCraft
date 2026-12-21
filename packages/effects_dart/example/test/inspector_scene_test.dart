@@ -7,6 +7,9 @@ import 'dart:convert';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../test/support/recorded_session.dart' as support;
+import '../integration_test/recorded_commands.dart' show Refusal;
+import '../integration_test/refusal_kind.dart';
 import 'inspector_scene.dart';
 import 'inspector_session.dart';
 
@@ -65,6 +68,9 @@ int _ticks(Object? seconds) =>
 
 void main() {
   final List<RecordedCall> calls = InspectorSession().calls;
+  final List<support.SessionLine> lines = support.RecordedSession(
+    inspectorSession,
+  ).everyLine;
 
   test('the scene makes of each call what the engine made of it', () {
     final InspectorScene scene = InspectorScene();
@@ -103,14 +109,19 @@ void main() {
         // The playhead is the editor's own state, which a test sets with no call.
         scene.setPlayhead((params['time']! as num).toDouble());
       } else if (recorded.call.refused) {
+        // As the SDKs refuse the call: the kind and the sentence the parent's host command line
+        // gave the line.
+        final Refusal refusal = lines[recorded.call.number - 1].refusal!;
         expect(
           () => scene.command(command, params),
           throwsA(
-            isA<CraftException>().having(
-              (CraftException refused) => refused.message,
-              'its words',
-              endsWith(recorded.call.text),
-            ),
+            isA<CraftException>()
+                .having(refusalKind, 'its kind', refusal.kind)
+                .having(
+                  (CraftException refused) => refused.message,
+                  'its words',
+                  refusal.message,
+                ),
           ),
           reason: named,
         );

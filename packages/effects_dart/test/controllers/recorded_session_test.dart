@@ -1,11 +1,16 @@
 // The stand-in the controllers' tests run over: a recorded session answers a command only with the
-// one it recorded next, and a round only with what was read at that point.
+// one it recorded next, and a round only with what was read at that point, and refuses a command
+// the engine refused as the SDKs refuse it, as the parent's host command line answered.
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../example/integration_test/recorded_commands.dart' show Refusal;
+import '../../example/integration_test/refusal_kind.dart';
+import '../../tool/record_sessions.dart' show refusalsKey;
 import '../support/document_harness.dart';
+import '../support/recorded_engine.dart';
 import '../support/recorded_session.dart';
 
 /// The command the case `move by` of the timeline's session recorded, and its parameters.
@@ -105,8 +110,104 @@ void main() {
     expect(session.unanswered, contains(contains('get_comp {"comp":75}')));
   });
 
-  test('a refusal the engine recorded is thrown as the failed command it is, '
-      'with the engine\'s words', () async {
+  test('a refusal the engine recorded is thrown as the typed error the SDKs '
+      'throw, of the kind and in the sentence the recordings hold for the line, '
+      'and the matcher of a recorded refusal holds it so', () async {
+    session.open('refused: a layer that is none');
+    final Future<Object?> refused = document.engine.exec(
+      moveCommand,
+      params: <String, Object?>{
+        'layers': <int>[999],
+        'delta': 1,
+        'comp': 1,
+      },
+    );
+    await expectLater(refused, throwsA(refusedAsRecorded(session)));
+    // The index as the recorder wrote it, read past the session's own reading of it.
+    final Map<String, Object?> listed =
+        (recordingsIndex()['sessions']! as List<Object?>)
+            .cast<Map<String, Object?>>()
+            .singleWhere(
+              (Map<String, Object?> entry) => entry['name'] == session.name,
+            );
+    final int line = session.answered.single.line.number;
+    final Refusal recorded = Refusal.fromJson(
+      (listed[refusalsKey]! as List<Object?>)
+          .cast<Map<String, Object?>>()
+          .singleWhere(
+            (Map<String, Object?> entry) => entry['line'] == line,
+          )[Refusal.answerKey],
+    )!;
+    await expectLater(
+      refused,
+      throwsA(
+        isA<CraftException>()
+            .having(refusalKind, 'kind', recorded.kind)
+            .having(
+              (CraftException e) => e.message,
+              'message',
+              recorded.message,
+            ),
+      ),
+    );
+    session.expectDone();
+  });
+
+  group('a recorded refusal is made the typed error of its kind, for each kind '
+      'the parent names', () {
+    for (final (String kind, TypeMatcher<CraftException> type)
+        in <(String, TypeMatcher<CraftException>)>[
+          ('NotFound', isA<NotFoundException>()),
+          ('CommandFailed', isA<CommandFailedException>()),
+          ('InvalidParams', isA<InvalidParamsException>()),
+          ('Unsupported', isA<UnsupportedException>()),
+          ('Cancelled', isA<CancelledException>()),
+          ('Io', isA<IoException>()),
+          ('Gpu', isA<GpuException>()),
+          ('Internal', isA<InternalErrorException>()),
+          ('Busy', isA<BusyException>()),
+        ]) {
+      test(kind, () {
+        final CraftException made = typedRefusal(
+          Refusal(kind, 'prop.set: no layer 99'),
+          'prop.set',
+        );
+        expect(made, type);
+        expect(refusalKind(made), kind);
+        expect(made.message, 'prop.set: no layer 99');
+      });
+    }
+
+    test('a failed command naming the command of the call', () {
+      expect(
+        typedRefusal(const Refusal('CommandFailed', 'x.y: no'), 'x.y'),
+        isA<CommandFailedException>().having(
+          (CommandFailedException e) => e.command,
+          'command',
+          'x.y',
+        ),
+      );
+    });
+
+    test('and a kind no report of the crossing reads fails by its name', () {
+      for (final String kind in <String>['Nope', 'notFound', '']) {
+        expect(
+          () => typedRefusal(Refusal(kind, 'gone'), 'x.y'),
+          throwsA(
+            isA<TestFailure>().having(
+              (TestFailure failure) => failure.message,
+              'message',
+              startsWith('the recordings hold a refusal of the kind `$kind`'),
+            ),
+          ),
+          reason: kind,
+        );
+      }
+    });
+  });
+
+  test('the matcher of a recorded refusal refuses another kind, other words, '
+      'and an error when the last command was answered', () async {
     session.open('refused: a layer that is none');
     await expectLater(
       document.engine.exec(
@@ -117,22 +218,27 @@ void main() {
           'comp': 1,
         },
       ),
-      throwsA(
-        isA<CommandFailedException>()
-            .having(
-              (CommandFailedException e) => e.command,
-              'command',
-              moveCommand,
-            )
-            .having(
-              (CommandFailedException e) => e.message,
-              'message',
-              'layer.timing: no layer 999 (use a layer id, "@id", "#n" or a name '
-                  'from comp.info)',
-            ),
-      ),
+      throwsA(anything),
     );
-    session.expectDone();
+    final Refusal recorded = session.answered.single.line.refusal!;
+    final Matcher matcher = refusedAsRecorded(session);
+    expect(typedRefusal(recorded, moveCommand), matcher);
+    for (final CraftException other in <CraftException>[
+      typedRefusal(
+        Refusal(
+          recorded.kind == 'NotFound' ? 'CommandFailed' : 'NotFound',
+          recorded.message,
+        ),
+        moveCommand,
+      ),
+      typedRefusal(Refusal(recorded.kind, '${recorded.message}.'), moveCommand),
+    ]) {
+      expect(other, isNot(matcher), reason: '$other');
+    }
+    expect('a reply', isNot(matcher));
+    session.open('move by');
+    await document.engine.exec(moveCommand, params: moveParams);
+    expect(typedRefusal(recorded, moveCommand), isNot(matcher));
   });
 
   test('a key a controller makes up for an undo step stands for the one key '

@@ -34,11 +34,12 @@ import 'shell.dart';
 /// gate, since a generator may read the recordings, with the folder of the
 /// built parent of the new pin as the argument before the last and the
 /// absolute path of the folder to write as the last, for each set that does
-/// not stand at the new engine ([Recording.notMadeFrom]). The engine's
-/// command line is the built parent's own ([builtParentCommandLine]), which
-/// the command finds through `Parent.madePart`, so no command holds a path of
-/// the parent. A move that keeps the engine commit runs none: the recordings
-/// are still the engine's.
+/// not stand at the new engine ([Recording.notMadeFrom]). The programs it
+/// makes them with, the engine's command line and the host command line of
+/// the SDKs' answers, are the built parent's own ([builtParentRecordingParts]),
+/// which the command finds through `Parent.madePart`, so no command holds a
+/// path of the parent. A move that keeps the engine commit runs none: the
+/// recordings are still the engine's.
 const recordingsSection = 'recordings';
 
 /// The file a set's command writes in the set's folder last, once every

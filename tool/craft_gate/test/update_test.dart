@@ -527,6 +527,7 @@ final class _World {
       ..write('rust/Cargo.toml', '[workspace.package]\nversion = "$version"\n')
       ..write('tools/birthday-card.sh', '#!/bin/sh\n')
       ..write('tools/oracle.sh', '#!/bin/sh\n')
+      ..write('tools/answers.sh', '#!/bin/sh\n')
       ..write('tools/build-android.sh', '#!/bin/sh\n')
       ..write('tools/build-xcframework.sh', '#!/bin/sh\n')
       ..write('android/sdk/gradlew', '#!/bin/sh\n')
@@ -540,22 +541,23 @@ final class _World {
   }
 
   /// Makes the built parent of [commit], as the build does: its folder, with
-  /// the generated models in it, of the engine [engine], and the engine's
-  /// command line unless [commandLine] is false, as a parent built before the
-  /// command made one lacks it.
+  /// the generated models in it, of the engine [engine], and each program a
+  /// plugin's recordings are made with but those of [lacking], as a parent
+  /// built before the command made one lacks it.
   void built(
     String commit, {
     String engine = _engine,
-    bool commandLine = true,
+    Set<String> lacking = const {},
   }) {
     final folder = builtParentIn(parents.path, commit);
     File(p.join(folder.path, builtParentModels, 'api-surface.json'))
       ..parent.createSync(recursive: true)
       ..writeAsStringSync('{"surface": "$commit", "pin": "$engine"}\n');
-    if (commandLine) {
-      File(p.join(folder.path, builtParentCommandLine))
+    for (final part in builtParentRecordingParts) {
+      if (lacking.contains(part)) continue;
+      File(p.join(folder.path, part))
         ..parent.createSync(recursive: true)
-        ..writeAsStringSync('the engine of $engine\n');
+        ..writeAsStringSync('the $part of $engine\n');
     }
   }
 
@@ -645,6 +647,19 @@ final class _World {
       final program = File(p.join(sandbox.path, 'engine', 'effectcraft-cli'))
         ..createSync(recursive: true)
         ..writeAsStringSync('#!/bin/sh\n');
+      return RunResult(0, '${program.path}\n', '');
+    }
+    if (executable.endsWith('answers.sh')) {
+      final program =
+          File(
+              p.join(
+                sandbox.path,
+                'answers',
+                'craftbridge-effects-conformance',
+              ),
+            )
+            ..createSync(recursive: true)
+            ..writeAsStringSync('#!/bin/sh\n');
       return RunResult(0, '${program.path}\n', '');
     }
     if (executable == 'cargo') {
@@ -2776,13 +2791,13 @@ void main() {
     });
 
     test('are not made again by a move that keeps the engine, which asks for '
-        'no command line either', () async {
+        'no program of the recordings either', () async {
       recording(engine: _engine);
-      // A parent built before the command line was made is moved to as it
-      // stands, since nothing needs the command line.
+      // A parent built before its programs were made is moved to as it
+      // stands, since nothing needs them.
       Process.runSync('chmod', ['-R', 'u+w', world.builtOf(world.next).path]);
       world.builtOf(world.next).deleteSync(recursive: true);
-      world.built(world.next, commandLine: false);
+      world.built(world.next, lacking: builtParentRecordingParts.toSet());
       final before = world.tree;
       expect(
         await world.update([world.next]),
@@ -2800,29 +2815,30 @@ void main() {
       );
     });
 
-    test(
-      'are refused by name, with the tree as it was, when the new parent '
-      'holds no command line, and the command that adds one is named',
-      () async {
+    for (final (part, words) in [
+      (builtParentCommandLine, "engine's command line"),
+      (builtParentAnswers, "host command line of the SDKs' answers"),
+    ]) {
+      test('are refused by name, with the tree as it was, when the new parent '
+          'holds no $words, and the command that adds it is named', () async {
         recording();
         Process.runSync('chmod', ['-R', 'u+w', world.builtOf(world.next).path]);
         world.builtOf(world.next).deleteSync(recursive: true);
-        world.built(world.next, engine: newEngine, commandLine: false);
+        world.built(world.next, engine: newEngine, lacking: {part});
         final before = world.tree;
         expect(await world.update([world.next]), 1);
         expect(
           world.said.last,
-          'update: the built parent in ${world.builtOf(world.next).path} holds '
-          'no engine\'s command line ($builtParentCommandLine): it was built '
-          'before the command made one, and the command adds it to a parent '
-          'built before: dart run craft_gate:parent build ${world.next}: '
-          'nothing changed.',
+          'update: the built parent in ${world.builtOf(world.next).path} '
+          'holds no $words ($part): it was built before the command made '
+          'one, and the command adds it to a parent built before: dart run '
+          'craft_gate:parent build ${world.next}: nothing changed.',
         );
         expect(world.tree, before);
         expect(world.events, isNot(contains('generate')));
         expect(world.recorded, isEmpty);
-      },
-    );
+      });
+    }
 
     test('fail the move by name when the recorder fails, the move whole in '
         'the tree and the gate still run', () async {

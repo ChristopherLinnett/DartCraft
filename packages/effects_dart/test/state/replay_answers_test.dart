@@ -5,7 +5,11 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../example/integration_test/generated/recorded_reads.dart';
 import '../../example/integration_test/recorded_commands.dart';
+import '../../tool/record_sessions.dart' show refusedKey;
+import '../support/recorded_engine.dart';
+import '../support/recorded_session.dart';
 
 /// The jobs' read, as a session runs it: its answer is not recorded.
 const RecordedCommand jobsRead = (
@@ -13,7 +17,7 @@ const RecordedCommand jobsRead = (
   command: 'jobs.list',
   params: <String, Object?>{},
   read: true,
-  refused: false,
+  refusal: null,
   text: '',
 );
 
@@ -23,7 +27,7 @@ const RecordedCommand valueSet = (
   command: 'prop.set',
   params: <String, Object?>{'path': 'transform/opacity', 'value': 50},
   read: false,
-  refused: false,
+  refusal: null,
   text: '50.0',
 );
 
@@ -33,11 +37,11 @@ const RecordedCommand layerMade = (
   command: 'layer.newSolid',
   params: <String, Object?>{'name': 'A'},
   read: false,
-  refused: false,
+  refusal: null,
   text: '{"layer":4}',
 );
 
-/// A command the recording refused.
+/// A command the recording refused: the kind and the sentence the SDKs refuse it with.
 const RecordedCommand refusedMove = (
   line: 255,
   command: 'layer.timing',
@@ -45,7 +49,7 @@ const RecordedCommand refusedMove = (
     'layers': <int>[999],
   },
   read: false,
-  refused: true,
+  refusal: Refusal('NotFound', 'no layer 999'),
   text: 'no layer 999',
 );
 
@@ -72,11 +76,10 @@ void main() {
         answerDifferences(
           jobsRead,
           reply: null,
-          refusal: 'InternalErrorException (not-started)',
+          refusal: const Refusal('Internal', 'not-started'),
         ),
         <String>[
-          'line 10, jobs.list: the read was refused as '
-              'InternalErrorException (not-started)',
+          'line 10, jobs.list: the read was refused as Internal (not-started)',
         ],
       );
     });
@@ -127,15 +130,51 @@ void main() {
   });
 
   group('a refusal', () {
-    test('of a line the recording refused passes, whatever its kind and '
-        'words', () {
+    test('of a line the recording refused passes in the recorded kind and '
+        'words, whatever the fields the parent does not answer', () {
       expect(
         answerDifferences(
           refusedMove,
           reply: null,
-          refusal: 'NotFoundException (no layer 999)',
+          refusal: const Refusal('NotFound', 'no layer 999'),
         ),
         isEmpty,
+      );
+    });
+
+    test('of another kind, or in other words, than the recorded one fails its '
+        'line by the field that differs, to the letter', () {
+      expect(
+        answerDifferences(
+          refusedMove,
+          reply: null,
+          refusal: const Refusal('CommandFailed', 'no layer 999'),
+        ),
+        <String>[
+          'line 255, layer.timing: refused, and `kind` is ["CommandFailed"] '
+              'where the recording holds ["NotFound"]',
+        ],
+      );
+      expect(
+        answerDifferences(
+          refusedMove,
+          reply: null,
+          refusal: const Refusal('NotFound', 'layer.timing: no layer 999'),
+        ),
+        <String>[
+          'line 255, layer.timing: refused, and `message` is '
+              '["layer.timing: no layer 999"] where the recording holds '
+              '["no layer 999"]',
+        ],
+      );
+      expect(
+        answerDifferences(
+          refusedMove,
+          reply: null,
+          refusal: const Refusal('NotFound', 'No layer 999'),
+        ),
+        hasLength(1),
+        reason: 'words are held to the letter, a capital among them',
       );
     });
 
@@ -144,11 +183,11 @@ void main() {
         answerDifferences(
           valueSet,
           reply: null,
-          refusal: 'CommandFailedException (prop.set: no)',
+          refusal: const Refusal('CommandFailed', 'prop.set: no'),
         ),
         <String>[
-          'line 15, prop.set: refused as CommandFailedException '
-              '(prop.set: no), and answered in the recording',
+          'line 15, prop.set: refused as CommandFailed (prop.set: no), and '
+              'answered in the recording',
         ],
       );
     });
@@ -159,9 +198,99 @@ void main() {
         answerDifferences(refusedMove, reply: null, refusal: null),
         <String>[
           'line 255, layer.timing: answered, and refused in the recording as '
-              'no layer 999',
+              'NotFound (no layer 999)',
         ],
       );
+    });
+  });
+
+  group('a line as a run sends it', () {
+    test('has the marker written as the run\'s folder in its parameters and '
+        'in its refusal\'s sentence, and nothing else changed', () {
+      const RecordedCommand imported = (
+        line: 7,
+        command: 'file.import',
+        params: <String, Object?>{'path': '<container>/missing.png'},
+        read: false,
+        refusal: Refusal('Io', 'cannot read <container>/missing.png'),
+        text: '',
+      );
+      final RecordedCommand sent = inContainerOf(imported, '/run/a "b"');
+      expect(sent.params, <String, Object?>{'path': '/run/a "b"/missing.png'});
+      expect(sent.refusal?.kind, 'Io');
+      expect(sent.refusal?.message, 'cannot read /run/a "b"/missing.png');
+      expect(
+        (sent.line, sent.command, sent.read, sent.text),
+        (imported.line, imported.command, imported.read, imported.text),
+      );
+    });
+  });
+
+  test('the commands a device is given read back as the recordings hold them: '
+      'each refused line with the refusal of the SDKs the recordings hold for '
+      'it, every line the sessions list as refused among them', () {
+    final Map<String, List<RecordedCommand>> sessions = recordedCommands(
+      recordedCommandsText,
+    );
+    int refused = 0;
+    for (final MapEntry<String, List<RecordedCommand>> session
+        in sessions.entries) {
+      final List<SessionLine> lines = RecordedSession(session.key).everyLine;
+      for (final RecordedCommand command in session.value) {
+        final SessionLine line = lines[command.line - 1];
+        expect(
+          command.refusal?.toJson(),
+          line.refusal?.toJson(),
+          reason: '${session.key}, line ${command.line}',
+        );
+        if (command.refusal != null) refused++;
+      }
+    }
+    expect(refused, isPositive);
+    expect(
+      refused,
+      <Object?>[
+        for (final Object? session
+            in recordingsIndex()['sessions']! as List<Object?>)
+          ...(session! as Map<String, Object?>)[refusedKey] as List<Object?>? ??
+              const <Object?>[],
+      ].length,
+    );
+  });
+
+  group('a recorded refusal', () {
+    test('is read as the parent\'s host command line answers one, and nothing '
+        'else is', () {
+      expect(
+        Refusal.answeredIn(<String, Object?>{
+          'refused': <String, Object?>{'kind': 'NotFound', 'message': 'gone'},
+        })?.toJson(),
+        <String, Object?>{'kind': 'NotFound', 'message': 'gone'},
+      );
+      for (final Object? answer in <Object?>[
+        <String, Object?>{'comp': 1},
+        <String, Object?>{
+          'refused': <String, Object?>{'kind': 'NotFound'},
+        },
+        <String, Object?>{
+          'refused': <String, Object?>{'kind': 'NotFound', 'message': 7},
+        },
+        <String, Object?>{
+          'refused': <String, Object?>{
+            'kind': 'NotFound',
+            'message': 'gone',
+            'detail': 'gone',
+          },
+        },
+        <String, Object?>{
+          'refused': <String, Object?>{'kind': 'NotFound', 'message': 'gone'},
+          'comp': 1,
+        },
+        <Object?>[],
+        null,
+      ]) {
+        expect(Refusal.answeredIn(answer), isNull, reason: '$answer');
+      }
     });
   });
 }

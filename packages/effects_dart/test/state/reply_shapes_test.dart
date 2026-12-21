@@ -300,6 +300,55 @@ void main() {
           );
         },
       );
+
+      test('holds each field to what it says when asked to compare values, '
+          'to the letter, and names each field that says otherwise', () {
+        const Map<String, Object?> refusal = <String, Object?>{
+          'kind': 'NotFound',
+          'message': 'no layer 9',
+        };
+        expect(
+          shapeMismatches(refusal, <String, Object?>{
+            ...refusal,
+          }, word: valueWord),
+          isEmpty,
+        );
+        expect(
+          shapeMismatches(refusal, <String, Object?>{
+            'kind': 'CommandFailed',
+            'message': 'No layer 9',
+          }, word: valueWord),
+          <String>[
+            '`kind` is ["CommandFailed"] where the recording holds '
+                '["NotFound"]',
+            '`message` is ["No layer 9"] where the recording holds '
+                '["no layer 9"]',
+          ],
+        );
+        expect(
+          shapeMismatches(refusal, <String, Object?>{
+            'kind': 'NotFound',
+            'message': 'no layer 9',
+            'detail': 'no layer 9',
+          }, word: valueWord),
+          <String>['`detail` is not in the recording'],
+        );
+        expect(
+          shapeMismatches('no layer 9', 'no layer 8', word: valueWord),
+          <String>[
+            'the reply is "no layer 8" where the recording holds '
+                '"no layer 9"',
+          ],
+        );
+        expect(
+          shapeMismatches(refusal, <String, Object?>{
+            'kind': 'CommandFailed',
+            'message': 'No layer 9',
+          }),
+          isEmpty,
+          reason: 'by kinds alone, two refusals are made of the same',
+        );
+      });
     },
   );
 

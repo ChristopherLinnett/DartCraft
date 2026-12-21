@@ -1,6 +1,9 @@
 // The methods of the engine's method table this package sends, named once for the engine that sends
-// them and for the document that watches them go by. The generator writes the engine's tools and
-// its command ids, and not its method table, so no generated constant holds these.
+// them and for the document that watches them go by, and the envelope a command goes in. The
+// generator writes the engine's tools and its command ids, and not its method table, so no
+// generated constant holds these. It imports nothing, so `tool/record_sessions.dart`, which sends a
+// session's commands to the parent's host command line as an `exec` sends them, runs on the plain
+// Dart VM.
 
 /// The methods of the engine's method table an `EffectsEngine` sends.
 abstract final class EngineMethods {
@@ -47,3 +50,9 @@ abstract final class EngineMethods {
   /// reads again after it.
   static const Set<String> reads = <String>{props, get, timings};
 }
+
+/// The envelope the engine reads a command in, [command]'s id under `command` and its [params]
+/// under `params`: what an [EngineMethods.exec] sends, what each step of an [EngineMethods.run] is,
+/// and what each step of the engine's own batch command is.
+Map<String, Object?> commandEnvelope(String command, Object? params) =>
+    <String, Object?>{'command': command, 'params': params};

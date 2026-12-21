@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:effects_dart/src/generated/engine_tools.dart';
 
+import '../../example/integration_test/recorded_commands.dart' show Refusal;
 import '../../example/integration_test/reply_shapes.dart';
 import '../../tool/record_sessions.dart' show tinyPicture;
 import '../../tool/recorded_reads.dart' show recordedReadsPlace;
@@ -71,10 +72,9 @@ String recordedCommandsText() {
           'command': line.arguments['id'],
           'params': line.commandParams ?? const <String, Object?>{},
           'read': line.isRead,
-          if (!line.isRead) ...<String, Object?>{
-            'refused': line.isRefusal,
-            'text': line.text,
-          },
+          if (line.refusal case final Refusal refusal)
+            Refusal.answerKey: refusal.toJson(),
+          if (!line.isRead) 'text': line.text,
         }),
       );
     }
@@ -111,9 +111,10 @@ ${sceneStepsText()}\'\'\';
 /// one JSON object a line: the session's name, the line's number in its files, and the command and
 /// its parameters, as they were sent, a path in the folder the session ran in written as
 /// `<container>`. Then `read`, whether the line is the jobs' read, which a round runs as a command
-/// and which applies a task that has ended; and, for every other line, `refused`, whether the
-/// engine refused it, and `text`, the words it refused it with or the reply it answered, as the
-/// stand-ins answer the same call.
+/// and which applies a task that has ended; and, for every other line, `text`, the reply the engine
+/// answered, or its own words for a line it refused, with `refused`, the kind and the sentence the
+/// SDKs refuse that line with, as the parent's host command line answered it: what the stand-ins
+/// answer the same call with, and throw for a refusal in the same words.
 const String recordedCommandsText = r\'\'\'
 ${recordedCommandsText()}\'\'\';
 
