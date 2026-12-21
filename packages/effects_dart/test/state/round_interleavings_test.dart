@@ -165,8 +165,8 @@ final class WalkedEngine {
     throw TestFailure('the stand-in was sent what is no tool call: $call');
   }
 
-  /// The reply of the jobs, which applies the finished tasks as the engine's does: each changes
-  /// the state for every read after it.
+  /// The reply of the jobs, which applies the finished tasks as EffectCraft's command line, where
+  /// the sessions were recorded, does: each changes the state for every read after it.
   String _applyingFinishedTasks() {
     while (finishedUnapplied > 0) {
       finishedUnapplied--;

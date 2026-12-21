@@ -710,8 +710,8 @@ final class DocumentCore {
       _pause = pause;
 
   /// Reads the jobs alone, outside any round, and asks for a round when the read lists a finished
-  /// task the read before it did not: the engine applies a finished task to the document as it
-  /// answers the read that first lists it, so that read changed the document.
+  /// task the read before it did not: that task has landed in the engine's document since the read
+  /// before, by itself or as this read was answered, so the other slices are behind the engine.
   ///
   /// A read alone and a round's line are never in flight together, nor two reads alone. One asked
   /// for while a round runs or is about to start is that round's, which reads the jobs before

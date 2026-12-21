@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0
+
+- Built against CraftBridge `99d5677b873c`, moved from `6b44b5942f36`. The API surface changed: 0 added, 0 removed, 7 changed, 1 breaking; the next release is a major version.
+
 ## 0.13.0
 
 - Built against CraftBridge `6b44b5942f36`, moved from `65618abd14c6`. The API surface is unchanged.
