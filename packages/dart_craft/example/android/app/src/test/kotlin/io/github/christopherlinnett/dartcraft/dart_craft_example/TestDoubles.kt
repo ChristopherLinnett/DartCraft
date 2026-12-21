@@ -6,7 +6,6 @@ import io.github.christopherlinnett.dartcraft.BridgeEngine
 import io.github.christopherlinnett.dartcraft.EngineRegistry
 import io.github.christopherlinnett.dartcraft.EngineReply
 import io.github.christopherlinnett.dartcraft.FrameMemory
-import io.github.christopherlinnett.dartcraft.JobEventMessage
 import io.github.christopherlinnett.dartcraft.MainThread
 import io.github.christopherlinnett.dartcraft.PigeonEventSink
 import java.util.concurrent.CopyOnWriteArrayList
@@ -157,24 +156,25 @@ class ManualMain : MainThread {
     }
 }
 
-/** A sink that keeps what it is sent, and the name of the thread each send came on. */
-class RecordingSink {
-    val events = CopyOnWriteArrayList<JobEventMessage>()
+/** A sink that keeps the events of type [T] it is sent, and the name of the thread each send came on. */
+class RecordingSink<T : Any> {
+    val events = CopyOnWriteArrayList<T>()
     val threads = CopyOnWriteArrayList<String>()
     private val arrival = ReentrantLock()
     private val arrived = arrival.newCondition()
 
     /** Waits until what the sink has heard so far satisfies [what]: it is sent from the main thread as it comes. */
-    fun awaitEvents(what: (List<JobEventMessage>) -> Boolean) {
+    fun awaitEvents(what: (List<T>) -> Boolean) {
         arrival.withLock { while (!what(events)) arrived.await() }
     }
 
     val sink =
-        PigeonEventSink<JobEventMessage>(
+        PigeonEventSink<T>(
             object : EventChannel.EventSink {
                 override fun success(event: Any?) {
                     threads.add(Thread.currentThread().name)
-                    events.add(event as JobEventMessage)
+                    @Suppress("UNCHECKED_CAST")
+                    events.add(event as T)
                     arrival.withLock { arrived.signalAll() }
                 }
 

@@ -13,6 +13,7 @@ import '../engine_transport.dart';
 import '../export_ending.dart';
 import '../own_words.dart';
 import '../reply_shape.dart';
+import '../task_telling_transport.dart';
 import 'composition_values.dart';
 import 'document_door.dart';
 import 'document_reads.dart';
@@ -512,6 +513,9 @@ final class DocumentCore {
     if (exports.isNotEmpty) {
       _askForRound();
     }
+    if (transport case final TaskTellingTransport telling) {
+      _told = telling.tasks.listen(_heard, onError: _heardUnread);
+    }
   }
 
   static void _nobodyToTell() {}
@@ -657,108 +661,38 @@ final class DocumentCore {
 
   void _askForRound() => unawaited(_scheduler.request());
 
-  /// What the last read of the jobs answered, or `null` before the first.
-  JobsAnswer? get lastJobs => _jobs.last;
-
   /// What the last round that read the history answered, or `null` before the first: [history]'s
   /// value is its `state`, or a value equal to it, and its ids are the engine's for that value's
   /// steps.
   HistoryAnswer? get lastHistory => _history.last;
 
-  /// How long after a read of the jobs was answered the next one is sent, while a task runs.
-  static const Duration jobsPollGap = Duration(milliseconds: 100);
+  /// What the document hears of its engine's background tasks, until it ends: nothing, over a
+  /// transport that tells of none.
+  StreamSubscription<TaskEvent>? _told;
 
-  /// Whether the jobs are being followed: one read of them alone is in flight, or waits out
-  /// [jobsPollGap].
-  bool _following = false;
-
-  /// How many reads of the jobs were answered, a round's and one made alone: the gap before the
-  /// next read alone is counted from the last of them.
-  int _jobsReads = 0;
-
-  /// The read of the jobs alone that is in flight, which completes once its answer was taken in,
-  /// or `null` when none is.
-  Future<void>? _jobsAlone;
-
-  /// How the document waits out [jobsPollGap]: a timer that fires once, started only when the read
-  /// before was answered, and cancelled when the document ends, so that nothing is left scheduled
-  /// by a document that has ended. A library the package does not export can set another, which is
-  /// how a test holds the time.
-  late Future<void> Function(Duration gap) _pause = _waitOut;
-
-  /// The timer of the gap being waited out, and what it completes when it fires.
-  Timer? _gap;
-  Completer<void>? _gapPassed;
-
-  Future<void> _waitOut(Duration gap) {
-    final Completer<void> passed = _gapPassed = Completer<void>();
-    _gap = Timer(gap, _endGap);
-    return passed.future;
-  }
-
-  /// Ends the gap being waited out, by its timer or by the document's end.
-  void _endGap() {
-    _gap?.cancel();
-    _gap = null;
-    final Completer<void>? passed = _gapPassed;
-    _gapPassed = null;
-    passed?.complete();
-  }
-
-  /// Waits out [jobsPollGap] with [pause] from now on.
-  void pauseJobsPollWith(Future<void> Function(Duration gap) pause) =>
-      _pause = pause;
-
-  /// Reads the jobs alone, outside any round, and asks for a round when the read lists a finished
-  /// task the read before it did not: the engine applies a finished task to the document as it
-  /// answers the read that first lists it, so that read changed the document.
+  /// Takes in a word of the engine's background tasks. The engine applies a task that has ended to
+  /// its document by itself, with no call of the document's, and tells it then: so each word is a
+  /// change no call made, and asks for a round, as the answer of a call that can change the
+  /// document does, and the words told together are read by one.
   ///
-  /// A read alone and a round's line are never in flight together, nor two reads alone. One asked
-  /// for while a round runs or is about to start is that round's, which reads the jobs before
-  /// anything else, and is not sent; one asked for while another is in flight waits for that one,
-  /// and is not sent either; and a round that starts while one is in flight sends its line once it
-  /// was answered. A long line is decoded off the UI isolate and a short one on it, so two lines in
-  /// flight together could be taken in in the other order than the engine answered them, the older
-  /// jobs last.
-  ///
-  /// Throws a [CraftException] when the read fails, to the one that sent it.
-  Future<void> readJobsAlone() async {
-    final Future<void>? inFlight = _jobsAlone;
-    if (inFlight != null) {
-      return inFlight;
-    }
-    if (_scheduler.isBusy) {
-      return;
-    }
-    final Completer<void> takenIn = Completer<void>();
-    _jobsAlone = takenIn.future;
-    try {
-      final Set<String> before = <String>{...?_jobs.last?.finishedIds};
-      final ReadOutcome outcome = (await _send(<RoundRead>[_jobs.asked]))
-          .single;
-      _jobsReads++;
-      switch (outcome) {
-        case ReadUnchanged():
-          return;
-        case ReadFailed(:final CraftException failure):
-          throw failure;
-        case ReadAnswered(:final String text, :final Object value):
-          if (value is! JobsAnswer) {
-            throw _misread(_jobs.read.tool);
-          }
-          _jobs
-            ..lastText = text
-            ..last = value;
-          _publishJobs();
-          if (!_disposed && !before.containsAll(value.finishedIds)) {
-            _askForRound();
-          }
-      }
-    } finally {
-      _jobsAlone = null;
-      takenIn.complete();
+  /// - A task that landed: the round reads what it made, and the listing of the jobs lists it as
+  ///   ended.
+  /// - Tasks that may have landed untold: what such a task did is in the document, and in no
+  ///   record, so the document reads again what it shows, once, through the same round, whose every
+  ///   read, the listing of the jobs among them, names what it calls by its generated constant
+  ///   (`document_reads.dart`). Nothing here counts the engine's tasks or keeps a list of them to
+  ///   mend.
+  void _heard(TaskEvent word) {
+    switch (word) {
+      case TaskLanded():
+        _askForRound();
+      case TasksMissed():
+        _askForRound();
     }
   }
+
+  /// A word whose record could not be read is a task that landed all the same.
+  void _heardUnread(Object _) => _askForRound();
 
   /// Tells whoever listens to the jobs what they are now: the engine's last listing and the
   /// exports as they stand. With neither a listing nor an export there is nothing to tell.
@@ -770,43 +704,6 @@ final class DocumentCore {
     (_Changes(
       () => _disposed,
     )..give(_jobs.jobs, _jobs.stateOf(answer))).announce();
-  }
-
-  /// Follows the jobs while a task runs: reads them alone, one read at a time, each sent
-  /// [jobsPollGap] after the last read of the jobs was answered, and stops when no task runs, when
-  /// a read fails, or when the document ends. Nothing sends a read while the one before is
-  /// unanswered, a round's among them, and nothing here waits for the tasks: the engine's own
-  /// `jobs.wait` blocks it. A round reads the jobs first, so one that runs while a task does is
-  /// the read the gap after it is counted from.
-  ///
-  /// A read that fails is the round's failure as [error] says, and the next round that lists a
-  /// running task follows them again.
-  void _followJobs() {
-    final JobsAnswer? answer = _jobs.last;
-    if (_following || _disposed || answer == null || answer.running.isEmpty) {
-      return;
-    }
-    _following = true;
-    unawaited(_pollJobs());
-  }
-
-  Future<void> _pollJobs() async {
-    try {
-      while (!_disposed && (_jobs.last?.running.isNotEmpty ?? false)) {
-        final int readsBefore = _jobsReads;
-        await _pause(jobsPollGap);
-        if (_disposed) {
-          return;
-        }
-        if (_jobsReads == readsBefore) {
-          await readJobsAlone();
-        }
-      }
-    } on CraftException catch (failure) {
-      _report(failure);
-    } finally {
-      _following = false;
-    }
   }
 
   /// Takes in an export started through the door or found running: the slice of the jobs shows it from
@@ -934,7 +831,8 @@ final class DocumentCore {
   /// ended already, and whoever waits in [everythingRead] waits no more.
   void dispose() {
     tellListeners(() => _ended.value = true);
-    _endGap();
+    unawaited(_told?.cancel());
+    _told = null;
     for (final _Export export in _jobs.exports) {
       unawaited(export.progress?.cancel());
       export.progress = null;
@@ -1045,15 +943,6 @@ final class DocumentCore {
   Future<RoundEnd> _round(bool Function() isAnotherQueued) async {
     if (_disposed) {
       return RoundEnd.leftForLater;
-    }
-    // A read of the jobs alone in flight is answered and taken in before the round's line is sent,
-    // as [readJobsAlone] says why.
-    final Future<void>? jobsAlone = _jobsAlone;
-    if (jobsAlone != null) {
-      await jobsAlone;
-      if (_disposed) {
-        return RoundEnd.leftForLater;
-      }
     }
     _identityRead = false;
     _identityFailure = null;
@@ -1266,10 +1155,6 @@ final class DocumentCore {
             _settle(source, answers[source]!, changes);
           }
         }
-      }
-      if (sources.contains(_jobs)) {
-        _jobsReads++;
-        _followJobs();
       }
     }
     changes.announce();

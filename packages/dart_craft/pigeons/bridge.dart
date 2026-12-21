@@ -340,6 +340,15 @@ class PreviewEventMessage {
   PreviewSizeMessage? size;
 }
 
+/// One word an engine said of its background tasks, naming the engine by its handle: a task that landed, with the
+/// record the engine keeps of it as UTF-8 JSON, or, with no record, that tasks may have landed untold.
+class TaskEventMessage {
+  TaskEventMessage({required this.handle, required this.landed});
+
+  int handle;
+  Uint8List? landed;
+}
+
 /// What the native side tells Dart unasked. It is sent on the platform thread only.
 @EventChannelApi()
 abstract class CraftBridgeEvents {
@@ -348,6 +357,9 @@ abstract class CraftBridgeEvents {
 
   /// The newest state, frame, statistics and size of every preview, each event naming its preview.
   PreviewEventMessage previewEvents();
+
+  /// Every word of every engine's background tasks, in the order each engine said them, each naming its engine.
+  TaskEventMessage taskEvents();
 }
 
 /// A Dart isolate as the native side knows it: the number every call of it that can be answered with native memory

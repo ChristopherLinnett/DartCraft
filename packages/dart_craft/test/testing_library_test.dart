@@ -1351,7 +1351,8 @@ void main() {
       void elsewhere(String channel, Object? handler) =>
           handler == null ? given.remove(channel) : given.add(channel);
       host.install(elsewhere);
-      expect(given, hasLength(hostMethods.length + 2));
+      // Every host method's channel, and the three the native side tells Dart on unasked.
+      expect(given, hasLength(hostMethods.length + 3));
       StandInHost()
         ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
         ..uninstall();
@@ -1495,6 +1496,7 @@ void main() {
           'onPreviewSize',
           'onPreviewEnd',
           'reportProgress',
+          'reportTask',
           'reportPreview',
           'starts',
           'requests',

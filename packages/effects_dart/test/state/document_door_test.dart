@@ -6,11 +6,9 @@ import 'dart:convert';
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_door.dart';
-import 'package:effects_dart/src/state/document_jobs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
-import '../support/expectations.dart';
 import '../support/recorded_engine.dart';
 import '../support/recording_transport.dart';
 import '../support/reply_changes.dart';
@@ -409,84 +407,6 @@ void main() {
       expect(ended, hasLength(1));
       expect(await h.document.refresh(), RefreshOutcome.disposed);
       expect(h.transport.lines, hasLength(1));
-    });
-  });
-
-  group('a read of the jobs alone', () {
-    final String oneFinished = entryOf(
-      recorded('jobline.line_first.2.batch'),
-      0,
-    );
-    final String twoFinished = entryOf(
-      recorded('jobline.line_last.2.batch'),
-      2,
-    );
-
-    test('is one line, and is followed by no round while it shows no task '
-        'finished', () async {
-      h.engine.jobs(recorded('facts.job_list.6.exec-jobs.list'));
-      await DocumentJobs.readAlone(h.document);
-      await settle();
-      expect(h.transport.lines, <String>[jobsAloneLine]);
-      expect(DocumentJobs.last(h.document)!.runningIds, <String>['task:1']);
-    });
-
-    test('is followed by one round when it shows a task finished, which the '
-        'engine applied as it answered', () async {
-      h.engine.jobs(oneFinished);
-      await DocumentJobs.readAlone(h.document);
-      await settle();
-      expect(h.transport.lines, <String>[jobsAloneLine, eagerLine]);
-      expect(DocumentJobs.last(h.document)!.finishedIds, <String>['task:1']);
-
-      // The same task again is no news, from a read alone or from a round.
-      await DocumentJobs.readAlone(h.document);
-      await settle();
-      expect(h.transport.lines, hasLength(3));
-
-      // Another task finished is.
-      h.engine.jobs(twoFinished);
-      await DocumentJobs.readAlone(h.document);
-      await settle();
-      expect(h.transport.lines, hasLength(5));
-      expect(h.transport.lines.last, eagerLine);
-    });
-
-    test('is followed by none for a task a round already showed finished: '
-        'every read after the jobs in that round saw what it made', () async {
-      h.engine.jobs(oneFinished);
-      await h.document.refresh();
-      expect(h.transport.lines, <String>[eagerLine]);
-      // Written again by the engine, so the text differs and is read anew.
-      h.engine.jobs(
-        changed(oneFinished, (Map<String, Object?> json) {
-          json['note'] = 'the same task';
-        }),
-      );
-      await DocumentJobs.readAlone(h.document);
-      await settle();
-      expect(h.transport.lines, <String>[eagerLine, jobsAloneLine]);
-    });
-
-    test('fails with the typed error of a read that fails', () async {
-      h.transport.failure = const IoException('gone', message: 'gone');
-      await expectLater(
-        DocumentJobs.readAlone(h.document),
-        throwsA(isA<IoException>()),
-      );
-      h.transport.failure = null;
-      h.engine.jobs(asToolResult('{"finished":7,"running":[]}'));
-      await expectLater(
-        DocumentJobs.readAlone(h.document),
-        throwsA(
-          internalError(
-            '`command_run`: the engine replied with a number for `finished` '
-            'where a list was expected',
-          ),
-        ),
-      );
-      await settle();
-      expect(h.transport.lines, hasLength(2), reason: 'no round was asked for');
     });
   });
 

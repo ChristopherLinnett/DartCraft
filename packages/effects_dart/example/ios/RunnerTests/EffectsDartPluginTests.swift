@@ -34,7 +34,7 @@ import Testing
         return String(bare[..<cut])
     }
 
-    @Test func theCompiledPluginCallsTheCoreForItsRegistryAndItsAdapterAndTheParentForItsStartAndItsSixCalls() throws {
+    @Test func theCompiledPluginCallsTheCoreForItsRegistryAndItsAdapterAndTheParentForItsStartAndItsDoor() throws {
         #expect(
             try referencesOfThePlugin() == [
                 // The core: where an engine is registered, how a started one is handed to the bridge.
@@ -42,7 +42,7 @@ import Testing
                 "dart_craft.EngineGpu.parentChoice.getter",
                 "dart_craft.ParentEngineDoor.init",
                 "dart_craft.ParentEngineDoor.asPreviewingBridgeEngine",
-                // The parent: its start, and the six calls of its generic door.
+                // The parent: its start, and the seven calls its door is made of.
                 "CraftBridgeEffects.EffectsEngine.start",
                 "CraftBridgeEffects.EffectsEngine.requestJSON",
                 "CraftBridgeEffects.EffectsEngine.mcp",
@@ -50,6 +50,7 @@ import Testing
                 "CraftBridgeEffects.EffectsEngine.jobJSON",
                 "CraftBridgeEffects.EffectsEngine.recovery",
                 "CraftBridgeEffects.EffectsEngine.shutDown",
+                "CraftBridgeEffects.EffectsEngine.listenForTasks",
                 // What the start's own default arguments and the engine's type need.
                 "CraftBridge.BackgroundPolicy.default.unsafeMutableAddressor",
                 "type metadata accessor for CraftBridgeEffects.EffectsEngine",

@@ -3,6 +3,7 @@
 ## 0.14.0
 
 - Built against CraftBridge `99d5677b873c`, moved from `6b44b5942f36`. The API surface changed: 0 added, 0 removed, 7 changed, 1 breaking; the next release is a major version.
+- A document reads a background task that lands by the engine's own word: a transport whose engine tells it is a `TaskTellingTransport`, as the native one is, and each word asks for one round, `TasksMissed` among them. The document no longer reads the jobs alone every 100 ms while a task runs, and holds no timer. The plugin's Swift hands the door the parent's `listenForTasks`.
 
 ## 0.13.0
 

@@ -1,0 +1,241 @@
+import CraftBridge
+import Flutter
+import Foundation
+import Testing
+
+@testable import Runner
+@testable import dart_craft
+
+/// The noun `TellsTasks` registers under.
+private let tellsTasksNoun = "tells-tasks"
+
+/// The noun of an engine that refuses the listener of its tasks.
+private let refusesListenerNoun = "refuses-the-listener"
+
+/// The noun of an engine whose plugin gave it no listener.
+private let firstFourNoun = "first-four-only"
+
+/// Engines several threads add to, the oldest first.
+private final class Engines<Engine>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: [Engine] = []
+
+    func add(_ engine: Engine) { lock.withLock { held.append(engine) } }
+    var all: [Engine] { lock.withLock { held } }
+}
+
+/// The stand-in engine, holding the listener of its background tasks the bridge hands it, as the parent's engine does.
+final class TellsTasks: BridgeEngine, @unchecked Sendable {
+    /// The engines started so far, the oldest first.
+    fileprivate static let started = Engines<TellsTasks>()
+
+    private let inner = StandInEngine()
+    private let lock = NSLock()
+    private var handler: TaskHandler?
+    private var handed = 0
+
+    /// How many listeners were handed over.
+    var listens: Int { lock.withLock { handed } }
+
+    /// Whether a listener is held.
+    var isListened: Bool { lock.withLock { handler != nil } }
+
+    func request(_ method: String, params: String) async throws -> String {
+        try await inner.request(method, params: params)
+    }
+    func mcp(_ line: String) async throws -> String? { try await inner.mcp(line) }
+    func recovery() throws -> EngineRecovery { try inner.recovery() }
+    func shutDown() async throws { try await inner.shutDown() }
+
+    func listenForTasks(_ handler: TaskHandler?) async throws {
+        lock.withLock {
+            handed += 1
+            self.handler = handler
+        }
+    }
+
+    /// Tells the listener `event`, from a thread of the engine's own, as the parent tells it between two calls.
+    func tell(_ event: TaskEvent) {
+        let handler = lock.withLock { self.handler }
+        let done = DispatchSemaphore(value: 0)
+        Thread {
+            handler?(event)
+            done.signal()
+        }.start()
+        done.wait()
+    }
+
+    /// Registers this engine under its noun.
+    static func register() {
+        EngineRegistry.register(tellsTasksNoun) { _, _ in
+            let engine = TellsTasks()
+            started.add(engine)
+            return engine
+        }
+    }
+}
+
+/// An engine that refuses the listener of its tasks, as an engine that has been shut down does.
+private final class RefusesTheListener: BridgeEngine, @unchecked Sendable {
+    static let started = Engines<StandInEngine>()
+
+    private let inner = StandInEngine()
+
+    init() { Self.started.add(inner) }
+
+    func request(_ method: String, params: String) async throws -> String {
+        try await inner.request(method, params: params)
+    }
+    func mcp(_ line: String) async throws -> String? { try await inner.mcp(line) }
+    func recovery() throws -> EngineRecovery { try inner.recovery() }
+    func shutDown() async throws { try await inner.shutDown() }
+    func listenForTasks(_ handler: TaskHandler?) async throws {
+        throw CraftError.Io(detail: "the engine has been shut down")
+    }
+}
+
+/// What a listener handed to a door was told, from the engine's thread.
+private final class Told: @unchecked Sendable {
+    private let lock = NSLock()
+    private var events: [TaskEvent] = []
+    private var listeners: [TaskHandler?] = []
+
+    func add(_ event: TaskEvent) { lock.withLock { events.append(event) } }
+    func held(_ listener: TaskHandler?) { lock.withLock { listeners.append(listener) } }
+    var all: [TaskEvent] { lock.withLock { events } }
+    var handed: [TaskHandler?] { lock.withLock { listeners } }
+}
+
+/// The words of an engine's background tasks, on the bridge's native side.
+@Suite(.serialized) struct TasksTests: HostTesting {
+    private let heard = RecordingSink<TaskEventMessage>()
+    private let sender = TaskEventSender()
+    private let record = #"{"id":"task:1","kind":"import","status":"done"}"#
+
+    init() {
+        sender.onListen(withArguments: nil, sink: heard.sink)
+        TellsTasks.register()
+    }
+
+    private func landed(_ handle: Int64, _ text: String) -> TaskEventMessage {
+        TaskEventMessage(handle: handle, landed: FlutterStandardTypedData(bytes: Data(text.utf8)))
+    }
+
+    /// Waits on the sink for the words the test waited for, within the bound every wait here carries.
+    private func heardWords(_ predicate: @escaping @Sendable ([TaskEventMessage]) -> Bool) async throws {
+        try await bounded("the words the test waited for") { await heard.awaitEvents(predicate) }
+    }
+
+    @Test func anEngineIsListenedToAsItStartsAndEachWordItTellsIsSentUnderItsHandleInOrder() async throws {
+        let host = host(tasks: sender)
+        let before = TellsTasks.started.all.count
+        let handle = try await host.startEngine(noun: tellsTasksNoun, options: options)
+        let engine = try #require(TellsTasks.started.all.dropFirst(before).first)
+        #expect(engine.listens == 1)
+        #expect(engine.isListened)
+        engine.tell(.missed)
+        engine.tell(.landed(record: record))
+        engine.tell(.landed(record: #"{"id":"task:2"}"#))
+        try await heardWords { $0.count == 3 }
+        #expect(
+            heard.events == [
+                TaskEventMessage(handle: handle, landed: nil), landed(handle, record),
+                landed(handle, #"{"id":"task:2"}"#),
+            ])
+    }
+
+    @Test func everyWordIsSentOnTheMainThreadWhicheverThreadTheEngineTellsItOn() async throws {
+        let host = host(tasks: sender)
+        let before = TellsTasks.started.all.count
+        _ = try await host.startEngine(noun: tellsTasksNoun, options: options)
+        try #require(TellsTasks.started.all.dropFirst(before).first).tell(.landed(record: record))
+        try await heardWords { !$0.isEmpty }
+        #expect(heard.onMain == [true])
+    }
+
+    @Test func eachEnginesWordsNameItsOwnHandle() async throws {
+        let host = host(tasks: sender)
+        let before = TellsTasks.started.all.count
+        let first = try await host.startEngine(noun: tellsTasksNoun, options: options)
+        let second = try await host.startEngine(noun: tellsTasksNoun, options: options)
+        let engines = Array(TellsTasks.started.all.dropFirst(before))
+        engines[1].tell(.missed)
+        engines[0].tell(.missed)
+        try await heardWords { $0.count == 2 }
+        #expect(heard.events.map(\.handle) == [second, first])
+    }
+
+    @Test func wordsGoInTheOrderTheyWereToldWhateverOrderTheMainThreadRunsTheSendsIn() {
+        let time = ManualMain()
+        let one = TaskEventSender(main: { delay, work in time.post(delay, work) })
+        one.onListen(withArguments: nil, sink: heard.sink)
+        one.post(handle: 1, event: .landed(record: record))
+        one.post(handle: 1, event: .missed)
+        // The send posted last runs first: it takes every word that waits, the oldest first.
+        time.advanceNewestFirst()
+        #expect(heard.events == [landed(1, record), TaskEventMessage(handle: 1, landed: nil)])
+        #expect(time.delays == [0, 0])
+    }
+
+    @Test func aWordWithNobodyListeningIsDropped() {
+        let time = ManualMain()
+        let one = TaskEventSender(main: { delay, work in time.post(delay, work) })
+        one.post(handle: 1, event: .missed)
+        time.advance()
+        one.onListen(withArguments: nil, sink: heard.sink)
+        one.post(handle: 1, event: .landed(record: record))
+        time.advance()
+        one.onCancel(withArguments: nil)
+        one.post(handle: 1, event: .missed)
+        time.advance()
+        #expect(heard.events == [landed(1, record)])
+    }
+
+    @Test func anEngineThatRefusesTheListenerIsEndedAndItsStartFailsAsItRefused() async throws {
+        EngineRegistry.register(refusesListenerNoun) { _, _ in RefusesTheListener() }
+        let host = host(tasks: sender)
+        let before = RefusesTheListener.started.all.count
+        let refused = await failure { _ = try await host.startEngine(noun: refusesListenerNoun, options: self.options) }
+        #expect(refused?.code == "io")
+        #expect(RefusesTheListener.started.all.dropFirst(before).map(\.shutDownCalls) == [1])
+        #expect(try await host.runningEngines().isEmpty)
+    }
+
+    @Test func anEngineWhosePluginGaveItNoListenerStartsAndTellsNothing() async throws {
+        EngineRegistry.register(firstFourNoun) { _, _ in FirstFourOnly() }
+        let host = host(tasks: sender)
+        let handle = try await host.startEngine(noun: firstFourNoun, options: options)
+        #expect(try await host.runningEngines().map(\.handle) == [handle])
+        try await bounded("the main queue going quiet") {
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        }
+        #expect(heard.events.isEmpty)
+    }
+
+    @Test func theDoorHandsTheListenerToTheParentsOwnAndTakesItAway() async throws {
+        let told = Told()
+        let refused = CraftError.Internal(detail: "a call the test did not expect")
+        let engine = ParentEngineDoor(
+            request: { _, _ in throw refused }, mcp: { _ in throw refused }, frame: { _, _ in throw refused },
+            job: { _, _, _ in throw refused }, recovery: { throw refused }, shutDown: { throw refused },
+            listenForTasks: { told.held($0) }
+        ).asBridgeEngine()
+        try await engine.listenForTasks { told.add($0) }
+        let listener = try #require(told.handed.first ?? nil)
+        listener(.landed(record: record))
+        listener(.missed)
+        #expect(told.all == [.landed(record: record), .missed])
+        try await engine.listenForTasks(nil)
+        #expect(told.handed.count == 2)
+        #expect(told.handed.last.map { $0 == nil } == true)
+    }
+
+    @Test func aDoorMadeWithNoListenerListensToNothingAndRefusesNothing() async throws {
+        let refused = CraftError.Internal(detail: "a call the test did not expect")
+        let engine = ParentEngineDoor(
+            request: { _, _ in throw refused }, mcp: { _ in throw refused }, frame: { _, _ in throw refused },
+            job: { _, _, _ in throw refused }, recovery: { throw refused }, shutDown: { throw refused }
+        ).asBridgeEngine()
+        try await engine.listenForTasks { _ in }
+    }
+}

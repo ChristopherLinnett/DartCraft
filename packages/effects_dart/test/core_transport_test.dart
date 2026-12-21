@@ -266,6 +266,25 @@ void main() {
     );
   });
 
+  test('the words of the engine\'s background tasks are the core engine\'s, '
+      'and no other engine\'s', () async {
+    final CoreTransport transport = await CoreTransport.start();
+    final List<TaskEvent> heard = <TaskEvent>[];
+    transport.tasks.listen(heard.add);
+    await host.reportTask(8, const TasksMissed());
+    await host.reportTask(7, const TaskLanded(<String, Object?>{'id': 't'}));
+    await host.reportTask(7, const TasksMissed());
+    await pumpEventQueue();
+    expect(heard, <Matcher>[
+      isA<TaskLanded>().having(
+        (TaskLanded word) => word.record,
+        'record',
+        <String, Object?>{'id': 't'},
+      ),
+      isA<TasksMissed>(),
+    ]);
+  });
+
   group('a job', () {
     test('is started as the method and its parameters, reports how far it has '
         'got, and ends with its answer', () async {

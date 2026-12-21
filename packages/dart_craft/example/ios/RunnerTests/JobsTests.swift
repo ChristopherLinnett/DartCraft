@@ -78,7 +78,7 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
 
 /// The job a long call is, on the bridge's native side, with the stand-in engine.
 @Suite struct JobsTests: HostTesting {
-    private let heard = RecordingSink()
+    private let heard = RecordingSink<JobEventMessage>()
     private let sender = JobEventSender()
 
     init() {
@@ -134,7 +134,7 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
     /// Waits on a sink for the events the test waited for, within the bound every wait here carries: an event
     /// that never comes fails the test named for it, and the run goes on.
     private func heardEvents(
-        _ sink: RecordingSink, _ predicate: @escaping @Sendable ([JobEventMessage]) -> Bool
+        _ sink: RecordingSink<JobEventMessage>, _ predicate: @escaping @Sendable ([JobEventMessage]) -> Bool
     ) async throws {
         try await bounded("the events the test waited for") { await sink.awaitEvents(predicate) }
     }
@@ -480,7 +480,7 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         try await heardEvents(heard) { !$0.isEmpty }
         // Nobody listens while Dart restarts; then the new Dart does.
         sender.onCancel(withArguments: nil)
-        let again = RecordingSink()
+        let again = RecordingSink<JobEventMessage>()
         sender.onListen(withArguments: nil, sink: again.sink)
         // The reports that come after the restart are the new sink's, each opened by the test and waited for.
         gate.open(to: 2)

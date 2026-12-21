@@ -23,8 +23,8 @@ struct ParentJob: Sendable {
 
 /// The parent's generic engine door: the six calls of a CraftBridge engine that carry any of its methods, each over
 /// the types of the parent's core module and over nothing of a Craft app's, and the three that carry JSON carry it as
-/// text. A Craft plugin hands its engine's six methods over here as they are, and `asBridgeEngine()` answers the
-/// engine the bridge calls.
+/// text, and the seventh, which hands a listener the words of the engine's background tasks. A Craft plugin hands its
+/// engine's seven methods over here as they are, and `asBridgeEngine()` answers the engine the bridge calls.
 ///
 /// This is a value, not a protocol the plugin's engine conforms to: a conformance of a type of the parent's to a
 /// protocol of this package is a retroactive one, which the parent's own swift-format refuses.
@@ -45,6 +45,8 @@ public struct ParentEngineDoor: Sendable {
     public typealias RecoveryCall = @Sendable () throws -> Recovery
     /// Ends the engine.
     public typealias ShutDownCall = @Sendable () async throws -> Void
+    /// Hands a listener each word of the engine's background tasks from now on, in place of the one handed so far.
+    public typealias ListenCall = @Sendable (_ handler: TaskHandler?) async throws -> Void
 
     /// `JobCall`, answering the value a test can make.
     typealias ParentJobCall =
@@ -57,21 +59,24 @@ public struct ParentEngineDoor: Sendable {
     let job: ParentJobCall
     let recovery: RecoveryCall
     let shutDown: ShutDownCall
+    let listenForTasks: ListenCall?
 
-    /// A door made of the engine's six calls.
+    /// A door made of the engine's seven calls. One made with no `listenForTasks`, as a plugin written before the door
+    /// had it makes one, is of an engine that tells of no task.
     public init(
         request: @escaping RequestCall, mcp: @escaping McpCall, frame: @escaping FrameCall, job: @escaping JobCall,
-        recovery: @escaping RecoveryCall, shutDown: @escaping ShutDownCall
+        recovery: @escaping RecoveryCall, shutDown: @escaping ShutDownCall, listenForTasks: ListenCall? = nil
     ) {
         self.init(
             request: request, mcp: mcp, frame: frame, parentJob: { try await ParentJob(job($0, $1, $2)) },
-            recovery: recovery, shutDown: shutDown)
+            recovery: recovery, shutDown: shutDown, listenForTasks: listenForTasks)
     }
 
     /// A door whose jobs are `ParentJob`s, which is what a test stands in for the parent's with.
     init(
         request: @escaping RequestCall, mcp: @escaping McpCall, frame: @escaping FrameCall,
-        parentJob: @escaping ParentJobCall, recovery: @escaping RecoveryCall, shutDown: @escaping ShutDownCall
+        parentJob: @escaping ParentJobCall, recovery: @escaping RecoveryCall, shutDown: @escaping ShutDownCall,
+        listenForTasks: ListenCall? = nil
     ) {
         self.request = request
         self.mcp = mcp
@@ -79,6 +84,7 @@ public struct ParentEngineDoor: Sendable {
         self.job = parentJob
         self.recovery = recovery
         self.shutDown = shutDown
+        self.listenForTasks = listenForTasks
     }
 
     /// The engine as the bridge calls it, holding what the two sides differ in, once for every Craft plugin:
@@ -91,7 +97,8 @@ public struct ParentEngineDoor: Sendable {
     ///   no copy of its pixels.
     /// - **A job.** Starts the parent's job with `progress` passed through, and awaits its answer. Cancelling the
     ///   task that awaits cancels the parent's job, and the call ends as that job does.
-    /// - **Recovery,** field by field; **shutDown** and **mcp** as they are.
+    /// - **Recovery,** field by field; **shutDown**, **mcp** and **listenForTasks** as they are, and a door with no
+    ///   `listenForTasks` listens to nothing.
     /// - **Errors.** Whatever the door throws is rethrown unchanged.
     public func asBridgeEngine() -> any BridgeEngine {
         DoorEngine(door: self)
@@ -165,6 +172,10 @@ extension DoorCalls {
 
     func shutDown() async throws {
         try await door.shutDown()
+    }
+
+    func listenForTasks(_ handler: TaskHandler?) async throws {
+        try await door.listenForTasks?(handler)
     }
 
     func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String {

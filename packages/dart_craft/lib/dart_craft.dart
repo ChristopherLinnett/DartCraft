@@ -15,3 +15,4 @@ export 'src/json_values.dart';
 export 'src/preview.dart' hide Previews;
 export 'src/progress.dart';
 export 'src/recovery.dart' hide carriedRecovery;
+export 'src/tasks.dart' show TaskEvent, TaskLanded, TasksMissed;

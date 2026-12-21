@@ -79,6 +79,11 @@ so an app whose listing of another engine failed finds the end of every export o
 closes when its result arrives. A cancel is handed to the call that runs the job: `CraftJob.cancel` says how the job
 then ends, moment by moment.
 
+A background task an engine runs with no call of the app's, such as an import, lands by itself: the engine applies it
+to its document and says so. `engine.tasks` hears each word from the moment it is listened to, a `TaskLanded` with the
+engine's record of the task, or `TasksMissed` where so many landed at once that some may have gone untold; an app that
+keeps anything of the document reads it again when told, and polls for nothing.
+
 ### What ends what
 
 | What happens | Engines | Jobs | Previews | Frames held as bytes |
@@ -248,15 +253,16 @@ void main() {
 }
 ```
 
-- **Scripting.** `onStart`, `onRunning`, `onRequest`, `onMcp`, `onRecovery`, `onShutDown`, `onJob`, `onCancel`, `onJobs`,
-  `onHeldJob` and `onFrame` each take a closure that is handed the call and answers it, at once or from a future. A reply
-  is the engine's own JSON text. A `CraftException` the closure throws is the refusal the call fails with, such as
-  `throw const NotFoundException('layer 3', message: 'not found: layer 3')`. `reportProgress` reports how far a job has
-  got. A call with no script answers nothing, as in an app with no native side. The calls of a preview are scripted the
-  same way: `onPreviewCreate` answers the texture made, `onPreviewShow` the frame a show draws, `onPreviewPlay` when a
-  play started, `onPreviewSize` the size in use, and `onPreviewStop`, `onPreviewShown` and `onPreviewEnd` when their call
-  is answered. `reportPreview` tells what the native side tells unasked: where the preview stands, a later frame of a
-  play, the counts, the size in use.
+- **Scripting.** `onStart`, `onRunning`, `onRequest`, `onMcp`, `onRecovery`, `onShutDown`, `onJob`, `onCancel`,
+  `onJobs`, `onHeldJob` and `onFrame` each take a closure that is handed the call and answers it, at once or from a
+  future. A reply is the engine's own JSON text. A `CraftException` the closure throws is the refusal the call fails
+  with, such as `throw const NotFoundException('layer 3', message: 'not found: layer 3')`. `reportProgress` reports how
+  far a job has got, and `reportTask` tells a word of an engine's background tasks. A call with no script answers
+  nothing, as in an app with no native side. The calls of a preview are scripted the same way: `onPreviewCreate` answers
+  the texture made, `onPreviewShow` the frame a show draws, `onPreviewPlay` when a play started, `onPreviewSize` the
+  size in use, and `onPreviewStop`, `onPreviewShown` and `onPreviewEnd` when their call is answered. `reportPreview`
+  tells what the native side tells unasked: where the preview stands, a later frame of a play, the counts, the size in
+  use.
 - **Reading.** `starts`, `requests`, `mcpLines`, `jobs`, `frames`, `cancels`, `recoveries` and `shutDowns` hold every call
   of their kind, in order: its parameters as the JSON text that crossed, its handle, its job. `previewCreates`,
   `previewShows`, `previewPlays`, `previewStops`, `previewShownCalls`, `previewSizes` and `previewEnds` hold those of

@@ -10,6 +10,7 @@ import 'engine_job.dart';
 import 'engine_platforms.dart';
 import 'engine_transport.dart';
 import 'preview_transport.dart';
+import 'task_telling_transport.dart';
 
 /// The engine `dart_craft` holds natively, as the transport an `EffectsEngine` sends through.
 ///
@@ -17,7 +18,8 @@ import 'preview_transport.dart';
 /// one writer of the JSON that crosses, the decode rule of a reply and of an MCP line, and the
 /// typed failure of everything the native side refuses are the core's, and are not written again
 /// here.
-final class CoreTransport implements EngineTransport, PreviewingTransport {
+final class CoreTransport
+    implements EngineTransport, PreviewingTransport, TaskTellingTransport {
   /// The transport of [_engine], an engine the core started.
   const CoreTransport(this._engine);
 
@@ -97,6 +99,9 @@ final class CoreTransport implements EngineTransport, PreviewingTransport {
   @override
   Future<PreviewController> startPreview({required ui.Size pixelSize}) =>
       PreviewController.create(_engine, pixelSize: pixelSize);
+
+  @override
+  Stream<TaskEvent> get tasks => _engine.tasks;
 
   @override
   Future<Recovery> recovery() => _engine.recovery();

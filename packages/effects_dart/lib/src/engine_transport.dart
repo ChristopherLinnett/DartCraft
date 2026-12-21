@@ -14,7 +14,8 @@ import 'engine_job.dart';
 ///
 /// `dart_craft`'s engine is adapted to this interface; an app's own tests, and a UI library built
 /// on `effects_dart`, stand in a transport of their own to run an `EffectsEngine` with no engine.
-/// A transport whose engine can be previewed is a `PreviewingTransport` beside it.
+/// A transport whose engine can be previewed is a `PreviewingTransport` beside it, and one whose
+/// engine tells when its background tasks land is a `TaskTellingTransport`.
 ///
 /// A transport must pass on the engine's replies as they are, and a document reads the project's
 /// identity from them: every reply of the tools `get_state` and `get_project` carries

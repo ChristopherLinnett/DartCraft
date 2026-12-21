@@ -1254,6 +1254,54 @@ class PreviewEventMessage {
   }
 }
 
+/// One word an engine said of its background tasks, naming the engine by its handle: a task that landed, with the
+/// record the engine keeps of it as UTF-8 JSON, or, with no record, that tasks may have landed untold.
+class TaskEventMessage {
+  TaskEventMessage({required this.handle, this.landed});
+
+  int handle;
+
+  Uint8List? landed;
+
+  List<Object?> _toList() {
+    return <Object?>[handle, landed];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static TaskEventMessage decode(Object result) {
+    result as List<Object?>;
+    return TaskEventMessage(
+      handle: result[0]! as int,
+      landed: result[1] as Uint8List?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! TaskEventMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(handle, other.handle) &&
+        _deepEquals(landed, other.landed);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'TaskEventMessage(handle: $handle, landed: $landed)';
+  }
+}
+
 /// A Dart isolate as the native side knows it: the number every call of it that can be answered with native memory
 /// names, and where the two C functions are that say what became of that memory.
 ///
@@ -1394,8 +1442,11 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PreviewEventMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is BlockSessionMessage) {
+    } else if (value is TaskEventMessage) {
       buffer.putUint8(152);
+      writeValue(buffer, value.encode());
+    } else if (value is BlockSessionMessage) {
+      buffer.putUint8(153);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1456,6 +1507,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 151:
         return PreviewEventMessage.decode(readValue(buffer)!);
       case 152:
+        return TaskEventMessage.decode(readValue(buffer)!);
+      case 153:
         return BlockSessionMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1507,6 +1560,27 @@ Stream<PreviewEventMessage> previewEvents({String instanceName = ''}) {
   );
   return previewEventsChannel.receiveBroadcastStream().map((dynamic event) {
     return event as PreviewEventMessage;
+  });
+}
+
+/// Every word of every engine's background tasks, in the order each engine said them, each naming its engine.
+///
+/// Returns a broadcast [Stream] of events from the `taskEvents` event channel.
+///
+/// Each call to this method creates a new [EventChannel], so it should
+/// not be called multiple times for the same `instanceName`. To deliver
+/// events to multiple listeners, call this method once and listen to the
+/// returned broadcast stream multiple times instead.
+Stream<TaskEventMessage> taskEvents({String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel taskEventsChannel = EventChannel(
+    'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.taskEvents$instanceName',
+    pigeonMethodCodec,
+  );
+  return taskEventsChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as TaskEventMessage;
   });
 }
 

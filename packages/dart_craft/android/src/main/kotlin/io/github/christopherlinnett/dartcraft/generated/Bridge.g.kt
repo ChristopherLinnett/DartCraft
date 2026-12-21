@@ -1274,6 +1274,52 @@ data class PreviewEventMessage (
 }
 
 /**
+ * One word an engine said of its background tasks, naming the engine by its handle: a task that landed, with the
+ * record the engine keeps of it as UTF-8 JSON, or, with no record, that tasks may have landed untold.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class TaskEventMessage (
+  val handle: Long,
+  val landed: ByteArray? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): TaskEventMessage {
+      val handle = pigeonVar_list[0] as Long
+      val landed = pigeonVar_list[1] as ByteArray?
+      return TaskEventMessage(handle, landed)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      handle,
+      landed,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as TaskEventMessage
+    return BridgePigeonUtils.deepEquals(this.handle, other.handle) && BridgePigeonUtils.deepEquals(this.landed, other.landed)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.handle)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.landed)
+    return result
+  }
+  override fun toString(): String {
+    return "TaskEventMessage(handle=$handle, landed=${landed?.contentToString()})"
+  }
+}
+
+/**
  * A Dart isolate as the native side knows it: the number every call of it that can be answered with native memory
  * names, and where the two C functions are that say what became of that memory.
  *
@@ -1454,6 +1500,11 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
       }
       152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          TaskEventMessage.fromList(it)
+        }
+      }
+      153.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           BlockSessionMessage.fromList(it)
         }
       }
@@ -1554,8 +1605,12 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is BlockSessionMessage -> {
+      is TaskEventMessage -> {
         stream.write(152)
+        writeValue(stream, value.toList())
+      }
+      is BlockSessionMessage -> {
+        stream.write(153)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1690,6 +1745,51 @@ abstract class PreviewEventsStreamHandler : BridgePigeonEventChannelWrapper<Prev
 
   // Implement methods from BridgePigeonEventChannelWrapper
   override fun onListen(p0: Any?, sink: PigeonEventSink<PreviewEventMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class TaskEventsEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.dart_craft.CraftBridgeEvents.taskEvents"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, BridgePigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: TaskEventsStreamHandler?) {
+    val internalHandler = streamHandler?.let { BridgePigeonStreamHandler<TaskEventMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class TaskEventsStreamHandler : BridgePigeonEventChannelWrapper<TaskEventMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: TaskEventsStreamHandler, instanceName: String = ""): TaskEventsEventChannel {
+      val channel = TaskEventsEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from BridgePigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<TaskEventMessage>) {}
 
   override fun onCancel(p0: Any?) {}
 }

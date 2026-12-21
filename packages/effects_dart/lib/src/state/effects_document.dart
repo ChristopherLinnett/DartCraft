@@ -73,18 +73,21 @@ enum RefreshOutcome {
 /// no document in front of them: what is done through one of those is read by no round until
 /// [refresh] is asked for.
 ///
-/// **Every call goes through [engine].** The engine pushes nothing, so the document reads again
-/// after every call an app makes that can change it: `exec`, `run`, `set`, `replay`, any `mcp`
-/// line and the start of an export, whether the call succeeded or failed. An export is followed
-/// by one more read when it ends. The bridge's own reads, `props`, `get` and `timings`, change
-/// nothing and are followed by no read, and neither is `recovery`, which only tells back what the
-/// engine's start did. An app that changes the document some other way calls [refresh].
+/// **Every call goes through [engine].** The document reads again after every call an app makes
+/// that can change it: `exec`, `run`, `set`, `replay`, any `mcp` line and the start of an export,
+/// whether the call succeeded or failed. An export is followed by one more read when it ends. The
+/// bridge's own reads, `props`, `get` and `timings`, change nothing and are followed by no read,
+/// and neither is `recovery`, which only tells back what the engine's start did. The one change
+/// no call brings is a background task that lands, which the engine applies by itself and tells
+/// of: each such word of a `TaskTellingTransport`'s is followed by a read too, the word that tasks
+/// may have landed untold among them. An app that changes the document some other way calls
+/// [refresh].
 ///
 /// **A read is one round, and rounds never pile up.** A round is one line to the engine that reads
 /// the jobs, the editor's state and the history, and then each slice that has a listener. One round
 /// runs at a time and exactly one more waits behind it, however many calls are answered meanwhile,
-/// so a burst of calls ends with one round that reads once for all of them. There is no timer
-/// between a call and its round; the one wait is between two reads of the jobs while a task runs.
+/// so a burst of calls ends with one round that reads once for all of them. There is no timer:
+/// nothing is read between a call and its round, nor while a task runs and nothing is called.
 ///
 /// **State is slices.** Each is a [DocumentSlice]: a `ValueListenable` of an immutable value,
 /// read only while it is listened to, whose listeners are called only when its value changed.
