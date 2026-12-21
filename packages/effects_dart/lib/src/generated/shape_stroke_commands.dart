@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `shape.stroke` commands.
 final class ShapeStrokeCommands {
@@ -57,6 +58,44 @@ final class ShapeStrokeCommands {
     extra: extra,
   );
 
+  /// Stroke Taper. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, prop?: stroke uid, units?: pixels|percent, startLength?, endLength?, startWidth? (%), endWidth? (%), startEase? (%), endEase? (%)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [prop]: The key `prop`: prop?: stroke uid
+  /// - [units]: The key `units`: units?: pixels|percent
+  /// - [startLength]: The key `startLength`: startLength?
+  /// - [endLength]: The key `endLength`: endLength?
+  /// - [startWidth]: The key `startWidth`: startWidth? (%)
+  /// - [endWidth]: The key `endWidth`: endWidth? (%)
+  /// - [startEase]: The key `startEase`: startEase? (%)
+  /// - [endEase]: The key `endEase`: endEase? (%)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep taperStep({
+    Object? layer,
+    Object? prop,
+    ShapeStrokeTaperUnits? units,
+    Object? startLength,
+    Object? endLength,
+    num? startWidth,
+    num? endWidth,
+    num? startEase,
+    num? endEase,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shape.stroke.taper', <String, Object?>{
+    'layer': layer,
+    'prop': prop,
+    'units': units,
+    'startLength': startLength,
+    'endLength': endLength,
+    'startWidth': startWidth,
+    'endWidth': endWidth,
+    'startEase': startEase,
+    'endEase': endEase,
+  }, extra: extra);
+
   /// Stroke Wave.
   ///
   /// The engine describes its parameters as: {layer?, prop?: stroke uid, amount? (%), units?: pixels|cycles, wavelength?, cycles?, phase? (°)}
@@ -94,6 +133,38 @@ final class ShapeStrokeCommands {
     },
     extra: extra,
   );
+
+  /// Stroke Wave. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, prop?: stroke uid, amount? (%), units?: pixels|cycles, wavelength?, cycles?, phase? (°)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [prop]: The key `prop`: prop?: stroke uid
+  /// - [amount]: The key `amount`: amount? (%)
+  /// - [units]: The key `units`: units?: pixels|cycles
+  /// - [wavelength]: The key `wavelength`: wavelength?
+  /// - [cycles]: The key `cycles`: cycles?
+  /// - [phase]: The key `phase`: phase? (°)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep waveStep({
+    Object? layer,
+    Object? prop,
+    num? amount,
+    ShapeStrokeWaveUnits? units,
+    Object? wavelength,
+    Object? cycles,
+    num? phase,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('shape.stroke.wave', <String, Object?>{
+    'layer': layer,
+    'prop': prop,
+    'amount': amount,
+    'units': units,
+    'wavelength': wavelength,
+    'cycles': cycles,
+    'phase': phase,
+  }, extra: extra);
 }
 
 /// The values the engine accepts for the key `units` of `shape.stroke.taper`.

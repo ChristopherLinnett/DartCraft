@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 import 'playback_settings_commands.dart';
 
 /// The `playback` commands.
@@ -35,6 +36,20 @@ final class PlaybackCommands {
     extra: extra,
   );
 
+  /// Audio. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?: include audio in previews}
+  ///
+  /// - [value]: The key `value`: value?: include audio in previews
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep audioStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('playback.audio', <String, Object?>{
+    'value': value,
+  }, extra: extra);
+
   /// Cache Frames When Idle.
   ///
   /// The engine describes its parameters as: {value?}
@@ -52,6 +67,20 @@ final class PlaybackCommands {
     <String, Object?>{'value': value},
     extra: extra,
   );
+
+  /// Cache Frames When Idle. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {value?}
+  ///
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cacheWhenIdleStep({
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('playback.cacheWhenIdle', <String, Object?>{
+    'value': value,
+  }, extra: extra);
 
   /// Scrub Audio.
   ///
@@ -71,6 +100,20 @@ final class PlaybackCommands {
     extra: extra,
   );
 
+  /// Scrub Audio. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {time? (s, default the current time)} — plays one frame of the comp's audio there (Ctrl/Cmd-drag the current time)
+  ///
+  /// - [time]: The key `time`: time? (s, default the current time)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep scrubAudioStep({
+    Object? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('playback.scrubAudio', <String, Object?>{
+    'time': time,
+  }, extra: extra);
+
   /// Play Current Preview.
   ///
   /// The engine describes its parameters as: {shortcut?: spacebar|shiftSpacebar|numpad0|shiftNumpad0|altNumpad0 (whose Preview panel options to use; default spacebar)}
@@ -88,6 +131,20 @@ final class PlaybackCommands {
     <String, Object?>{'shortcut': shortcut},
     extra: extra,
   );
+
+  /// Play Current Preview. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {shortcut?: spacebar|shiftSpacebar|numpad0|shiftNumpad0|altNumpad0 (whose Preview panel options to use; default spacebar)}
+  ///
+  /// - [shortcut]: The key `shortcut`: shortcut?: spacebar|shiftSpacebar|numpad0|shiftNumpad0|altNumpad0 (whose Preview panel options to use; default spacebar)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep toggleStep({
+    PlaybackToggleShortcut? shortcut,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('playback.toggle', <String, Object?>{
+    'shortcut': shortcut,
+  }, extra: extra);
 }
 
 /// The `playback` commands.

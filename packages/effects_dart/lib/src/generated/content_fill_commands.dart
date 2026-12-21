@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `contentFill` commands.
 final class ContentFillCommands {
@@ -47,6 +48,35 @@ final class ContentFillCommands {
     },
     extra: extra,
   );
+
+  /// Content-Aware Fill Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {method?: object|surface|edgeBlend, range?: workArea|entire, alphaExpansion? (px), lightingCorrection?: none|subtle|moderate|strong, referenceLayer?: layer|null, referenceTime? (s)}
+  ///
+  /// - [method]: The key `method`: method?: object|surface|edgeBlend
+  /// - [range]: The key `range`: range?: workArea|entire
+  /// - [alphaExpansion]: The key `alphaExpansion`: alphaExpansion? (px)
+  /// - [lightingCorrection]: The key `lightingCorrection`: lightingCorrection?: none|subtle|moderate|strong
+  /// - [referenceLayer]: The key `referenceLayer`: referenceLayer?: layer|null
+  /// - [referenceTime]: The key `referenceTime`: referenceTime? (s)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    ContentFillSetMethod? method,
+    ContentFillSetRange? range,
+    num? alphaExpansion,
+    ContentFillSetLightingCorrection? lightingCorrection,
+    Object? referenceLayer,
+    num? referenceTime,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('contentFill.set', <String, Object?>{
+    'method': method,
+    'range': range,
+    'alphaExpansion': alphaExpansion,
+    'lightingCorrection': lightingCorrection,
+    'referenceLayer': referenceLayer,
+    'referenceTime': referenceTime,
+  }, extra: extra);
 }
 
 /// The `contentFill` commands.

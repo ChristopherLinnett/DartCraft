@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `prefs` commands.
 final class PrefsCommands {
@@ -26,6 +27,20 @@ final class PrefsCommands {
     'key': key,
   }, extra: extra);
 
+  /// Get Setting. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {key?: e.g. general.undoLevels (omit for all settings)}
+  ///
+  /// - [key]: The key `key`: key?: e.g. general.undoLevels (omit for all settings)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep getStep({
+    Object? key,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prefs.get', <String, Object?>{
+    'key': key,
+  }, extra: extra);
+
   /// Open Settings.
   ///
   /// The engine describes its parameters as: {page?: general|startup|project|composition|previews|appearance|grids|labels|type|import|export|audio|disk|memory|video|3d|scripting}
@@ -41,6 +56,20 @@ final class PrefsCommands {
     'page': page,
   }, extra: extra);
 
+  /// Open Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {page?: general|startup|project|composition|previews|appearance|grids|labels|type|import|export|audio|disk|memory|video|3d|scripting}
+  ///
+  /// - [page]: The key `page`: page?: general|startup|project|composition|previews|appearance|grids|labels|type|import|export|audio|disk|memory|video|3d|scripting
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep openStep({
+    Object? page,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prefs.open', <String, Object?>{
+    'page': page,
+  }, extra: extra);
+
   /// Settings Pages.
   ///
   /// The engine describes its parameters as: {}
@@ -52,6 +81,20 @@ final class PrefsCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'prefs.pages',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Settings Pages. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pagesStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'prefs.pages',
     <String, Object?>{},
     extra: extra,
@@ -72,6 +115,20 @@ final class PrefsCommands {
     'page': page,
   }, extra: extra);
 
+  /// Reset Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {page?: general|labels|project|…}
+  ///
+  /// - [page]: The key `page`: page?: general|labels|project|…
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetStep({
+    Object? page,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prefs.reset', <String, Object?>{
+    'page': page,
+  }, extra: extra);
+
   /// Change Setting.
   ///
   /// The engine describes its parameters as: {key, value, values?: {key: value}}
@@ -88,6 +145,26 @@ final class PrefsCommands {
     Object? values,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prefs.set', <String, Object?>{
+    'key': key,
+    'value': value,
+    'values': values,
+  }, extra: extra);
+
+  /// Change Setting. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {key, value, values?: {key: value}}
+  ///
+  /// - [key]: The key `key`: key
+  /// - [value]: The key `value`: value
+  /// - [values]: The key `values`: values?: {key: value}
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setStep({
+    required Object key,
+    required Object value,
+    Object? values,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('prefs.set', <String, Object?>{
     'key': key,
     'value': value,
     'values': values,

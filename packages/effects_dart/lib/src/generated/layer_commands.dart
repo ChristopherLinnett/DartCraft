@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 import 'layer_mask_commands.dart';
 import 'layer_style_commands.dart';
 
@@ -59,6 +60,41 @@ final class LayerCommands {
         'anchor': anchor,
       }, extra: extra);
 
+  /// Add Footage to Comp. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item: id|name, time? (s, where the layer starts), index? (1-based stack position; default above the selected layer), position? (\[x, y\] comp px; default the centre), duration? (s, for a still), in? (s, the In point in comp time; default the start), out? (s, the Out point; default the end of the footage or the comp; in must be before out), anchor? (\[x, y\] layer px; default the centre)}
+  ///
+  /// - [item]: The key `item`: item: id|name
+  /// - [time]: The key `time`: time? (s, where the layer starts)
+  /// - [index]: The key `index`: index? (1-based stack position; default above the selected layer)
+  /// - [position]: The key `position`: position? (\[x, y\] comp px; default the centre)
+  /// - [duration]: The key `duration`: duration? (s, for a still)
+  /// - [in_]: The key `in`: in? (s, the In point in comp time; default the start)
+  /// - [out]: The key `out`: out? (s, the Out point; default the end of the footage or the comp; in must be before out)
+  /// - [anchor]: The key `anchor`: anchor? (\[x, y\] layer px; default the centre)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addItemStep({
+    required ItemReference item,
+    Object? time,
+    Object? index,
+    Object? position,
+    Object? duration,
+    Object? in_,
+    Object? out,
+    Object? anchor,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.addItem', <String, Object?>{
+    'item': item,
+    'time': time,
+    'index': index,
+    'position': position,
+    'duration': duration,
+    'in': in_,
+    'out': out,
+    'anchor': anchor,
+  }, extra: extra);
+
   /// Add Marker.
   ///
   /// The engine describes its parameters as: {layers?, time?, comment?}
@@ -80,6 +116,26 @@ final class LayerCommands {
     <String, Object?>{'layers': layers, 'time': time, 'comment': comment},
     extra: extra,
   );
+
+  /// Add Marker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, time?, comment?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [time]: The key `time`: time?
+  /// - [comment]: The key `comment`: comment?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addMarkerStep({
+    Object? layers,
+    Object? time,
+    Object? comment,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.addMarker', <String, Object?>{
+    'layers': layers,
+    'time': time,
+    'comment': comment,
+  }, extra: extra);
 
   /// New Mask.
   ///
@@ -112,6 +168,35 @@ final class LayerCommands {
         'mode': mode,
       }, extra: extra);
 
+  /// New Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, shape?: rect|ellipse|rounded|polygon|star, rect? \[x,y,w,h\] (layer space; a polygon or star fits its width), fitToLayer? (use the full image or video layer bounds instead of rect), roundness? (a rounded rectangle's corner radius in px; default 20), mode?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [shape]: The key `shape`: shape?: rect|ellipse|rounded|polygon|star
+  /// - [rect]: The key `rect`: rect? \[x,y,w,h\] (layer space; a polygon or star fits its width)
+  /// - [fitToLayer]: The key `fitToLayer`: fitToLayer? (use the full image or video layer bounds instead of rect)
+  /// - [roundness]: The key `roundness`: roundness? (a rounded rectangle's corner radius in px; default 20)
+  /// - [mode]: The key `mode`: mode?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addMaskStep({
+    Object? layer,
+    LayerAddMaskShape? shape,
+    Object? rect,
+    Object? fitToLayer,
+    Object? roundness,
+    Object? mode,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.addMask', <String, Object?>{
+    'layer': layer,
+    'shape': shape,
+    'rect': rect,
+    'fitToLayer': fitToLayer,
+    'roundness': roundness,
+    'mode': mode,
+  }, extra: extra);
+
   /// Add (Shape).
   ///
   /// The engine describes its parameters as: {layer?, kind: group|rect|ellipse|star|polygon|path|fill|stroke|gfill|gstroke|trim|repeater|round|offset|pucker|twist|zigzag|wiggle|wiggler|merge|frontColor|bevelColor|sideColor|backColor, group?: uid|path, paint?: bool} → {uid, path} (frontColor…backColor: the group's Front / Bevel / Side / Back item, which colours that surface of every extruded paint in the group in Advanced 3D; merge with paint: Mode Add, below the last path or group, with the Tools bar's Stroke and Fill below it if no paint is there)
@@ -141,6 +226,29 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Add (Shape). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, kind: group|rect|ellipse|star|polygon|path|fill|stroke|gfill|gstroke|trim|repeater|round|offset|pucker|twist|zigzag|wiggle|wiggler|merge|frontColor|bevelColor|sideColor|backColor, group?: uid|path, paint?: bool} → {uid, path} (frontColor…backColor: the group's Front / Bevel / Side / Back item, which colours that surface of every extruded paint in the group in Advanced 3D; merge with paint: Mode Add, below the last path or group, with the Tools bar's Stroke and Fill below it if no paint is there)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [kind]: The key `kind`: kind: group|rect|ellipse|star|polygon|path|fill|stroke|gfill|gstroke|trim|repeater|round|offset|pucker|twist|zigzag|wiggle|wiggler|merge|frontColor|bevelColor|sideColor|backColor
+  /// - [group]: The key `group`: group?: uid|path
+  /// - [paint]: The key `paint`: paint?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addShapeItemStep({
+    Object? layer,
+    required Object kind,
+    Object? group,
+    bool? paint,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.addShapeItem', <String, Object?>{
+    'layer': layer,
+    'kind': kind,
+    'group': group,
+    'paint': paint,
+  }, extra: extra);
+
   /// Animate Text.
   ///
   /// The engine describes its parameters as: {layer?, properties: \[anchor|position|scale|skew|rotation|opacity|transformAll|lineAnchor|lineSpacing|characterOffset|characterValue|blur|fillColor|fillHue|fillSaturation|fillBrightness|fillOpacity|strokeColor|strokeHue|strokeSaturation|strokeBrightness|strokeOpacity|strokeWidth|tracking|frontColor|bevelColor|sideColor|backColor|perChar3d\], name?}
@@ -163,6 +271,26 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Animate Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, properties: \[anchor|position|scale|skew|rotation|opacity|transformAll|lineAnchor|lineSpacing|characterOffset|characterValue|blur|fillColor|fillHue|fillSaturation|fillBrightness|fillOpacity|strokeColor|strokeHue|strokeSaturation|strokeBrightness|strokeOpacity|strokeWidth|tracking|frontColor|bevelColor|sideColor|backColor|perChar3d\], name?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [properties]: The key `properties`: properties: \[anchor|position|scale|skew|rotation|opacity|transformAll|lineAnchor|lineSpacing|characterOffset|characterValue|blur|fillColor|fillHue|fillSaturation|fillBrightness|fillOpacity|strokeColor|strokeHue|strokeSaturation|strokeBrightness|strokeOpacity|strokeWidth|tracking|frontColor|bevelColor|sideColor|backColor|perChar3d\]
+  /// - [name]: The key `name`: name?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addTextAnimatorStep({
+    Object? layer,
+    required Object properties,
+    Object? name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.addTextAnimator', <String, Object?>{
+    'layer': layer,
+    'properties': properties,
+    'name': name,
+  }, extra: extra);
+
   /// Add Property.
   ///
   /// The engine describes its parameters as: {layer?, animator?: uid|index (1-based; a uid match wins over an index), property: (see layer.addTextAnimator)}
@@ -180,6 +308,30 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'layer.addTextAnimatorProperty',
+    <String, Object?>{
+      'layer': layer,
+      'animator': animator,
+      'property': property,
+    },
+    extra: extra,
+  );
+
+  /// Add Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, animator?: uid|index (1-based; a uid match wins over an index), property: (see layer.addTextAnimator)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [animator]: The key `animator`: animator?: uid|index (1-based; a uid match wins over an index)
+  /// - [property]: The key `property`: property: (see layer.addTextAnimator)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addTextAnimatorPropertyStep({
+    Object? layer,
+    ItemReference? animator,
+    required Object property,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'layer.addTextAnimatorProperty',
     <String, Object?>{
       'layer': layer,
@@ -211,6 +363,26 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Add Text Selector. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, animator?: uid|index (1-based; a uid match wins over an index), kind: range|wiggly|expression}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [animator]: The key `animator`: animator?: uid|index (1-based; a uid match wins over an index)
+  /// - [kind]: The key `kind`: kind: range|wiggly|expression
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addTextSelectorStep({
+    Object? layer,
+    ItemReference? animator,
+    required LayerAddTextSelectorKind kind,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.addTextSelector', <String, Object?>{
+    'layer': layer,
+    'animator': animator,
+    'kind': kind,
+  }, extra: extra);
+
   /// Align Layers.
   ///
   /// The engine describes its parameters as: {edge: left|hcenter|right|top|vcenter|bottom, to?: composition|selection (default composition), layers?}
@@ -227,6 +399,26 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'layer.align', <String, Object?>{
+    'edge': edge,
+    'to': to,
+    'layers': layers,
+  }, extra: extra);
+
+  /// Align Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {edge: left|hcenter|right|top|vcenter|bottom, to?: composition|selection (default composition), layers?}
+  ///
+  /// - [edge]: The key `edge`: edge: left|hcenter|right|top|vcenter|bottom
+  /// - [to]: The key `to`: to?: composition|selection (default composition)
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep alignStep({
+    required LayerAlignEdge edge,
+    LayerAlignTo? to,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.align', <String, Object?>{
     'edge': edge,
     'to': to,
     'layers': layers,
@@ -264,6 +456,32 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Align Video to Data. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, data?: data footage id|name, key?: time field, videoStart?: ISO date-time | hh:mm:ss | timecode | seconds (default: file creation time), dataStart? (comp s of the first sample, 0)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [data]: The key `data`: data?: data footage id|name
+  /// - [key]: The key `key`: key?: time field
+  /// - [videoStart]: The key `videoStart`: videoStart?: ISO date-time | hh:mm:ss | timecode | seconds (default: file creation time)
+  /// - [dataStart]: The key `dataStart`: dataStart? (comp s of the first sample, 0)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep alignVideoToDataStep({
+    Object? layer,
+    Object? data,
+    Object? key,
+    Object? videoStart,
+    Object? dataStart,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.alignVideoToData', <String, Object?>{
+    'layer': layer,
+    'data': data,
+    'key': key,
+    'videoStart': videoStart,
+    'dataStart': dataStart,
+  }, extra: extra);
+
   /// Apply Text Animation Preset.
   ///
   /// The engine describes its parameters as: {layer?, preset: typewriter|fadeUpCharacters|bounceInWords|trackingIn|scramble|blurIn|jitter|dropInLines}
@@ -283,6 +501,23 @@ final class LayerCommands {
     <String, Object?>{'layer': layer, 'preset': preset},
     extra: extra,
   );
+
+  /// Apply Text Animation Preset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, preset: typewriter|fadeUpCharacters|bounceInWords|trackingIn|scramble|blurIn|jitter|dropInLines}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [preset]: The key `preset`: preset: typewriter|fadeUpCharacters|bounceInWords|trackingIn|scramble|blurIn|jitter|dropInLines
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyTextPresetStep({
+    Object? layer,
+    required LayerApplyTextPresetPreset preset,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.applyTextPreset', <String, Object?>{
+    'layer': layer,
+    'preset': preset,
+  }, extra: extra);
 
   /// Arrange.
   ///
@@ -309,6 +544,29 @@ final class LayerCommands {
         'above': above,
       }, extra: extra);
 
+  /// Arrange. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, to: front|forward|backward|back, index?, above?: layer}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [to]: The key `to`: to: front|forward|backward|back
+  /// - [index]: The key `index`: index?
+  /// - [above]: The key `above`: above?: layer
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep arrangeStep({
+    Object? layers,
+    required LayerArrangeTo to,
+    Object? index,
+    Object? above,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.arrange', <String, Object?>{
+    'layers': layers,
+    'to': to,
+    'index': index,
+    'above': above,
+  }, extra: extra);
+
   /// Auto-Orient.
   ///
   /// The engine describes its parameters as: {mode: off|alongPath|towardsCamera|towardsPointOfInterest, layers?}
@@ -328,6 +586,23 @@ final class LayerCommands {
     <String, Object?>{'mode': mode, 'layers': layers},
     extra: extra,
   );
+
+  /// Auto-Orient. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {mode: off|alongPath|towardsCamera|towardsPointOfInterest, layers?}
+  ///
+  /// - [mode]: The key `mode`: mode: off|alongPath|towardsCamera|towardsPointOfInterest
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep autoOrientStep({
+    required LayerAutoOrientMode mode,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.autoOrient', <String, Object?>{
+    'mode': mode,
+    'layers': layers,
+  }, extra: extra);
 
   /// Auto-trace.
   ///
@@ -375,6 +650,47 @@ final class LayerCommands {
     },
     extra: extra,
   );
+
+  /// Auto-trace. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, timeSpan?: currentFrame|workArea, channel?: alpha|red|green|blue|luminance, invert?, blur? (px, 1), tolerance? (px, 1), threshold? (%, 50), minimumArea? (px, 10), cornerRoundness? (%, 50), applyToNewLayer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [timeSpan]: The key `timeSpan`: timeSpan?: currentFrame|workArea
+  /// - [channel]: The key `channel`: channel?: alpha|red|green|blue|luminance
+  /// - [invert]: The key `invert`: invert?
+  /// - [blur]: The key `blur`: blur? (px, 1)
+  /// - [tolerance]: The key `tolerance`: tolerance? (px, 1)
+  /// - [threshold]: The key `threshold`: threshold? (%, 50)
+  /// - [minimumArea]: The key `minimumArea`: minimumArea? (px, 10)
+  /// - [cornerRoundness]: The key `cornerRoundness`: cornerRoundness? (%, 50)
+  /// - [applyToNewLayer]: The key `applyToNewLayer`: applyToNewLayer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep autoTraceStep({
+    Object? layer,
+    LayerAutoTraceTimeSpan? timeSpan,
+    LayerAutoTraceChannel? channel,
+    Object? invert,
+    Object? blur,
+    Object? tolerance,
+    Object? threshold,
+    Object? minimumArea,
+    Object? cornerRoundness,
+    Object? applyToNewLayer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.autoTrace', <String, Object?>{
+    'layer': layer,
+    'timeSpan': timeSpan,
+    'channel': channel,
+    'invert': invert,
+    'blur': blur,
+    'tolerance': tolerance,
+    'threshold': threshold,
+    'minimumArea': minimumArea,
+    'cornerRoundness': cornerRoundness,
+    'applyToNewLayer': applyToNewLayer,
+  }, extra: extra);
 
   /// Camera Settings.
   ///
@@ -435,6 +751,59 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Camera Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, name?, type?, preset?, zoom?, focalLength?, angleOfView?, dof?, focusDistance?, aperture?, fStop?, blurLevel?, position?, poi?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [name]: The key `name`: name?
+  /// - [type_]: The key `type`: type?
+  /// - [preset]: The key `preset`: preset?
+  /// - [zoom]: The key `zoom`: zoom?
+  /// - [focalLength]: The key `focalLength`: focalLength?
+  /// - [angleOfView]: The key `angleOfView`: angleOfView?
+  /// - [dof]: The key `dof`: dof?
+  /// - [focusDistance]: The key `focusDistance`: focusDistance?
+  /// - [aperture]: The key `aperture`: aperture?
+  /// - [fStop]: The key `fStop`: fStop?
+  /// - [blurLevel]: The key `blurLevel`: blurLevel?
+  /// - [position]: The key `position`: position?
+  /// - [poi]: The key `poi`: poi?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cameraSettingsStep({
+    Object? layer,
+    Object? name,
+    Object? type_,
+    Object? preset,
+    Object? zoom,
+    Object? focalLength,
+    Object? angleOfView,
+    Object? dof,
+    Object? focusDistance,
+    Object? aperture,
+    Object? fStop,
+    Object? blurLevel,
+    Object? position,
+    Object? poi,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.cameraSettings', <String, Object?>{
+    'layer': layer,
+    'name': name,
+    'type': type_,
+    'preset': preset,
+    'zoom': zoom,
+    'focalLength': focalLength,
+    'angleOfView': angleOfView,
+    'dof': dof,
+    'focusDistance': focusDistance,
+    'aperture': aperture,
+    'fStop': fStop,
+    'blurLevel': blurLevel,
+    'position': position,
+    'poi': poi,
+  }, extra: extra);
+
   /// Casts Shadows.
   ///
   /// The engine describes its parameters as: {layers?, value?}
@@ -455,6 +824,23 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Casts Shadows. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, value?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep castsShadowsStep({
+    Object? layers,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.castsShadows', <String, Object?>{
+    'layers': layers,
+    'value': value,
+  }, extra: extra);
+
   /// Center Anchor Point in Layer Content.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -473,6 +859,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Center Anchor Point in Layer Content. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep centerAnchorStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.centerAnchor', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Layer Channels.
   ///
   /// The engine describes its parameters as: {layer?} → {channels: \[name\], layers: \[{name, rgba: \[r, g, b, a channel\]}\]} — a multi-layer OpenEXR layer's channels (EXtractoR's red / green / blue / alpha take these names)
@@ -490,6 +890,20 @@ final class LayerCommands {
     <String, Object?>{'layer': layer},
     extra: extra,
   );
+
+  /// Layer Channels. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?} → {channels: \[name\], layers: \[{name, rgba: \[r, g, b, a channel\]}\]} — a multi-layer OpenEXR layer's channels (EXtractoR's red / green / blue / alpha take these names)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep channelsStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.channels', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
 
   /// Create.
   ///
@@ -511,6 +925,23 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Create. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d, layers?}
+  ///
+  /// - [op]: The key `op`: op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep createStep({
+    required LayerCreateOp op,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.create', <String, Object?>{
+    'op': op,
+    'layers': layers,
+  }, extra: extra);
+
   /// Delete All Markers.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -528,6 +959,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Delete All Markers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteAllMarkersStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.deleteAllMarkers', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Distribute Layers.
   ///
@@ -548,6 +993,23 @@ final class LayerCommands {
     <String, Object?>{'mode': mode, 'layers': layers},
     extra: extra,
   );
+
+  /// Distribute Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {mode: left|hcenter|right|top|vcenter|bottom (edges or centres), layers?}
+  ///
+  /// - [mode]: The key `mode`: mode: left|hcenter|right|top|vcenter|bottom (edges or centres)
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep distributeStep({
+    required LayerDistributeMode mode,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.distribute', <String, Object?>{
+    'mode': mode,
+    'layers': layers,
+  }, extra: extra);
 
   /// Enable Per-character 3D.
   ///
@@ -571,6 +1033,26 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Enable Per-character 3D. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, enabled?: bool, toggle?: bool}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [enabled]: The key `enabled`: enabled?: bool
+  /// - [toggle]: The key `toggle`: toggle?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep enablePerChar3DStep({
+    Object? layer,
+    bool? enabled,
+    bool? toggle,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.enablePerChar3D', <String, Object?>{
+    'layer': layer,
+    'enabled': enabled,
+    'toggle': toggle,
+  }, extra: extra);
+
   /// Enable Time Remapping.
   ///
   /// The engine describes its parameters as: {layers?, value?}
@@ -590,6 +1072,23 @@ final class LayerCommands {
     <String, Object?>{'layers': layers, 'value': value},
     extra: extra,
   );
+
+  /// Enable Time Remapping. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, value?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep enableTimeRemapStep({
+    Object? layers,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.enableTimeRemap', <String, Object?>{
+    'layers': layers,
+    'value': value,
+  }, extra: extra);
 
   /// Environment Layer.
   ///
@@ -611,6 +1110,23 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Environment Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, on?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [on]: The key `on`: on?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep environmentStep({
+    Object? layers,
+    Object? on,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.environment', <String, Object?>{
+    'layers': layers,
+    'on': on,
+  }, extra: extra);
+
   /// Enable/Disable Expressions.
   ///
   /// The engine describes its parameters as: {layers?, enabled: bool}
@@ -631,6 +1147,23 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Enable/Disable Expressions. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, enabled: bool}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [enabled]: The key `enabled`: enabled: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep expressionsStep({
+    Object? layers,
+    required bool enabled,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.expressions', <String, Object?>{
+    'layers': layers,
+    'enabled': enabled,
+  }, extra: extra);
+
   /// Extend Selection to Next Layer.
   ///
   /// The engine describes its parameters as: {}
@@ -647,6 +1180,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Extend Selection to Next Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep extendSelectionNextStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'layer.extendSelectionNext',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Extend Selection to Previous Layer.
   ///
   /// The engine describes its parameters as: {}
@@ -658,6 +1205,20 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'layer.extendSelectionPrevious',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Extend Selection to Previous Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep extendSelectionPreviousStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'layer.extendSelectionPrevious',
     <String, Object?>{},
     extra: extra,
@@ -683,6 +1244,23 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Frame Blending. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, mode: off|frameMix|pixelMotion}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [mode]: The key `mode`: mode: off|frameMix|pixelMotion
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep frameBlendingStep({
+    Object? layers,
+    required LayerFrameBlendingMode mode,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.frameBlending', <String, Object?>{
+    'layers': layers,
+    'mode': mode,
+  }, extra: extra);
+
   /// Freeze Frame.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -700,6 +1278,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Freeze Frame. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep freezeFrameStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.freezeFrame', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Freeze On Last Frame.
   ///
@@ -719,6 +1311,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Freeze On Last Frame. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep freezeOnLastFrameStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.freezeOnLastFrame', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Hide Other Video.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -736,6 +1342,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Hide Other Video. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep hideOtherVideoStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.hideOtherVideo', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Light Settings.
   ///
@@ -799,6 +1419,62 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Light Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, name?, kind?: Parallel|Spot|Point|Ambient|Environment (changing to Environment switches a Classic 3D comp to Advanced 3D), color?, intensity?, coneAngle?, coneFeather?, falloff?, radius?, falloffDistance?, castsShadows?, shadowDarkness?, shadowDiffusion?, position?, poi?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [name]: The key `name`: name?
+  /// - [kind]: The key `kind`: kind?: Parallel|Spot|Point|Ambient|Environment (changing to Environment switches a Classic 3D comp to Advanced 3D)
+  /// - [color]: The key `color`: color?
+  /// - [intensity]: The key `intensity`: intensity?
+  /// - [coneAngle]: The key `coneAngle`: coneAngle?
+  /// - [coneFeather]: The key `coneFeather`: coneFeather?
+  /// - [falloff]: The key `falloff`: falloff?
+  /// - [radius]: The key `radius`: radius?
+  /// - [falloffDistance]: The key `falloffDistance`: falloffDistance?
+  /// - [castsShadows]: The key `castsShadows`: castsShadows?
+  /// - [shadowDarkness]: The key `shadowDarkness`: shadowDarkness?
+  /// - [shadowDiffusion]: The key `shadowDiffusion`: shadowDiffusion?
+  /// - [position]: The key `position`: position?
+  /// - [poi]: The key `poi`: poi?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep lightSettingsStep({
+    Object? layer,
+    Object? name,
+    LayerLightSettingsKind? kind,
+    Object? color,
+    Object? intensity,
+    Object? coneAngle,
+    Object? coneFeather,
+    Object? falloff,
+    Object? radius,
+    Object? falloffDistance,
+    Object? castsShadows,
+    Object? shadowDarkness,
+    Object? shadowDiffusion,
+    Object? position,
+    Object? poi,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.lightSettings', <String, Object?>{
+    'layer': layer,
+    'name': name,
+    'kind': kind,
+    'color': color,
+    'intensity': intensity,
+    'coneAngle': coneAngle,
+    'coneFeather': coneFeather,
+    'falloff': falloff,
+    'radius': radius,
+    'falloffDistance': falloffDistance,
+    'castsShadows': castsShadows,
+    'shadowDarkness': shadowDarkness,
+    'shadowDiffusion': shadowDiffusion,
+    'position': position,
+    'poi': poi,
+  }, extra: extra);
+
   /// Lock Markers.
   ///
   /// The engine describes its parameters as: {layers?, value?}
@@ -819,6 +1495,23 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Lock Markers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, value?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep markersLockStep({
+    Object? layers,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.markersLock', <String, Object?>{
+    'layers': layers,
+    'value': value,
+  }, extra: extra);
+
   /// Move Layers 1 Frame Earlier.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -836,6 +1529,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Move Layers 1 Frame Earlier. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveEarlierStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.moveEarlier', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Move Layers 10 Frames Earlier.
   ///
@@ -855,6 +1562,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Move Layers 10 Frames Earlier. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveEarlier10Step({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.moveEarlier10', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Move Layer In Point to Beginning of Comp.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -872,6 +1593,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Move Layer In Point to Beginning of Comp. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveInToStartStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.moveInToStart', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Move Layers 1 Frame Later.
   ///
@@ -891,6 +1626,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Move Layers 1 Frame Later. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveLaterStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.moveLater', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Move Layers 10 Frames Later.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -909,6 +1658,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Move Layers 10 Frames Later. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveLater10Step({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.moveLater10', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Move Layer Out Point to End of Comp.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -926,6 +1689,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Move Layer Out Point to End of Comp. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveOutToEndStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.moveOutToEnd', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// 3D Primitive.
   ///
@@ -995,6 +1772,68 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// 3D Primitive. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind: cube|sphere|plane|torus|cone|cylinder, name?, width?, height?, depth?, radius?, tubeRadius?, segments?, rings?, position? \[x,y,z\], baseColor?, metallic?, roughness?, emissive?, castsShadows?, acceptsShadows?, acceptsLights?}; switches a Classic 3D comp to Advanced 3D
+  ///
+  /// - [kind]: The key `kind`: kind: cube|sphere|plane|torus|cone|cylinder
+  /// - [name]: The key `name`: name?
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [depth]: The key `depth`: depth?
+  /// - [radius]: The key `radius`: radius?
+  /// - [tubeRadius]: The key `tubeRadius`: tubeRadius?
+  /// - [segments]: The key `segments`: segments?
+  /// - [rings]: The key `rings`: rings?
+  /// - [position]: The key `position`: position? \[x,y,z\]
+  /// - [baseColor]: The key `baseColor`: baseColor?
+  /// - [metallic]: The key `metallic`: metallic?
+  /// - [roughness]: The key `roughness`: roughness?
+  /// - [emissive]: The key `emissive`: emissive?
+  /// - [castsShadows]: The key `castsShadows`: castsShadows?
+  /// - [acceptsShadows]: The key `acceptsShadows`: acceptsShadows?
+  /// - [acceptsLights]: The key `acceptsLights`: acceptsLights?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep new3dPrimitiveStep({
+    required LayerNew3dPrimitiveKind kind,
+    Object? name,
+    Object? width,
+    Object? height,
+    Object? depth,
+    Object? radius,
+    Object? tubeRadius,
+    Object? segments,
+    Object? rings,
+    Vec3? position,
+    Object? baseColor,
+    Object? metallic,
+    Object? roughness,
+    Object? emissive,
+    Object? castsShadows,
+    Object? acceptsShadows,
+    Object? acceptsLights,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.new3dPrimitive', <String, Object?>{
+    'kind': kind,
+    'name': name,
+    'width': width,
+    'height': height,
+    'depth': depth,
+    'radius': radius,
+    'tubeRadius': tubeRadius,
+    'segments': segments,
+    'rings': rings,
+    'position': position,
+    'baseColor': baseColor,
+    'metallic': metallic,
+    'roughness': roughness,
+    'emissive': emissive,
+    'castsShadows': castsShadows,
+    'acceptsShadows': acceptsShadows,
+    'acceptsLights': acceptsLights,
+  }, extra: extra);
+
   /// Adjustment Layer.
   ///
   /// The engine describes its parameters as: {name?}
@@ -1012,6 +1851,20 @@ final class LayerCommands {
     <String, Object?>{'name': name},
     extra: extra,
   );
+
+  /// Adjustment Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name?}
+  ///
+  /// - [name]: The key `name`: name?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newAdjustmentStep({
+    Object? name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.newAdjustment', <String, Object?>{
+    'name': name,
+  }, extra: extra);
 
   /// Camera.
   ///
@@ -1072,6 +1925,59 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name?, type?: oneNode|twoNode (default twoNode), preset?: 15mm|20mm|24mm|28mm|35mm|50mm|80mm|135mm|200mm, zoom?, focalLength? mm, angleOfView? deg, dof?, focusDistance?, aperture?, fStop?, blurLevel?, lockToZoom?, position? \[x,y,z\], poi? \[x,y,z\]}
+  ///
+  /// - [name]: The key `name`: name?
+  /// - [type_]: The key `type`: type?: oneNode|twoNode (default twoNode)
+  /// - [preset]: The key `preset`: preset?: 15mm|20mm|24mm|28mm|35mm|50mm|80mm|135mm|200mm
+  /// - [zoom]: The key `zoom`: zoom?
+  /// - [focalLength]: The key `focalLength`: focalLength? mm
+  /// - [angleOfView]: The key `angleOfView`: angleOfView? deg
+  /// - [dof]: The key `dof`: dof?
+  /// - [focusDistance]: The key `focusDistance`: focusDistance?
+  /// - [aperture]: The key `aperture`: aperture?
+  /// - [fStop]: The key `fStop`: fStop?
+  /// - [blurLevel]: The key `blurLevel`: blurLevel?
+  /// - [lockToZoom]: The key `lockToZoom`: lockToZoom?
+  /// - [position]: The key `position`: position? \[x,y,z\]
+  /// - [poi]: The key `poi`: poi? \[x,y,z\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newCameraStep({
+    Object? name,
+    LayerNewCameraType? type_,
+    Object? preset,
+    Object? zoom,
+    num? focalLength,
+    num? angleOfView,
+    Object? dof,
+    Object? focusDistance,
+    Object? aperture,
+    Object? fStop,
+    Object? blurLevel,
+    Object? lockToZoom,
+    Vec3? position,
+    Vec3? poi,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.newCamera', <String, Object?>{
+    'name': name,
+    'type': type_,
+    'preset': preset,
+    'zoom': zoom,
+    'focalLength': focalLength,
+    'angleOfView': angleOfView,
+    'dof': dof,
+    'focusDistance': focusDistance,
+    'aperture': aperture,
+    'fStop': fStop,
+    'blurLevel': blurLevel,
+    'lockToZoom': lockToZoom,
+    'position': position,
+    'poi': poi,
+  }, extra: extra);
+
   /// Light.
   ///
   /// The engine describes its parameters as: {kind?: Parallel|Spot|Point|Ambient|Environment (default Spot; Environment lights and reflects from an equirectangular image layer: prop.set its lightOptions/source to that layer's id, or leave it empty for the comp's Environment Layer or a flat default environment of its colour and intensity, see layer.environment; an Environment light switches a Classic 3D comp to Advanced 3D), name?, color?, intensity?, coneAngle?, coneFeather?, falloff?: None|Smooth|Inverse Square Clamped, radius?, falloffDistance?, castsShadows?, shadowDarkness?, shadowDiffusion?, position? \[x,y,z\], poi? \[x,y,z\]}
@@ -1131,6 +2037,59 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Light. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind?: Parallel|Spot|Point|Ambient|Environment (default Spot; Environment lights and reflects from an equirectangular image layer: prop.set its lightOptions/source to that layer's id, or leave it empty for the comp's Environment Layer or a flat default environment of its colour and intensity, see layer.environment; an Environment light switches a Classic 3D comp to Advanced 3D), name?, color?, intensity?, coneAngle?, coneFeather?, falloff?: None|Smooth|Inverse Square Clamped, radius?, falloffDistance?, castsShadows?, shadowDarkness?, shadowDiffusion?, position? \[x,y,z\], poi? \[x,y,z\]}
+  ///
+  /// - [kind]: The key `kind`: kind?: Parallel|Spot|Point|Ambient|Environment (default Spot; Environment lights and reflects from an equirectangular image layer: prop.set its lightOptions/source to that layer's id, or leave it empty for the comp's Environment Layer or a flat default environment of its colour and intensity, see layer.environment; an Environment light switches a Classic 3D comp to Advanced 3D)
+  /// - [name]: The key `name`: name?
+  /// - [color]: The key `color`: color?
+  /// - [intensity]: The key `intensity`: intensity?
+  /// - [coneAngle]: The key `coneAngle`: coneAngle?
+  /// - [coneFeather]: The key `coneFeather`: coneFeather?
+  /// - [falloff]: The key `falloff`: falloff?: None|Smooth|Inverse Square Clamped
+  /// - [radius]: The key `radius`: radius?
+  /// - [falloffDistance]: The key `falloffDistance`: falloffDistance?
+  /// - [castsShadows]: The key `castsShadows`: castsShadows?
+  /// - [shadowDarkness]: The key `shadowDarkness`: shadowDarkness?
+  /// - [shadowDiffusion]: The key `shadowDiffusion`: shadowDiffusion?
+  /// - [position]: The key `position`: position? \[x,y,z\]
+  /// - [poi]: The key `poi`: poi? \[x,y,z\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newLightStep({
+    LayerNewLightKind? kind,
+    Object? name,
+    Object? color,
+    Object? intensity,
+    Object? coneAngle,
+    Object? coneFeather,
+    Object? falloff,
+    Object? radius,
+    Object? falloffDistance,
+    Object? castsShadows,
+    Object? shadowDarkness,
+    Object? shadowDiffusion,
+    Vec3? position,
+    Vec3? poi,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.newLight', <String, Object?>{
+    'kind': kind,
+    'name': name,
+    'color': color,
+    'intensity': intensity,
+    'coneAngle': coneAngle,
+    'coneFeather': coneFeather,
+    'falloff': falloff,
+    'radius': radius,
+    'falloffDistance': falloffDistance,
+    'castsShadows': castsShadows,
+    'shadowDarkness': shadowDarkness,
+    'shadowDiffusion': shadowDiffusion,
+    'position': position,
+    'poi': poi,
+  }, extra: extra);
+
   /// 3D Model Layer.
   ///
   /// The engine describes its parameters as: {item?: id or name of a 3D model footage item, path?: a .gltf, .glb, .obj, .stl or .fbx file to import, name?, time? (s), index? (1-based stack position), position? (\[x, y\] comp px)}; switches a Classic 3D comp to Advanced 3D
@@ -1166,6 +2125,35 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// 3D Model Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?: id or name of a 3D model footage item, path?: a .gltf, .glb, .obj, .stl or .fbx file to import, name?, time? (s), index? (1-based stack position), position? (\[x, y\] comp px)}; switches a Classic 3D comp to Advanced 3D
+  ///
+  /// - [item]: The key `item`: item?: id or name of a 3D model footage item
+  /// - [path]: The key `path`: path?: a .gltf
+  /// - [name]: The key `name`: name?
+  /// - [time]: The key `time`: time? (s)
+  /// - [index]: The key `index`: index? (1-based stack position)
+  /// - [position]: The key `position`: position? (\[x, y\] comp px)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newModelStep({
+    Object? item,
+    Object? path,
+    Object? name,
+    num? time,
+    Object? index,
+    Object? position,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.newModel', <String, Object?>{
+    'item': item,
+    'path': path,
+    'name': name,
+    'time': time,
+    'index': index,
+    'position': position,
+  }, extra: extra);
+
   /// Null Object.
   ///
   /// The engine describes its parameters as: {name?}
@@ -1183,6 +2171,20 @@ final class LayerCommands {
     <String, Object?>{'name': name},
     extra: extra,
   );
+
+  /// Null Object. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name?}
+  ///
+  /// - [name]: The key `name`: name?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newNullStep({
+    Object? name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.newNull', <String, Object?>{
+    'name': name,
+  }, extra: extra);
 
   /// New 3D Primitive.
   ///
@@ -1252,6 +2254,68 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// New 3D Primitive. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind: cube|sphere|plane|torus|cone|cylinder, name?, width?, height?, depth?, radius?, tubeRadius?, segments?, rings?, position? \[x,y,z\], baseColor?, metallic?, roughness?, emissive?, castsShadows?, acceptsShadows?, acceptsLights?}; switches a Classic 3D comp to Advanced 3D
+  ///
+  /// - [kind]: The key `kind`: kind: cube|sphere|plane|torus|cone|cylinder
+  /// - [name]: The key `name`: name?
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [depth]: The key `depth`: depth?
+  /// - [radius]: The key `radius`: radius?
+  /// - [tubeRadius]: The key `tubeRadius`: tubeRadius?
+  /// - [segments]: The key `segments`: segments?
+  /// - [rings]: The key `rings`: rings?
+  /// - [position]: The key `position`: position? \[x,y,z\]
+  /// - [baseColor]: The key `baseColor`: baseColor?
+  /// - [metallic]: The key `metallic`: metallic?
+  /// - [roughness]: The key `roughness`: roughness?
+  /// - [emissive]: The key `emissive`: emissive?
+  /// - [castsShadows]: The key `castsShadows`: castsShadows?
+  /// - [acceptsShadows]: The key `acceptsShadows`: acceptsShadows?
+  /// - [acceptsLights]: The key `acceptsLights`: acceptsLights?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newPrimitiveStep({
+    required LayerNewPrimitiveKind kind,
+    Object? name,
+    Object? width,
+    Object? height,
+    Object? depth,
+    Object? radius,
+    Object? tubeRadius,
+    Object? segments,
+    Object? rings,
+    Vec3? position,
+    Object? baseColor,
+    Object? metallic,
+    Object? roughness,
+    Object? emissive,
+    Object? castsShadows,
+    Object? acceptsShadows,
+    Object? acceptsLights,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.newPrimitive', <String, Object?>{
+    'kind': kind,
+    'name': name,
+    'width': width,
+    'height': height,
+    'depth': depth,
+    'radius': radius,
+    'tubeRadius': tubeRadius,
+    'segments': segments,
+    'rings': rings,
+    'position': position,
+    'baseColor': baseColor,
+    'metallic': metallic,
+    'roughness': roughness,
+    'emissive': emissive,
+    'castsShadows': castsShadows,
+    'acceptsShadows': acceptsShadows,
+    'acceptsLights': acceptsLights,
+  }, extra: extra);
+
   /// Shape Layer.
   ///
   /// The engine describes its parameters as: {kind?: rect|rounded|ellipse|star|polygon|none, name?, size?, fill?, fillType?, fillBlend?, fillOpacity?, stroke?, strokeType?, strokeBlend?, strokeOpacity?, strokeWidth?, position?}
@@ -1308,6 +2372,56 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Shape Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind?: rect|rounded|ellipse|star|polygon|none, name?, size?, fill?, fillType?, fillBlend?, fillOpacity?, stroke?, strokeType?, strokeBlend?, strokeOpacity?, strokeWidth?, position?}
+  ///
+  /// - [kind]: The key `kind`: kind?: rect|rounded|ellipse|star|polygon|none
+  /// - [name]: The key `name`: name?
+  /// - [size]: The key `size`: size?
+  /// - [fill]: The key `fill`: fill?
+  /// - [fillType]: The key `fillType`: fillType?
+  /// - [fillBlend]: The key `fillBlend`: fillBlend?
+  /// - [fillOpacity]: The key `fillOpacity`: fillOpacity?
+  /// - [stroke]: The key `stroke`: stroke?
+  /// - [strokeType]: The key `strokeType`: strokeType?
+  /// - [strokeBlend]: The key `strokeBlend`: strokeBlend?
+  /// - [strokeOpacity]: The key `strokeOpacity`: strokeOpacity?
+  /// - [strokeWidth]: The key `strokeWidth`: strokeWidth?
+  /// - [position]: The key `position`: position?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newShapeStep({
+    LayerNewShapeKind? kind,
+    Object? name,
+    Object? size,
+    Object? fill,
+    Object? fillType,
+    Object? fillBlend,
+    Object? fillOpacity,
+    Object? stroke,
+    Object? strokeType,
+    Object? strokeBlend,
+    Object? strokeOpacity,
+    Object? strokeWidth,
+    Object? position,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.newShape', <String, Object?>{
+    'kind': kind,
+    'name': name,
+    'size': size,
+    'fill': fill,
+    'fillType': fillType,
+    'fillBlend': fillBlend,
+    'fillOpacity': fillOpacity,
+    'stroke': stroke,
+    'strokeType': strokeType,
+    'strokeBlend': strokeBlend,
+    'strokeOpacity': strokeOpacity,
+    'strokeWidth': strokeWidth,
+    'position': position,
+  }, extra: extra);
+
   /// Solid.
   ///
   /// The engine describes its parameters as: {name?, color? #hex|\[r,g,b\], width?, height?, pixelAspect?}
@@ -1339,6 +2453,32 @@ final class LayerCommands {
     },
     extra: extra,
   );
+
+  /// Solid. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name?, color? #hex|\[r,g,b\], width?, height?, pixelAspect?}
+  ///
+  /// - [name]: The key `name`: name?
+  /// - [color]: The key `color`: color? #hex|\[r,g,b\]
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newSolidStep({
+    Object? name,
+    CraftColor? color,
+    Object? width,
+    Object? height,
+    Object? pixelAspect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.newSolid', <String, Object?>{
+    'name': name,
+    'color': color,
+    'width': width,
+    'height': height,
+    'pixelAspect': pixelAspect,
+  }, extra: extra);
 
   /// Text.
   ///
@@ -1473,6 +2613,137 @@ final class LayerCommands {
         'lineJoin': lineJoin,
       }, extra: extra);
 
+  /// Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {text?, name? (layer name; default the text, which the name then follows; a given name stays), position? \[x,y\], box? \[x,y,w,h\] (paragraph text, comp space), vertical?, edit? (start editing), font?, style?, size?, fill?, stroke?, applyFill?, applyStroke?, strokeWidth?, tracking?, leading?, baselineShift?, hScale?, vScale?, tsume?, fauxBold?, fauxItalic?, allCaps?, smallCaps?, baseline?, superscript?, subscript?, kerning?, ligatures?, justify?, indentLeft?, indentRight?, indentFirst?, spaceBefore?, spaceAfter?, direction?, composer?, hangingPunctuation?, strokeOverFill?, lineJoin?} (attributes as layer.setText)
+  ///
+  /// - [text]: The key `text`: text?
+  /// - [name]: The key `name`: name? (layer name; default the text, which the name then follows; a given name stays)
+  /// - [position]: The key `position`: position? \[x,y\]
+  /// - [box]: The key `box`: box? \[x,y,w,h\] (paragraph text, comp space)
+  /// - [vertical]: The key `vertical`: vertical?
+  /// - [edit]: The key `edit`: edit? (start editing)
+  /// - [font]: The key `font`: font?
+  /// - [style]: The key `style`: style?
+  /// - [size]: The key `size`: size?
+  /// - [fill]: The key `fill`: fill?
+  /// - [stroke]: The key `stroke`: stroke?
+  /// - [applyFill]: The key `applyFill`: applyFill?
+  /// - [applyStroke]: The key `applyStroke`: applyStroke?
+  /// - [strokeWidth]: The key `strokeWidth`: strokeWidth?
+  /// - [tracking]: The key `tracking`: tracking?
+  /// - [leading]: The key `leading`: leading?
+  /// - [baselineShift]: The key `baselineShift`: baselineShift?
+  /// - [hScale]: The key `hScale`: hScale?
+  /// - [vScale]: The key `vScale`: vScale?
+  /// - [tsume]: The key `tsume`: tsume?
+  /// - [fauxBold]: The key `fauxBold`: fauxBold?
+  /// - [fauxItalic]: The key `fauxItalic`: fauxItalic?
+  /// - [allCaps]: The key `allCaps`: allCaps?
+  /// - [smallCaps]: The key `smallCaps`: smallCaps?
+  /// - [baseline]: The key `baseline`: baseline?
+  /// - [superscript]: The key `superscript`: superscript?
+  /// - [subscript]: The key `subscript`: subscript?
+  /// - [kerning]: The key `kerning`: kerning?
+  /// - [ligatures]: The key `ligatures`: ligatures?
+  /// - [justify]: The key `justify`: justify?
+  /// - [indentLeft]: The key `indentLeft`: indentLeft?
+  /// - [indentRight]: The key `indentRight`: indentRight?
+  /// - [indentFirst]: The key `indentFirst`: indentFirst?
+  /// - [spaceBefore]: The key `spaceBefore`: spaceBefore?
+  /// - [spaceAfter]: The key `spaceAfter`: spaceAfter?
+  /// - [direction]: The key `direction`: direction?
+  /// - [composer]: The key `composer`: composer?
+  /// - [hangingPunctuation]: The key `hangingPunctuation`: hangingPunctuation?
+  /// - [strokeOverFill]: The key `strokeOverFill`: strokeOverFill?
+  /// - [lineJoin]: The key `lineJoin`: lineJoin?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep newTextStep({
+    Object? text,
+    Object? name,
+    Vec2? position,
+    Object? box,
+    Object? vertical,
+    Object? edit,
+    Object? font,
+    Object? style,
+    Object? size,
+    Object? fill,
+    Object? stroke,
+    Object? applyFill,
+    Object? applyStroke,
+    Object? strokeWidth,
+    Object? tracking,
+    Object? leading,
+    Object? baselineShift,
+    Object? hScale,
+    Object? vScale,
+    Object? tsume,
+    Object? fauxBold,
+    Object? fauxItalic,
+    Object? allCaps,
+    Object? smallCaps,
+    Object? baseline,
+    Object? superscript,
+    Object? subscript,
+    Object? kerning,
+    Object? ligatures,
+    Object? justify,
+    Object? indentLeft,
+    Object? indentRight,
+    Object? indentFirst,
+    Object? spaceBefore,
+    Object? spaceAfter,
+    Object? direction,
+    Object? composer,
+    Object? hangingPunctuation,
+    Object? strokeOverFill,
+    Object? lineJoin,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.newText', <String, Object?>{
+    'text': text,
+    'name': name,
+    'position': position,
+    'box': box,
+    'vertical': vertical,
+    'edit': edit,
+    'font': font,
+    'style': style,
+    'size': size,
+    'fill': fill,
+    'stroke': stroke,
+    'applyFill': applyFill,
+    'applyStroke': applyStroke,
+    'strokeWidth': strokeWidth,
+    'tracking': tracking,
+    'leading': leading,
+    'baselineShift': baselineShift,
+    'hScale': hScale,
+    'vScale': vScale,
+    'tsume': tsume,
+    'fauxBold': fauxBold,
+    'fauxItalic': fauxItalic,
+    'allCaps': allCaps,
+    'smallCaps': smallCaps,
+    'baseline': baseline,
+    'superscript': superscript,
+    'subscript': subscript,
+    'kerning': kerning,
+    'ligatures': ligatures,
+    'justify': justify,
+    'indentLeft': indentLeft,
+    'indentRight': indentRight,
+    'indentFirst': indentFirst,
+    'spaceBefore': spaceBefore,
+    'spaceAfter': spaceAfter,
+    'direction': direction,
+    'composer': composer,
+    'hangingPunctuation': hangingPunctuation,
+    'strokeOverFill': strokeOverFill,
+    'lineJoin': lineJoin,
+  }, extra: extra);
+
   /// Nudge Layers.
   ///
   /// The engine describes its parameters as: {x?, y? (comp pixels), layers?, merge?}
@@ -1497,6 +2768,29 @@ final class LayerCommands {
     'merge': merge,
   }, extra: extra);
 
+  /// Nudge Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {x?, y? (comp pixels), layers?, merge?}
+  ///
+  /// - [x]: The key `x`: x?
+  /// - [y]: The key `y`: y? (comp pixels)
+  /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep nudgeStep({
+    Object? x,
+    Object? y,
+    Object? layers,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.nudge', <String, Object?>{
+    'x': x,
+    'y': y,
+    'layers': layers,
+    'merge': merge,
+  }, extra: extra);
+
   /// Open Layer.
   ///
   /// The engine describes its parameters as: {layer?}
@@ -1514,6 +2808,20 @@ final class LayerCommands {
     <String, Object?>{'layer': layer},
     extra: extra,
   );
+
+  /// Open Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep openLayerStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.openLayer', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
 
   /// Pre-compose.
   ///
@@ -1547,6 +2855,32 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Pre-compose. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, name?, mode?: move|leave, adjustDuration?, open?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [name]: The key `name`: name?
+  /// - [mode]: The key `mode`: mode?: move|leave
+  /// - [adjustDuration]: The key `adjustDuration`: adjustDuration?
+  /// - [open]: The key `open`: open?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep precomposeStep({
+    Object? layers,
+    Object? name,
+    LayerPrecomposeMode? mode,
+    Object? adjustDuration,
+    Object? open,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.precompose', <String, Object?>{
+    'layers': layers,
+    'name': name,
+    'mode': mode,
+    'adjustDuration': adjustDuration,
+    'open': open,
+  }, extra: extra);
+
   /// Quality.
   ///
   /// The engine describes its parameters as: {layers?, quality: best|draft|wireframe}
@@ -1566,6 +2900,23 @@ final class LayerCommands {
     <String, Object?>{'layers': layers, 'quality': quality},
     extra: extra,
   );
+
+  /// Quality. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, quality: best|draft|wireframe}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [quality]: The key `quality`: quality: best|draft|wireframe
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep qualityStep({
+    Object? layers,
+    required LayerQualityQuality quality,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.quality', <String, Object?>{
+    'layers': layers,
+    'quality': quality,
+  }, extra: extra);
 
   /// Quick Offset.
   ///
@@ -1596,6 +2947,29 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Quick Offset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {delta (comp s: the last layer's move), layers? (in order; default the selection), merge?, fromStart?: bool (with merge: delta is the whole drag)}
+  ///
+  /// - [delta]: The key `delta`: delta (comp s: the last layer's move)
+  /// - [layers]: The key `layers`: layers? (in order; default the selection)
+  /// - [merge]: The key `merge`: merge?
+  /// - [fromStart]: The key `fromStart`: fromStart?: bool (with merge: delta is the whole drag)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep quickOffsetStep({
+    required Object delta,
+    Object? layers,
+    Object? merge,
+    bool? fromStart,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.quickOffset', <String, Object?>{
+    'delta': delta,
+    'layers': layers,
+    'merge': merge,
+    'fromStart': fromStart,
+  }, extra: extra);
+
   /// Quick Set Anchor.
   ///
   /// The engine describes its parameters as: {point: topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight, layers?} → {layers}: moves the Anchor Point of 2D layers to that point of their content and compensates Position (and its keys); skips 3D and locked layers and those with an animated Anchor Point, Scale or Rotation
@@ -1616,6 +2990,23 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Quick Set Anchor. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {point: topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight, layers?} → {layers}: moves the Anchor Point of 2D layers to that point of their content and compensates Position (and its keys); skips 3D and locked layers and those with an animated Anchor Point, Scale or Rotation
+  ///
+  /// - [point]: The key `point`: point: topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep quickSetAnchorStep({
+    required LayerQuickSetAnchorPoint point,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.quickSetAnchor', <String, Object?>{
+    'point': point,
+    'layers': layers,
+  }, extra: extra);
+
   /// Rename.
   ///
   /// The engine describes its parameters as: {layer?, name} — a text layer's name follows its text until renamed; an empty name follows it again
@@ -1635,6 +3026,23 @@ final class LayerCommands {
     <String, Object?>{'layer': layer, 'name': name},
     extra: extra,
   );
+
+  /// Rename. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, name} — a text layer's name follows its text until renamed; an empty name follows it again
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [name]: The key `name`: name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep renameStep({
+    Object? layer,
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.rename', <String, Object?>{
+    'layer': layer,
+    'name': name,
+  }, extra: extra);
 
   /// Replace Layer Source.
   ///
@@ -1668,6 +3076,32 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Replace Layer Source. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layers?, layer?, item?: id|name (default the Project panel selection), fixExpressions?: bool (accepted for After Effects compatibility)} → {layers, item}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layers]: The key `layers`: layers?
+  /// - [layer]: The key `layer`: layer?
+  /// - [item]: The key `item`: item?: id|name (default the Project panel selection)
+  /// - [fixExpressions]: The key `fixExpressions`: fixExpressions?: bool (accepted for After Effects compatibility)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep replaceSourceStep({
+    Object? comp,
+    Object? layers,
+    Object? layer,
+    ItemReference? item,
+    bool? fixExpressions,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.replaceSource', <String, Object?>{
+    'comp': comp,
+    'layers': layers,
+    'layer': layer,
+    'item': item,
+    'fixExpressions': fixExpressions,
+  }, extra: extra);
+
   /// Reset Camera Pose at Current Time.
   ///
   /// The engine describes its parameters as: {layer?, comp?, time?: seconds, frame?}: resets camera position, point of interest, orientation and rotation at the target time using the current lens
@@ -1697,6 +3131,29 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Reset Camera Pose at Current Time. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, comp?, time?: seconds, frame?}: resets camera position, point of interest, orientation and rotation at the target time using the current lens
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [comp]: The key `comp`: comp?
+  /// - [time]: The key `time`: time?: seconds
+  /// - [frame]: The key `frame`: frame?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetCameraPoseStep({
+    Object? layer,
+    Object? comp,
+    Object? time,
+    Object? frame,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.resetCameraPose', <String, Object?>{
+    'layer': layer,
+    'comp': comp,
+    'time': time,
+    'frame': frame,
+  }, extra: extra);
+
   /// Reveal Expression Errors.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -1710,6 +3167,22 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'layer.revealExpressionErrors',
+    <String, Object?>{'comp': comp},
+    extra: extra,
+  );
+
+  /// Reveal Expression Errors. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep revealExpressionErrorsStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'layer.revealExpressionErrors',
     <String, Object?>{'comp': comp},
     extra: extra,
@@ -1733,6 +3206,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Reveal in Finder. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep revealInFinderStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.revealInFinder', <String, Object?>{
+    'layer': layer,
+  }, extra: extra);
+
   /// Reveal Layer Source in Project.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -1750,6 +3237,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Reveal Layer Source in Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep revealSourceStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.revealSource', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Sampling.
   ///
@@ -1772,6 +3273,26 @@ final class LayerCommands {
     <String, Object?>{'layers': layers, 'sampling': sampling, 'toggle': toggle},
     extra: extra,
   );
+
+  /// Sampling. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, sampling: bilinear|bicubic, toggle?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [sampling]: The key `sampling`: sampling: bilinear|bicubic
+  /// - [toggle]: The key `toggle`: toggle?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep samplingStep({
+    Object? layers,
+    required LayerSamplingSampling sampling,
+    Object? toggle,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.sampling', <String, Object?>{
+    'layers': layers,
+    'sampling': sampling,
+    'toggle': toggle,
+  }, extra: extra);
 
   /// Scene Edit Detection.
   ///
@@ -1802,6 +3323,30 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Scene Edit Detection. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mode?: markers|split|splitPrecompose, threshold? (0…1, 0.25), wait?: bool}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mode]: The key `mode`: mode?: markers|split|splitPrecompose
+  /// - [threshold]: The key `threshold`: threshold? (0…1, 0.25)
+  /// - [wait]: The key `wait`: wait?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep sceneEditDetectionStep({
+    Object? layer,
+    LayerSceneEditDetectionMode? mode,
+    Object? threshold,
+    bool? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('layer.sceneEditDetection', <String, Object?>{
+        'layer': layer,
+        'mode': mode,
+        'threshold': threshold,
+        'wait': wait,
+      }, extra: extra);
+
   /// Select Layers.
   ///
   /// The engine describes its parameters as: {layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends), add?, toggle?}
@@ -1824,6 +3369,26 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Select Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends), add?, toggle?}
+  ///
+  /// - [layers]: The key `layers`: layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends)
+  /// - [add]: The key `add`: add?
+  /// - [toggle]: The key `toggle`: toggle?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectStep({
+    required Object layers,
+    Object? add,
+    Object? toggle,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.select', <String, Object?>{
+    'layers': layers,
+    'add': add,
+    'toggle': toggle,
+  }, extra: extra);
+
   /// Select Next Layer.
   ///
   /// The engine describes its parameters as: {add?}
@@ -1842,6 +3407,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Select Next Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {add?}
+  ///
+  /// - [add]: The key `add`: add?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectNextStep({
+    Object? add,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.selectNext', <String, Object?>{
+    'add': add,
+  }, extra: extra);
+
   /// Select Previous Layer.
   ///
   /// The engine describes its parameters as: {add?}
@@ -1859,6 +3438,20 @@ final class LayerCommands {
     <String, Object?>{'add': add},
     extra: extra,
   );
+
+  /// Select Previous Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {add?}
+  ///
+  /// - [add]: The key `add`: add?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectPreviousStep({
+    Object? add,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.selectPrevious', <String, Object?>{
+    'add': add,
+  }, extra: extra);
 
   /// Sequence Layers.
   ///
@@ -1889,6 +3482,29 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Sequence Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers? (in order), overlap?: bool, duration? (s), transition?: off|dissolveFront|crossDissolve}
+  ///
+  /// - [layers]: The key `layers`: layers? (in order)
+  /// - [overlap]: The key `overlap`: overlap?: bool
+  /// - [duration]: The key `duration`: duration? (s)
+  /// - [transition]: The key `transition`: transition?: off|dissolveFront|crossDissolve
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep sequenceStep({
+    Object? layers,
+    bool? overlap,
+    num? duration,
+    LayerSequenceTransition? transition,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.sequence', <String, Object?>{
+    'layers': layers,
+    'overlap': overlap,
+    'duration': duration,
+    'transition': transition,
+  }, extra: extra);
+
   /// Blending Mode.
   ///
   /// The engine describes its parameters as: {layers?, mode?: Normal|Multiply|Screen|…, step?: ±1}
@@ -1911,6 +3527,26 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Blending Mode. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, mode?: Normal|Multiply|Screen|…, step?: ±1}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [mode]: The key `mode`: mode?: Normal|Multiply|Screen|…
+  /// - [step]: The key `step`: step?: ±1
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setBlendModeStep({
+    Object? layers,
+    Object? mode,
+    Object? step,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.setBlendMode', <String, Object?>{
+    'layers': layers,
+    'mode': mode,
+    'step': step,
+  }, extra: extra);
+
   /// Layer Comment.
   ///
   /// The engine describes its parameters as: {layers?, comment}
@@ -1930,6 +3566,23 @@ final class LayerCommands {
     <String, Object?>{'layers': layers, 'comment': comment},
     extra: extra,
   );
+
+  /// Layer Comment. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, comment}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [comment]: The key `comment`: comment
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setCommentStep({
+    Object? layers,
+    required Object comment,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.setComment', <String, Object?>{
+    'layers': layers,
+    'comment': comment,
+  }, extra: extra);
 
   /// Mask Mode.
   ///
@@ -1956,6 +3609,29 @@ final class LayerCommands {
         'inverted': inverted,
       }, extra: extra);
 
+  /// Mask Mode. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask: index|uid|@uid|name, mode?, inverted?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask: index|uid|@uid|name
+  /// - [mode]: The key `mode`: mode?
+  /// - [inverted]: The key `inverted`: inverted?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setMaskStep({
+    Object? layer,
+    required Object mask,
+    Object? mode,
+    Object? inverted,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.setMask', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'mode': mode,
+    'inverted': inverted,
+  }, extra: extra);
+
   /// Parent.
   ///
   /// The engine describes its parameters as: {layers?, parent: layer|null, compensate?: bool}
@@ -1981,6 +3657,26 @@ final class LayerCommands {
     },
     extra: extra,
   );
+
+  /// Parent. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, parent: layer|null, compensate?: bool}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [parent]: The key `parent`: parent: layer|null
+  /// - [compensate]: The key `compensate`: compensate?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setParentStep({
+    Object? layers,
+    required Object parent,
+    bool? compensate,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.setParent', <String, Object?>{
+    'layers': layers,
+    'parent': parent,
+    'compensate': compensate,
+  }, extra: extra);
 
   /// Layer Switch.
   ///
@@ -2013,6 +3709,32 @@ final class LayerCommands {
     },
     extra: extra,
   );
+
+  /// Layer Switch. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, switch: video|audio|solo|lock|shy|collapse|quality|fx|frameBlend|motionBlur|adjustment|threeD|guide|preserveTransparency, value?, merge?, others? (the named layers alone: the other layers get the opposite state, or come back)}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [switch_]: The key `switch`: switch: video|audio|solo|lock|shy|collapse|quality|fx|frameBlend|motionBlur|adjustment|threeD|guide|preserveTransparency
+  /// - [value]: The key `value`: value?
+  /// - [merge]: The key `merge`: merge?
+  /// - [others]: The key `others`: others? (the named layers alone: the other layers get the opposite state, or come back)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setSwitchStep({
+    Object? layers,
+    required LayerSetSwitchSwitch switch_,
+    Object? value,
+    Object? merge,
+    Object? others,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.setSwitch', <String, Object?>{
+    'layers': layers,
+    'switch': switch_,
+    'value': value,
+    'merge': merge,
+    'others': others,
+  }, extra: extra);
 
   /// Edit Text.
   ///
@@ -2249,6 +3971,239 @@ final class LayerCommands {
         'vertical': vertical,
       }, extra: extra);
 
+  /// Edit Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, selected? (every selected, unlocked text layer, none if no layer qualifies; if `layer` names a layer outside the selection, only that layer; not with a range), layers?: \[layer\] (those of them that are unlocked text layers, whatever is selected; not with a range), range?: \[start, end\] (characters of one layer; default all), text? (also renames a text layer whose name still follows its text), font?, style?, size?, fill?, stroke?, applyFill?, applyStroke?, strokeWidth?, tracking?, leading?: px|"auto", baselineShift? px, hScale? %, vScale? %, tsume? %, fauxBold?, fauxItalic?, allCaps?, smallCaps?, baseline?: normal|superscript|subscript, superscript?, subscript?, kerning?: metrics|optical|number, ligatures?, discretionaryLigatures? (OpenType), contextualAlternates?, stylisticAlternates?, stylisticSets?: \[1–20\], ss01?, ss02?, ss03?, ss04?, ss05?, ss06?, ss07?, ss08?, ss09?, ss10?, ss11?, ss12?, ss13?, ss14?, ss15?, ss16?, ss17?, ss18?, ss19?, ss20?, swash?, titling?, ordinals?, fractions?, allSmallCaps?, figureStyle?: default|lining|oldStyle, figureWidth?: default|proportional|tabular, figures?, variations?: {tag: value} (variable font axes; null resets), justify?: left|center|right|justifyLeft|justifyCenter|justifyRight|justifyAll, indentLeft?, indentRight?, indentFirst?, spaceBefore?, spaceAfter?, direction?: ltr|rtl, composer?: everyLine|singleLine, hangingPunctuation?, strokeOverFill?, lineJoin?: miter|round|bevel, box?: \[x,y,w,h\]|null (layer space), vertical?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [selected]: The key `selected`: selected? (every selected, unlocked text layer, none if no layer qualifies; if `layer` names a layer outside the selection, only that layer; not with a range)
+  /// - [layers]: The key `layers`: layers?: \[layer\] (those of them that are unlocked text layers, whatever is selected; not with a range)
+  /// - [range]: The key `range`: range?: \[start, end\] (characters of one layer; default all)
+  /// - [text]: The key `text`: text? (also renames a text layer whose name still follows its text)
+  /// - [font]: The key `font`: font?
+  /// - [style]: The key `style`: style?
+  /// - [size]: The key `size`: size?
+  /// - [fill]: The key `fill`: fill?
+  /// - [stroke]: The key `stroke`: stroke?
+  /// - [applyFill]: The key `applyFill`: applyFill?
+  /// - [applyStroke]: The key `applyStroke`: applyStroke?
+  /// - [strokeWidth]: The key `strokeWidth`: strokeWidth?
+  /// - [tracking]: The key `tracking`: tracking?
+  /// - [leading]: The key `leading`: leading?: px|"auto"
+  /// - [baselineShift]: The key `baselineShift`: baselineShift? px
+  /// - [hScale]: The key `hScale`: hScale? %
+  /// - [vScale]: The key `vScale`: vScale? %
+  /// - [tsume]: The key `tsume`: tsume? %
+  /// - [fauxBold]: The key `fauxBold`: fauxBold?
+  /// - [fauxItalic]: The key `fauxItalic`: fauxItalic?
+  /// - [allCaps]: The key `allCaps`: allCaps?
+  /// - [smallCaps]: The key `smallCaps`: smallCaps?
+  /// - [baseline]: The key `baseline`: baseline?: normal|superscript|subscript
+  /// - [superscript]: The key `superscript`: superscript?
+  /// - [subscript]: The key `subscript`: subscript?
+  /// - [kerning]: The key `kerning`: kerning?: metrics|optical|number
+  /// - [ligatures]: The key `ligatures`: ligatures?
+  /// - [discretionaryLigatures]: The key `discretionaryLigatures`: discretionaryLigatures? (OpenType)
+  /// - [contextualAlternates]: The key `contextualAlternates`: contextualAlternates?
+  /// - [stylisticAlternates]: The key `stylisticAlternates`: stylisticAlternates?
+  /// - [stylisticSets]: The key `stylisticSets`: stylisticSets?: \[1–20\]
+  /// - [ss01]: The key `ss01`: ss01?
+  /// - [ss02]: The key `ss02`: ss02?
+  /// - [ss03]: The key `ss03`: ss03?
+  /// - [ss04]: The key `ss04`: ss04?
+  /// - [ss05]: The key `ss05`: ss05?
+  /// - [ss06]: The key `ss06`: ss06?
+  /// - [ss07]: The key `ss07`: ss07?
+  /// - [ss08]: The key `ss08`: ss08?
+  /// - [ss09]: The key `ss09`: ss09?
+  /// - [ss10]: The key `ss10`: ss10?
+  /// - [ss11]: The key `ss11`: ss11?
+  /// - [ss12]: The key `ss12`: ss12?
+  /// - [ss13]: The key `ss13`: ss13?
+  /// - [ss14]: The key `ss14`: ss14?
+  /// - [ss15]: The key `ss15`: ss15?
+  /// - [ss16]: The key `ss16`: ss16?
+  /// - [ss17]: The key `ss17`: ss17?
+  /// - [ss18]: The key `ss18`: ss18?
+  /// - [ss19]: The key `ss19`: ss19?
+  /// - [ss20]: The key `ss20`: ss20?
+  /// - [swash]: The key `swash`: swash?
+  /// - [titling]: The key `titling`: titling?
+  /// - [ordinals]: The key `ordinals`: ordinals?
+  /// - [fractions]: The key `fractions`: fractions?
+  /// - [allSmallCaps]: The key `allSmallCaps`: allSmallCaps?
+  /// - [figureStyle]: The key `figureStyle`: figureStyle?: default|lining|oldStyle
+  /// - [figureWidth]: The key `figureWidth`: figureWidth?: default|proportional|tabular
+  /// - [figures]: The key `figures`: figures?
+  /// - [variations]: The key `variations`: variations?: {tag: value} (variable font axes; null resets)
+  /// - [justify]: The key `justify`: justify?: left|center|right|justifyLeft|justifyCenter|justifyRight|justifyAll
+  /// - [indentLeft]: The key `indentLeft`: indentLeft?
+  /// - [indentRight]: The key `indentRight`: indentRight?
+  /// - [indentFirst]: The key `indentFirst`: indentFirst?
+  /// - [spaceBefore]: The key `spaceBefore`: spaceBefore?
+  /// - [spaceAfter]: The key `spaceAfter`: spaceAfter?
+  /// - [direction]: The key `direction`: direction?: ltr|rtl
+  /// - [composer]: The key `composer`: composer?: everyLine|singleLine
+  /// - [hangingPunctuation]: The key `hangingPunctuation`: hangingPunctuation?
+  /// - [strokeOverFill]: The key `strokeOverFill`: strokeOverFill?
+  /// - [lineJoin]: The key `lineJoin`: lineJoin?: miter|round|bevel
+  /// - [box]: The key `box`: box?: \[x,y,w,h\]|null (layer space)
+  /// - [vertical]: The key `vertical`: vertical?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setTextStep({
+    Object? layer,
+    Object? selected,
+    Object? layers,
+    Object? range,
+    Object? text,
+    Object? font,
+    Object? style,
+    Object? size,
+    Object? fill,
+    Object? stroke,
+    Object? applyFill,
+    Object? applyStroke,
+    Object? strokeWidth,
+    Object? tracking,
+    Object? leading,
+    num? baselineShift,
+    Object? hScale,
+    Object? vScale,
+    Object? tsume,
+    Object? fauxBold,
+    Object? fauxItalic,
+    Object? allCaps,
+    Object? smallCaps,
+    LayerSetTextBaseline? baseline,
+    Object? superscript,
+    Object? subscript,
+    Object? kerning,
+    Object? ligatures,
+    Object? discretionaryLigatures,
+    Object? contextualAlternates,
+    Object? stylisticAlternates,
+    Object? stylisticSets,
+    Object? ss01,
+    Object? ss02,
+    Object? ss03,
+    Object? ss04,
+    Object? ss05,
+    Object? ss06,
+    Object? ss07,
+    Object? ss08,
+    Object? ss09,
+    Object? ss10,
+    Object? ss11,
+    Object? ss12,
+    Object? ss13,
+    Object? ss14,
+    Object? ss15,
+    Object? ss16,
+    Object? ss17,
+    Object? ss18,
+    Object? ss19,
+    Object? ss20,
+    Object? swash,
+    Object? titling,
+    Object? ordinals,
+    Object? fractions,
+    Object? allSmallCaps,
+    LayerSetTextFigureStyle? figureStyle,
+    LayerSetTextFigureWidth? figureWidth,
+    Object? figures,
+    Object? variations,
+    LayerSetTextJustify? justify,
+    Object? indentLeft,
+    Object? indentRight,
+    Object? indentFirst,
+    Object? spaceBefore,
+    Object? spaceAfter,
+    LayerSetTextDirection? direction,
+    LayerSetTextComposer? composer,
+    Object? hangingPunctuation,
+    Object? strokeOverFill,
+    LayerSetTextLineJoin? lineJoin,
+    Object? box,
+    Object? vertical,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.setText', <String, Object?>{
+    'layer': layer,
+    'selected': selected,
+    'layers': layers,
+    'range': range,
+    'text': text,
+    'font': font,
+    'style': style,
+    'size': size,
+    'fill': fill,
+    'stroke': stroke,
+    'applyFill': applyFill,
+    'applyStroke': applyStroke,
+    'strokeWidth': strokeWidth,
+    'tracking': tracking,
+    'leading': leading,
+    'baselineShift': baselineShift,
+    'hScale': hScale,
+    'vScale': vScale,
+    'tsume': tsume,
+    'fauxBold': fauxBold,
+    'fauxItalic': fauxItalic,
+    'allCaps': allCaps,
+    'smallCaps': smallCaps,
+    'baseline': baseline,
+    'superscript': superscript,
+    'subscript': subscript,
+    'kerning': kerning,
+    'ligatures': ligatures,
+    'discretionaryLigatures': discretionaryLigatures,
+    'contextualAlternates': contextualAlternates,
+    'stylisticAlternates': stylisticAlternates,
+    'stylisticSets': stylisticSets,
+    'ss01': ss01,
+    'ss02': ss02,
+    'ss03': ss03,
+    'ss04': ss04,
+    'ss05': ss05,
+    'ss06': ss06,
+    'ss07': ss07,
+    'ss08': ss08,
+    'ss09': ss09,
+    'ss10': ss10,
+    'ss11': ss11,
+    'ss12': ss12,
+    'ss13': ss13,
+    'ss14': ss14,
+    'ss15': ss15,
+    'ss16': ss16,
+    'ss17': ss17,
+    'ss18': ss18,
+    'ss19': ss19,
+    'ss20': ss20,
+    'swash': swash,
+    'titling': titling,
+    'ordinals': ordinals,
+    'fractions': fractions,
+    'allSmallCaps': allSmallCaps,
+    'figureStyle': figureStyle,
+    'figureWidth': figureWidth,
+    'figures': figures,
+    'variations': variations,
+    'justify': justify,
+    'indentLeft': indentLeft,
+    'indentRight': indentRight,
+    'indentFirst': indentFirst,
+    'spaceBefore': spaceBefore,
+    'spaceAfter': spaceAfter,
+    'direction': direction,
+    'composer': composer,
+    'hangingPunctuation': hangingPunctuation,
+    'strokeOverFill': strokeOverFill,
+    'lineJoin': lineJoin,
+    'box': box,
+    'vertical': vertical,
+  }, extra: extra);
+
   /// Track Matte.
   ///
   /// The engine describes its parameters as: {layers? | layer?, matte: layer|null, kind?: alpha|alphaInverted|luma|lumaInverted|preserve}
@@ -2278,6 +4233,29 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Track Matte. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers? | layer?, matte: layer|null, kind?: alpha|alphaInverted|luma|lumaInverted|preserve}
+  ///
+  /// - [layers]: The key `layers`: layers? | layer?
+  /// - [layer]: The key `layer`: layers? | layer?
+  /// - [matte]: The key `matte`: matte: layer|null
+  /// - [kind]: The key `kind`: kind?: alpha|alphaInverted|luma|lumaInverted|preserve
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setTrackMatteStep({
+    Object? layers,
+    Object? layer,
+    required Object matte,
+    LayerSetTrackMatteKind? kind,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.setTrackMatte', <String, Object?>{
+    'layers': layers,
+    'layer': layer,
+    'matte': matte,
+    'kind': kind,
+  }, extra: extra);
+
   /// Transform Value.
   ///
   /// The engine describes its parameters as: {layers?, prop: anchor|position|scale|orientation|rotation|opacity, value}
@@ -2299,6 +4277,26 @@ final class LayerCommands {
     <String, Object?>{'layers': layers, 'prop': prop, 'value': value},
     extra: extra,
   );
+
+  /// Transform Value. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, prop: anchor|position|scale|orientation|rotation|opacity, value}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [prop]: The key `prop`: prop: anchor|position|scale|orientation|rotation|opacity
+  /// - [value]: The key `value`: value
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setTransformStep({
+    Object? layers,
+    required Object prop,
+    required Object value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.setTransform', <String, Object?>{
+    'layers': layers,
+    'prop': prop,
+    'value': value,
+  }, extra: extra);
 
   /// Layer Settings.
   ///
@@ -2338,6 +4336,38 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Layer Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, name? (an empty name makes a text layer's name follow its text again), color?, width?, height?, pixelAspect?, affectAll?: bool (default true; false gives this layer its own copy of a solid other layers use)} → {layer, solid?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [name]: The key `name`: name? (an empty name makes a text layer's name follow its text again)
+  /// - [color]: The key `color`: color?
+  /// - [width]: The key `width`: width?
+  /// - [height]: The key `height`: height?
+  /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
+  /// - [affectAll]: The key `affectAll`: affectAll?: bool (default true; false gives this layer its own copy of a solid other layers use)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep settingsStep({
+    Object? layer,
+    Object? name,
+    Object? color,
+    Object? width,
+    Object? height,
+    Object? pixelAspect,
+    bool? affectAll,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.settings', <String, Object?>{
+    'layer': layer,
+    'name': name,
+    'color': color,
+    'width': width,
+    'height': height,
+    'pixelAspect': pixelAspect,
+    'affectAll': affectAll,
+  }, extra: extra);
+
   /// Show All Video.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -2355,6 +4385,20 @@ final class LayerCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Show All Video. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep showAllVideoStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.showAllVideo', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Slip Edit.
   ///
@@ -2380,6 +4424,29 @@ final class LayerCommands {
     'merge': merge,
   }, extra: extra);
 
+  /// Slip Edit. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, delta? (seconds) | frames?, merge?} → {requested, slipped: \[{layer, delta, clamped}\]}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [delta]: The key `delta`: delta? (seconds) | frames?
+  /// - [frames]: The key `frames`: delta? (seconds) | frames?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep slipStep({
+    Object? layers,
+    Object? delta,
+    Object? frames,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.slip', <String, Object?>{
+    'layers': layers,
+    'delta': delta,
+    'frames': frames,
+    'merge': merge,
+  }, extra: extra);
+
   /// Slip Edit 1 Frame Earlier.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -2397,6 +4464,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Slip Edit 1 Frame Earlier. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep slipBackStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.slipBack', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Slip Edit 1 Frame Later.
   ///
@@ -2416,6 +4497,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Slip Edit 1 Frame Later. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep slipForwardStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.slipForward', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Stretch Layer In Point to Current Time.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -2433,6 +4528,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Stretch Layer In Point to Current Time. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stretchInToTimeStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.stretchInToTime', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Stretch Layer Out Point to Current Time.
   ///
@@ -2452,6 +4561,20 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Stretch Layer Out Point to Current Time. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stretchOutToTimeStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.stretchOutToTime', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Time-Reverse Layer.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -2469,6 +4592,20 @@ final class LayerCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Time-Reverse Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep timeReverseStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.timeReverse', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
 
   /// Time Stretch.
   ///
@@ -2501,6 +4638,32 @@ final class LayerCommands {
     },
     extra: extra,
   );
+
+  /// Time Stretch. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, percent?|duration? (s), hold?: in|current|out, op?: reverse}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [percent]: The key `percent`: percent?|duration? (s)
+  /// - [duration]: The key `duration`: percent?|duration? (s)
+  /// - [hold]: The key `hold`: hold?: in|current|out
+  /// - [op]: The key `op`: op?: reverse
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep timeStretchStep({
+    Object? layers,
+    Object? percent,
+    Object? duration,
+    LayerTimeStretchHold? hold,
+    Object? op,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.timeStretch', <String, Object?>{
+    'layers': layers,
+    'percent': percent,
+    'duration': duration,
+    'hold': hold,
+    'op': op,
+  }, extra: extra);
 
   /// Layer Timing.
   ///
@@ -2542,6 +4705,44 @@ final class LayerCommands {
         'merge': merge,
       }, extra: extra);
 
+  /// Layer Timing. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, op?: moveInToTime|moveOutToTime|moveInToStart|moveOutToEnd|trimInToTime|trimOutToTime, delta?, start?, in?, out?, inDelta?, outDelta? (seconds, per layer), merge?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [op]: The key `op`: op?: moveInToTime|moveOutToTime|moveInToStart|moveOutToEnd|trimInToTime|trimOutToTime
+  /// - [delta]: The key `delta`: delta?
+  /// - [start]: The key `start`: start?
+  /// - [in_]: The key `in`: in?
+  /// - [out]: The key `out`: out?
+  /// - [inDelta]: The key `inDelta`: inDelta?
+  /// - [outDelta]: The key `outDelta`: outDelta? (seconds, per layer)
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep timingStep({
+    Object? layers,
+    LayerTimingOp? op,
+    Object? delta,
+    Object? start,
+    Object? in_,
+    Object? out,
+    Object? inDelta,
+    Object? outDelta,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.timing', <String, Object?>{
+    'layers': layers,
+    'op': op,
+    'delta': delta,
+    'start': start,
+    'in': in_,
+    'out': out,
+    'inDelta': inDelta,
+    'outDelta': outDelta,
+    'merge': merge,
+  }, extra: extra);
+
   /// Track Matte.
   ///
   /// The engine describes its parameters as: {layers?, op: none|alpha|alphaInverted|luma|lumaInverted|above|below}
@@ -2561,6 +4762,23 @@ final class LayerCommands {
     <String, Object?>{'layers': layers, 'op': op},
     extra: extra,
   );
+
+  /// Track Matte. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, op: none|alpha|alphaInverted|luma|lumaInverted|above|below}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [op]: The key `op`: op: none|alpha|alphaInverted|luma|lumaInverted|above|below
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep trackMatteStep({
+    Object? layers,
+    required LayerTrackMatteOp op,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.trackMatte', <String, Object?>{
+    'layers': layers,
+    'op': op,
+  }, extra: extra);
 
   /// Transform.
   ///
@@ -2594,6 +4812,32 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Transform. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, layers?, op: reset|center|fit|fitWidth|fitHeight|flipH|flipV|offsetPosition, delta? \[x,y,z\] (offsetPosition translates Position and every key in parent space), merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [layers]: The key `layers`: layers?
+  /// - [op]: The key `op`: op: reset|center|fit|fitWidth|fitHeight|flipH|flipV|offsetPosition
+  /// - [delta]: The key `delta`: delta? \[x,y,z\] (offsetPosition translates Position and every key in parent space)
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep transformStep({
+    Object? layer,
+    Object? layers,
+    required LayerTransformOp op,
+    Vec3? delta,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.transform', <String, Object?>{
+    'layer': layer,
+    'layers': layers,
+    'op': op,
+    'delta': delta,
+    'merge': merge,
+  }, extra: extra);
+
   /// Layer Property Tree.
   ///
   /// The engine describes its parameters as: {layer?, comp?, depth?, time? (comp s)} → nodes with `path`
@@ -2618,6 +4862,29 @@ final class LayerCommands {
     'time': time,
   }, extra: extra);
 
+  /// Layer Property Tree. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, comp?, depth?, time? (comp s)} → nodes with `path`
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [comp]: The key `comp`: comp?
+  /// - [depth]: The key `depth`: depth?
+  /// - [time]: The key `time`: time? (comp s)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep treeStep({
+    Object? layer,
+    Object? comp,
+    Object? depth,
+    Object? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.tree', <String, Object?>{
+    'layer': layer,
+    'comp': comp,
+    'depth': depth,
+    'time': time,
+  }, extra: extra);
+
   /// Unlock All Layers.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -2635,6 +4902,20 @@ final class LayerCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Unlock All Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep unlockAllStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.unlockAll', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Un-precompose.
   ///
@@ -2658,6 +4939,26 @@ final class LayerCommands {
     extra: extra,
   );
 
+  /// Un-precompose. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, force?, dryRun?} → {layers, warnings}: expands the selected pre-comp layer into its composition's layers (copies, in order, with timing and position carried over). A locked pre-comp layer is refused, changing nothing. What would change the picture (the pre-comp layer has a parent, matte, effects, masks, layer styles, a non-default Scale/Rotation/Opacity, an animated transform, time remap/stretch, a blending mode, Video/Audio off, Solo/Guide on, is 3D/collapsing/adjustment, is used by another layer or named in another layer's expression; or the nested comp has cameras, lights, adjustment, 3D, collapsing, soloed or blend-mode / Preserve Transparency layers, preserves another frame rate, has another motion-blur shutter, or has Position expressions the move can't reach) is an error listing the reasons, changing nothing, unless `force`: then it unpacks anyway in one undo step, drops what the pre-comp layer carried, removes other layers' parent/matte/property links to it and lists the reasons as `warnings`. `dryRun` returns {dryRun, warnings} and changes nothing
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [force]: The key `force`: force?
+  /// - [dryRun]: The key `dryRun`: dryRun?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep unprecomposeStep({
+    Object? layer,
+    Object? force,
+    Object? dryRun,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.unprecompose', <String, Object?>{
+    'layer': layer,
+    'force': force,
+    'dryRun': dryRun,
+  }, extra: extra);
+
   /// Update Markers From Source.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -2671,6 +4972,22 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'layer.updateMarkersFromSource',
+    <String, Object?>{'layers': layers},
+    extra: extra,
+  );
+
+  /// Update Markers From Source. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep updateMarkersFromSourceStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'layer.updateMarkersFromSource',
     <String, Object?>{'layers': layers},
     extra: extra,

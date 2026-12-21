@@ -112,19 +112,22 @@ TypeReference get _extraType => TypeReference(
 );
 
 /// What a file of [namespace] imports: only what it names. The engine, which
-/// every namespace is made with; the entry, when it has a method; the library
-/// each key's type comes from, as the type table names it; `dart_craft`'s for
-/// what an enum type is written as; the files of the namespaces it hands out
-/// or takes a call's types from; and Flutter's name for the analyzer's mark on
-/// the member calls written beside it reach the engine through.
+/// every namespace is made with; the entry, when it has a method or a step;
+/// the step's type, when it has a step; the library each key's type comes
+/// from, as the type table names it; `dart_craft`'s for what an enum type is
+/// written as; the files of the namespaces it hands out or takes a call's
+/// types from; and Flutter's name for the analyzer's mark on the member calls
+/// written beside it reach the engine through.
 List<Directive> _imports(PlannedNamespace namespace) {
   final Iterable<PlannedMethod> methods = <PlannedMethod>[
     ...namespace.methods,
     ?namespace.callMethod,
+    for (final PlannedStep step in namespace.steps) step.method,
   ];
   final Set<String> libraries = <String>{
     '$fromGenerated/$engineSource',
     if (methods.isNotEmpty) '$fromGenerated/$entrySource',
+    if (namespace.steps.isNotEmpty) '$fromGenerated/$stepSource',
     if (namespace.enums.isNotEmpty) coreLibrary,
     for (final PlannedMethod method in methods)
       for (final PlannedParam param in method.params) ?param.library,
@@ -195,8 +198,13 @@ Class _namespaceClass(FacadePlan plan, PlannedNamespace namespace) {
         ?(namespace.callMethod == null
             ? null
             : _method(plan, namespace.callMethod!)),
-        for (final PlannedMethod method in namespace.methods)
-          _method(plan, method),
+        // Each command's call, then its step, in the model's order; a command
+        // whose call the namespace below answers has its step here alone.
+        for (final PlannedStep step in namespace.steps) ...<Method>[
+          for (final PlannedMethod method in namespace.methods)
+            if (method.id == step.method.id) _method(plan, method),
+          _step(plan, step),
+        ],
       ]),
   );
 }
@@ -251,20 +259,60 @@ Extension _extension(PlannedNamespace namespace) => Extension(
     ),
 );
 
-/// The one writer of a method: its documentation, its parameters, and the call
-/// it makes through the generated entry, naming nothing a key could take.
-Method _method(FacadePlan plan, PlannedMethod method) {
+/// A command's call: it runs the command through the generated entry, on the
+/// namespace's engine.
+Method _method(FacadePlan plan, PlannedMethod method) => _command(
+  plan,
+  method,
+  name: method.name,
+  summary: method.summary,
+  returns: 'Future<Object?>',
+  returnsDoc: plan.model.returnsDoc,
+  throwsDoc: plan.model.throwsDoc,
+  entry: 'command',
+  engine: refer('_engine'),
+);
+
+/// A command's typed step: the same keys as its call, joined by the same
+/// entry, and no call made, so it needs no engine and is static.
+Method _step(FacadePlan plan, PlannedStep step) => _command(
+  plan,
+  step.method,
+  name: step.name,
+  summary: '${step.method.summary} ${plan.model.stepDoc}',
+  returns: knownStepType,
+  returnsDoc: step.inBatch
+      ? plan.model.stepReturnsDoc
+      : plan.model.runOnlyStepReturnsDoc,
+  entry: 'step',
+);
+
+/// The one writer of a command's call and of its step: the documentation, the
+/// parameters, and the generated entry's member [entry] handed the command's
+/// id, its keys and its extra keys, after [engine] where it takes one, naming
+/// nothing a key could take. A step throws nothing, so it has no [throwsDoc].
+Method _command(
+  FacadePlan plan,
+  PlannedMethod method, {
+  required String name,
+  required String summary,
+  required String returns,
+  required String returnsDoc,
+  required String entry,
+  String? throwsDoc,
+  Expression? engine,
+}) {
   final String extra = plan.model.extra;
   final List<String> docs = <String>[
-    ...docLines(method.summary),
+    ...docLines(summary),
     '///',
     ...docLines(method.detail),
     '///',
     for (final PlannedParam param in method.params)
       ..._bullet('[${param.name}]', param.doc),
     ..._bullet('[$extra]', plan.model.extraDoc),
-    ..._bullet('Returns', plan.model.returnsDoc),
-    ..._bullet('Throws', plan.model.throwsDoc),
+    ..._bullet('Returns', returnsDoc),
+    if (throwsDoc != null) ..._bullet('Throws', throwsDoc),
   ];
   final Expression keys = literalMap(
     <Object?, Object?>{
@@ -276,9 +324,10 @@ Method _method(FacadePlan plan, PlannedMethod method) {
   );
   return Method(
     (MethodBuilder m) => m
-      ..name = method.name
+      ..name = name
+      ..static = engine == null
       ..docs.addAll(docs)
-      ..returns = _type('Future<Object?>')
+      ..returns = _type(returns)
       ..optionalParameters.addAll(<Parameter>[
         for (final PlannedParam param in method.params)
           Parameter(
@@ -302,9 +351,9 @@ Method _method(FacadePlan plan, PlannedMethod method) {
       ])
       ..lambda = true
       ..body = refer('GeneratedCommandEntry')
-          .property('command')
+          .property(entry)
           .call(
-            <Expression>[refer('_engine'), stringLiteral(method.id), keys],
+            <Expression>[?engine, stringLiteral(method.id), keys],
             <String, Expression>{'extra': refer(extra)},
           )
           .code,

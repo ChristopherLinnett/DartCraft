@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 import 'edit_history_commands.dart';
 
 /// The `edit` commands.
@@ -30,6 +31,20 @@ final class EditCommands {
     'layers': layers,
   }, extra: extra);
 
+  /// Clear. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep clearStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.clear', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Copy.
   ///
   /// The engine describes its parameters as: {layers?} (layers in selection order; keyframes, effects or shape items when they are selected)
@@ -45,6 +60,20 @@ final class EditCommands {
     'layers': layers,
   }, extra: extra);
 
+  /// Copy. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?} (layers in selection order; keyframes, effects or shape items when they are selected)
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep copyStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.copy', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Copy Expression Only.
   ///
   /// The engine describes its parameters as: {}
@@ -56,6 +85,20 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'edit.copyExpressionOnly',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Copy Expression Only. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep copyExpressionOnlyStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'edit.copyExpressionOnly',
     <String, Object?>{},
     extra: extra,
@@ -79,6 +122,22 @@ final class EditCommands {
     extra: extra,
   );
 
+  /// Copy with Property Links. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?} (selected properties, or layers, as expressions linking to the originals)
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep copyWithPropertyLinksStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'edit.copyWithPropertyLinks',
+    <String, Object?>{'layers': layers},
+    extra: extra,
+  );
+
   /// Copy with Relative Property Links.
   ///
   /// The engine describes its parameters as: {layers?} (like Copy with Property Links, using thisComp)
@@ -92,6 +151,22 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'edit.copyWithRelativePropertyLinks',
+    <String, Object?>{'layers': layers},
+    extra: extra,
+  );
+
+  /// Copy with Relative Property Links. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?} (like Copy with Property Links, using thisComp)
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep copyWithRelativePropertyLinksStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'edit.copyWithRelativePropertyLinks',
     <String, Object?>{'layers': layers},
     extra: extra,
@@ -112,6 +187,20 @@ final class EditCommands {
     'layers': layers,
   }, extra: extra);
 
+  /// Cut. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?} (layers in selection order; keyframes, effects or shape items when they are selected)
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cutStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.cut', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Deselect All.
   ///
   /// The engine describes its parameters as: {}
@@ -123,6 +212,20 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'edit.deselectAll',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Deselect All. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deselectAllStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'edit.deselectAll',
     <String, Object?>{},
     extra: extra,
@@ -148,6 +251,23 @@ final class EditCommands {
     extra: extra,
   );
 
+  /// Duplicate. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, merge?} (without layers: during a text edit the edited layer, else the selected effects, shape items or text animators, else the selected layers)
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep duplicateStep({
+    Object? layers,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.duplicate', <String, Object?>{
+    'layers': layers,
+    'merge': merge,
+  }, extra: extra);
+
   /// Extract Work Area.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -165,6 +285,40 @@ final class EditCommands {
     <String, Object?>{'layers': layers},
     extra: extra,
   );
+
+  /// Extract Work Area. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep extractWorkAreaStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.extractWorkArea', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
+  /// History. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {steps?: n (undo n steps), redo?: n, expect?: state id (refused when it is not the current state)}
+  ///
+  /// - [steps]: The key `steps`: steps?: n (undo n steps)
+  /// - [redo]: The key `redo`: redo?: n
+  /// - [expect]: The key `expect`: expect?: state id (refused when it is not the current state)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep historyStep({
+    num? steps,
+    num? redo,
+    Object? expect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.history', <String, Object?>{
+    'steps': steps,
+    'redo': redo,
+    'expect': expect,
+  }, extra: extra);
 
   /// Label.
   ///
@@ -190,6 +344,29 @@ final class EditCommands {
     'target': target,
   }, extra: extra);
 
+  /// Label. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {label: Red|Yellow|Aqua|…, layers?, keys?, target?: layers}
+  ///
+  /// - [label]: The key `label`: label: Red|Yellow|Aqua|…
+  /// - [layers]: The key `layers`: layers?
+  /// - [keys]: The key `keys`: keys?
+  /// - [target]: The key `target`: target?: layers
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep labelStep({
+    required Object label,
+    Object? layers,
+    Object? keys,
+    Object? target,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.label', <String, Object?>{
+    'label': label,
+    'layers': layers,
+    'keys': keys,
+    'target': target,
+  }, extra: extra);
+
   /// Lift Work Area.
   ///
   /// The engine describes its parameters as: {layers?}
@@ -208,6 +385,20 @@ final class EditCommands {
     extra: extra,
   );
 
+  /// Lift Work Area. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep liftWorkAreaStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.liftWorkArea', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Paste.
   ///
   /// The engine describes its parameters as: {} (layers above the topmost selected layer, in copy order; keyframes at the CTI, effects, shape items into the selected shape layers, or property links / expressions)
@@ -219,6 +410,20 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'edit.paste',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Paste. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} (layers above the topmost selected layer, in copy order; keyframes at the CTI, effects, shape items into the selected shape layers, or property links / expressions)
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pasteStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'edit.paste',
     <String, Object?>{},
     extra: extra,
@@ -253,6 +458,33 @@ final class EditCommands {
     extra: extra,
   );
 
+  /// Paste Reversed Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?, prop?|path?, time?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [prop]: The key `prop`: prop?|path?
+  /// - [path]: The key `path`: prop?|path?
+  /// - [time]: The key `time`: time?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pasteReversedKeyframesStep({
+    Object? layers,
+    Object? prop,
+    Object? path,
+    Object? time,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'edit.pasteReversedKeyframes',
+    <String, Object?>{
+      'layers': layers,
+      'prop': prop,
+      'path': path,
+      'time': time,
+    },
+    extra: extra,
+  );
+
   /// Paste SVG as Shapes.
   ///
   /// The engine describes its parameters as: {svg: SVG markup, name?, comp?} → {layer, skipped} (Edit ▸ Paste runs it for SVG on the system clipboard)
@@ -275,6 +507,26 @@ final class EditCommands {
     extra: extra,
   );
 
+  /// Paste SVG as Shapes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {svg: SVG markup, name?, comp?} → {layer, skipped} (Edit ▸ Paste runs it for SVG on the system clipboard)
+  ///
+  /// - [svg]: The key `svg`: svg: SVG markup
+  /// - [name]: The key `name`: name?
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pasteSvgStep({
+    required Object svg,
+    Object? name,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.pasteSvg', <String, Object?>{
+    'svg': svg,
+    'name': name,
+    'comp': comp,
+  }, extra: extra);
+
   /// Paste Text Formatting Only.
   ///
   /// The engine describes its parameters as: {layer?} (the copied text's formatting on the selected text or text layers)
@@ -288,6 +540,22 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'edit.pasteTextFormattingOnly',
+    <String, Object?>{'layer': layer},
+    extra: extra,
+  );
+
+  /// Paste Text Formatting Only. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?} (the copied text's formatting on the selected text or text layers)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pasteTextFormattingOnlyStep({
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'edit.pasteTextFormattingOnly',
     <String, Object?>{'layer': layer},
     extra: extra,
@@ -311,6 +579,22 @@ final class EditCommands {
     extra: extra,
   );
 
+  /// Paste Text and Match Formatting. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {text?} (the clipboard's text in the style at the caret)
+  ///
+  /// - [text]: The key `text`: text?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep pasteTextMatchFormattingStep({
+    Object? text,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'edit.pasteTextMatchFormatting',
+    <String, Object?>{'text': text},
+    extra: extra,
+  );
+
   /// Purge.
   ///
   /// The engine describes its parameters as: {what?: all|memoryAndDisk|memory|disk|3d|image|snapshot}
@@ -326,6 +610,20 @@ final class EditCommands {
     'what': what,
   }, extra: extra);
 
+  /// Purge. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {what?: all|memoryAndDisk|memory|disk|3d|image|snapshot}
+  ///
+  /// - [what]: The key `what`: what?: all|memoryAndDisk|memory|disk|3d|image|snapshot
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep purgeStep({
+    Object? what,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.purge', <String, Object?>{
+    'what': what,
+  }, extra: extra);
+
   /// Undo.
   ///
   /// The engine describes its parameters as: {}
@@ -337,6 +635,20 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'edit.purgeUndo',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Undo. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep purgeUndoStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'edit.purgeUndo',
     <String, Object?>{},
     extra: extra,
@@ -360,6 +672,23 @@ final class EditCommands {
     'expect': expect,
   }, extra: extra);
 
+  /// Redo. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {steps?: how many (default 1; stops early when nothing is left to redo, the answer counts them), expect?: state id (from edit.history.list; refused, changing nothing, when it is not the current state)}
+  ///
+  /// - [steps]: The key `steps`: steps?: how many (default 1; stops early when nothing is left to redo, the answer counts them)
+  /// - [expect]: The key `expect`: expect?: state id (from edit.history.list; refused, changing nothing, when it is not the current state)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep redoStep({
+    Object? steps,
+    Object? expect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.redo', <String, Object?>{
+    'steps': steps,
+    'expect': expect,
+  }, extra: extra);
+
   /// Select All.
   ///
   /// The engine describes its parameters as: {}
@@ -376,6 +705,20 @@ final class EditCommands {
     extra: extra,
   );
 
+  /// Select All. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectAllStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'edit.selectAll',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Select Label Group.
   ///
   /// The engine describes its parameters as: {}
@@ -387,6 +730,20 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'edit.selectLabelGroup',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Select Label Group. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectLabelGroupStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'edit.selectLabelGroup',
     <String, Object?>{},
     extra: extra,
@@ -410,6 +767,20 @@ final class EditCommands {
     extra: extra,
   );
 
+  /// Split Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep splitLayerStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.splitLayer', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Undo.
   ///
   /// The engine describes its parameters as: {steps?: how many (default 1; stops early when the history runs out, the answer counts them), expect?: state id (from edit.history.list; refused, changing nothing, when it is not the current state)}
@@ -424,6 +795,23 @@ final class EditCommands {
     Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.undo', <String, Object?>{
+    'steps': steps,
+    'expect': expect,
+  }, extra: extra);
+
+  /// Undo. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {steps?: how many (default 1; stops early when the history runs out, the answer counts them), expect?: state id (from edit.history.list; refused, changing nothing, when it is not the current state)}
+  ///
+  /// - [steps]: The key `steps`: steps?: how many (default 1; stops early when the history runs out, the answer counts them)
+  /// - [expect]: The key `expect`: expect?: state id (from edit.history.list; refused, changing nothing, when it is not the current state)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep undoStep({
+    Object? steps,
+    Object? expect,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('edit.undo', <String, Object?>{
     'steps': steps,
     'expect': expect,
   }, extra: extra);

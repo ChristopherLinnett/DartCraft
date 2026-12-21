@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `path` commands.
 final class PathCommands {
@@ -41,6 +42,29 @@ final class PathCommands {
     },
     extra: extra,
   );
+
+  /// Convert To Bezier Path. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, layers?, mask?, items?: \[uid\]}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [layers]: The key `layers`: layers?
+  /// - [mask]: The key `mask`: mask?
+  /// - [items]: The key `items`: items?: \[uid\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep convertToBezierStep({
+    Object? layer,
+    Object? layers,
+    Object? mask,
+    Object? items,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('path.convertToBezier', <String, Object?>{
+    'layer': layer,
+    'layers': layers,
+    'mask': mask,
+    'items': items,
+  }, extra: extra);
 
   /// Free Transform Points.
   ///
@@ -80,6 +104,38 @@ final class PathCommands {
     extra: extra,
   );
 
+  /// Free Transform Points. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, scale?: % | \[x%, y%\], rotation?: deg, offset?: \[dx, dy\], anchor?: \[x, y\], merge?: string}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [scale]: The key `scale`: scale?: % | \[x%, y%\]
+  /// - [rotation]: The key `rotation`: rotation?: deg
+  /// - [offset]: The key `offset`: offset?: \[dx, dy\]
+  /// - [anchor]: The key `anchor`: anchor?: \[x, y\]
+  /// - [merge]: The key `merge`: merge?: string
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep freeTransformStep({
+    Object? layer,
+    Object? mask,
+    Object? scale,
+    num? rotation,
+    Object? offset,
+    Vec2? anchor,
+    String? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('path.freeTransform', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'scale': scale,
+    'rotation': rotation,
+    'offset': offset,
+    'anchor': anchor,
+    'merge': merge,
+  }, extra: extra);
+
   /// Group Shapes.
   ///
   /// The engine describes its parameters as: {layer?, items?: \[uid\]}
@@ -99,6 +155,23 @@ final class PathCommands {
     <String, Object?>{'layer': layer, 'items': items},
     extra: extra,
   );
+
+  /// Group Shapes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, items?: \[uid\]}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [items]: The key `items`: items?: \[uid\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep groupShapesStep({
+    Object? layer,
+    Object? items,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('path.groupShapes', <String, Object?>{
+    'layer': layer,
+    'items': items,
+  }, extra: extra);
 
   /// RotoBezier.
   ///
@@ -122,6 +195,26 @@ final class PathCommands {
     extra: extra,
   );
 
+  /// RotoBezier. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?, value?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [value]: The key `value`: value?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep rotoBezierStep({
+    Object? layer,
+    Object? mask,
+    Object? value,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('path.rotoBezier', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'value': value,
+  }, extra: extra);
+
   /// Set First Vertex.
   ///
   /// The engine describes its parameters as: {layer?, mask?: uid, index?}
@@ -144,6 +237,26 @@ final class PathCommands {
     extra: extra,
   );
 
+  /// Set First Vertex. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, mask?: uid, index?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?: uid
+  /// - [index]: The key `index`: index?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setFirstVertexStep({
+    Object? layer,
+    Object? mask,
+    Object? index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('path.setFirstVertex', <String, Object?>{
+    'layer': layer,
+    'mask': mask,
+    'index': index,
+  }, extra: extra);
+
   /// Closed.
   ///
   /// The engine describes its parameters as: {}
@@ -155,6 +268,20 @@ final class PathCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'path.toggleClosed',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Closed. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep toggleClosedStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'path.toggleClosed',
     <String, Object?>{},
     extra: extra,
@@ -179,6 +306,23 @@ final class PathCommands {
     <String, Object?>{'layer': layer, 'items': items},
     extra: extra,
   );
+
+  /// Ungroup Shapes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, items?: \[group uid\]}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [items]: The key `items`: items?: \[group uid\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep ungroupShapesStep({
+    Object? layer,
+    Object? items,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('path.ungroupShapes', <String, Object?>{
+    'layer': layer,
+    'items': items,
+  }, extra: extra);
 }
 
 /// The `path` commands.

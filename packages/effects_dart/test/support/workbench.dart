@@ -15,6 +15,9 @@ import '../../tool/generator/scope.dart';
 /// The package folder the tests run in: pub starts a package's tests there.
 Directory get repositoryRoot => Directory.current;
 
+/// The folder of the controllers, from the package's root.
+const String controllersFolder = 'lib/src/controllers';
+
 /// The workspace root, where the one pin and pub's one lock file sit: the
 /// pin reaches every package of the repository from there.
 Directory get workspaceRoot =>

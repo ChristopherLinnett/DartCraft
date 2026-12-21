@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `light` commands.
 final class LightCommands {
@@ -40,6 +41,29 @@ final class LightCommands {
     extra: extra,
   );
 
+  /// Control Light with Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layers?: lights (default selected), camera? (default active), on?: bool (default toggle)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layers]: The key `layers`: layers?: lights (default selected)
+  /// - [camera]: The key `camera`: camera? (default active)
+  /// - [on]: The key `on`: on?: bool (default toggle)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep controlWithCameraStep({
+    Object? comp,
+    Object? layers,
+    Object? camera,
+    bool? on,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('light.controlWithCamera', <String, Object?>{
+    'comp': comp,
+    'layers': layers,
+    'camera': camera,
+    'on': on,
+  }, extra: extra);
+
   /// Create Environment Light Background Layer.
   ///
   /// The engine describes its parameters as: {comp?, layer?: environment light (default selected / first)}
@@ -55,6 +79,24 @@ final class LightCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'light.environmentBackground',
+    <String, Object?>{'comp': comp, 'layer': layer},
+    extra: extra,
+  );
+
+  /// Create Environment Light Background Layer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layer?: environment light (default selected / first)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layer]: The key `layer`: layer?: environment light (default selected / first)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep environmentBackgroundStep({
+    Object? comp,
+    Object? layer,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'light.environmentBackground',
     <String, Object?>{'comp': comp, 'layer': layer},
     extra: extra,
@@ -79,6 +121,23 @@ final class LightCommands {
     <String, Object?>{'comp': comp, 'layers': layers},
     extra: extra,
   );
+
+  /// Create Lights from 3D Model. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layers?: 3D model layers (default selected)}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layers]: The key `layers`: layers?: 3D model layers (default selected)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fromModelStep({
+    Object? comp,
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('light.fromModel', <String, Object?>{
+    'comp': comp,
+    'layers': layers,
+  }, extra: extra);
 }
 
 /// The `light` commands.

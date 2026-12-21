@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `jobs` commands.
 final class JobsCommands {
@@ -26,6 +27,20 @@ final class JobsCommands {
     'job': job,
   }, extra: extra);
 
+  /// Cancel Job. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {job?: render|track|maskTrack|warp|camera|roto|task:\<n>|all}
+  ///
+  /// - [job]: The key `job`: job?: render|track|maskTrack|warp|camera|roto|task:\<n>|all
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep cancelStep({
+    Object? job,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('jobs.cancel', <String, Object?>{
+    'job': job,
+  }, extra: extra);
+
   /// Background Jobs.
   ///
   /// The engine describes its parameters as: {}
@@ -42,6 +57,20 @@ final class JobsCommands {
     extra: extra,
   );
 
+  /// Background Jobs. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'jobs.list',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Wait for Background Jobs.
   ///
   /// The engine describes its parameters as: {}
@@ -53,6 +82,20 @@ final class JobsCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'jobs.wait',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Wait for Background Jobs. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep waitStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'jobs.wait',
     <String, Object?>{},
     extra: extra,

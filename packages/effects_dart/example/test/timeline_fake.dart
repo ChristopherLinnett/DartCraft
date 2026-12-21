@@ -736,7 +736,7 @@ final class FakeComposition {
     _Held candidate = held;
     for (final Object? step in steps) {
       if (step is! RunStep) throw _unsent('a step of a batch that is none');
-      final Map<String, Object?> one = step.toJson();
+      final Map<String, Object?> one = asSent(step)! as Map<String, Object?>;
       final String command = one['command']! as String;
       final Map<String, Object?> params =
           one['params']! as Map<String, Object?>;

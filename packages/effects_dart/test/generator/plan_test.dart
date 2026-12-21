@@ -640,6 +640,92 @@ void main() {
       }
     });
 
+    test('a step and a command of its namespace, whichever comes first', () {
+      expect(
+        refusal(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[
+            methodJson('a.go'),
+            methodJson('a.goStep'),
+          ]),
+        ]),
+        'the step of command `a.go` and command `a.goStep` take the same name '
+        '`goStep` in `a`',
+      );
+      expect(
+        refusal(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[
+            methodJson('a.goStep'),
+            methodJson('a.go'),
+          ]),
+        ]),
+        'command `a.goStep` and the step of command `a.go` take the same name '
+        '`goStep` in `a`',
+      );
+    });
+
+    test('two steps of a namespace', () {
+      expect(
+        refusal(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[
+            methodJson('a.x', step: 'same'),
+            methodJson('a.y', step: 'same'),
+          ]),
+        ]),
+        'the step of command `a.x` and the step of command `a.y` take the '
+        'same name `same` in `a`',
+      );
+    });
+
+    test('a step and a namespace below, a member every object has, a type a '
+        'key takes, or a call written beside the namespace: a static member '
+        'and an instance member of one name cannot be declared together', () {
+      expect(
+        refusal(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[methodJson('a.x', step: 'y')]),
+          one('a.y', <Map<String, Object?>>[]),
+        ]),
+        'namespace `a.y` and the step of command `a.x` take the same name `y` '
+        'in `a`',
+      );
+      expect(
+        refusal(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[methodJson('a.x', step: 'toString')]),
+        ]),
+        'the member `toString` of every object and the step of command `a.x` '
+        'take the same name `toString` in `a`',
+      );
+      expect(
+        refusal(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[methodJson('a.x', step: 'bool')]),
+        ]),
+        'the type `bool` a `bool` key takes and the step of command `a.x` '
+        'take the same name `bool` in `a`',
+      );
+      expect(
+        () => planOf(
+          <Map<String, Object?>>[
+            one('a', <Map<String, Object?>>[methodJson('a.x', step: 'open')]),
+          ],
+          GenerationScope(
+            engineMembers: scope.engineMembers,
+            objectMembers: scope.objectMembers,
+            importedNames: scope.importedNames,
+            writtenCalls: const <String, Set<String>>{
+              'ACommands': <String>{'open'},
+            },
+          ),
+        ),
+        throwsA(
+          isA<Refusal>().having(
+            (Refusal refusal) => refusal.message,
+            'message',
+            'the call `open` written by hand beside the namespace and the '
+                'step of command `a.x` take the same name `open` in `a`',
+          ),
+        ),
+      );
+    });
+
     test('a name that is no identifier', () {
       expect(
         refusal(<Map<String, Object?>>[
@@ -654,6 +740,13 @@ void main() {
         ]),
         "the name of command `a.x`, `_x`, is not a member's name as the "
         'model writes one: letters and digits, the first a lower-case letter',
+      );
+      expect(
+        refusal(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[methodJson('a.x', step: 'X')]),
+        ]),
+        "the step of command `a.x`, `X`, is not a member's name as the model "
+        'writes one: letters and digits, the first a lower-case letter',
       );
     });
 
@@ -695,6 +788,31 @@ void main() {
       expect(
         <String>[for (final PlannedMethod m in inner.methods) m.name],
         <String>['d'],
+      );
+    });
+
+    test('the method\'s step stays in the namespace that lists it, beside '
+        'the steps of its other commands, and takes the method\'s keys', () {
+      final FacadePlan plan = planOf(namespaces, scope);
+      final PlannedNamespace outer = plan.namespaces.first;
+      final PlannedNamespace inner = plan.namespaces.last;
+      expect(
+        <(String, String)>[
+          for (final PlannedStep step in outer.steps)
+            (step.name, step.method.id),
+        ],
+        <(String, String)>[('bStep', 'a.b'), ('cStep', 'a.c')],
+      );
+      expect(
+        <String>[
+          for (final PlannedParam param in outer.steps.first.method.params)
+            param.key,
+        ],
+        <String>['v'],
+      );
+      expect(
+        <String>[for (final PlannedStep step in inner.steps) step.name],
+        <String>['dStep'],
       );
     });
 
@@ -884,5 +1002,27 @@ void main() {
         'mode': null,
       },
     );
+  });
+
+  test('every command has a step, of the call\'s keys, and the plan keeps '
+      'which of them the batch refuses', () {
+    final FacadePlan plan = planOf(<Map<String, Object?>>[
+      one('a', <Map<String, Object?>>[
+        methodJson(
+          'a.x',
+          params: <Map<String, Object?>>[paramJson('k', 'number')],
+        ),
+        methodJson('a.y', inBatch: false),
+      ]),
+    ], scope);
+    final PlannedNamespace namespace = plan.namespaces.single;
+    expect(
+      <(String, bool)>[
+        for (final PlannedStep step in namespace.steps)
+          (step.method.id, step.inBatch),
+      ],
+      <(String, bool)>[('a.x', true), ('a.y', false)],
+    );
+    expect(namespace.steps.first.method, same(namespace.methods.first));
   });
 }

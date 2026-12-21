@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `view.res` commands.
 final class ViewResCommands {
@@ -29,6 +30,20 @@ final class ViewResCommands {
     extra: extra,
   );
 
+  /// Resolution: Auto. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep autoStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.res.auto', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Custom.
   ///
   /// The engine describes its parameters as: {factor?: 1..40 (render every n-th pixel), comp?}
@@ -49,6 +64,23 @@ final class ViewResCommands {
     extra: extra,
   );
 
+  /// Custom. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {factor?: 1..40 (render every n-th pixel), comp?}
+  ///
+  /// - [factor]: The key `factor`: factor?: 1..40 (render every n-th pixel)
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep customStep({
+    Object? factor,
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.res.custom', <String, Object?>{
+    'factor': factor,
+    'comp': comp,
+  }, extra: extra);
+
   /// Full.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -66,6 +98,20 @@ final class ViewResCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Full. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fullStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.res.full', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 
   /// Half.
   ///
@@ -85,6 +131,20 @@ final class ViewResCommands {
     extra: extra,
   );
 
+  /// Half. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep halfStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.res.half', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Quarter.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -103,6 +163,20 @@ final class ViewResCommands {
     extra: extra,
   );
 
+  /// Quarter. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep quarterStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.res.quarter', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
+
   /// Third.
   ///
   /// The engine describes its parameters as: {comp?}
@@ -120,4 +194,18 @@ final class ViewResCommands {
     <String, Object?>{'comp': comp},
     extra: extra,
   );
+
+  /// Third. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?}
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep thirdStep({
+    Object? comp,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('view.res.third', <String, Object?>{
+    'comp': comp,
+  }, extra: extra);
 }

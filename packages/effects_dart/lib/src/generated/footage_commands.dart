@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `footage` commands.
 final class FootageCommands {
@@ -32,6 +33,23 @@ final class FootageCommands {
     extra: extra,
   );
 
+  /// Check Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {items?: \[id\], wait?} — look for every footage file (in the background unless `wait`) and flag missing items
+  ///
+  /// - [items]: The key `items`: items?: \[id\]
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep checkStep({
+    Object? items,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('footage.check', <String, Object?>{
+    'items': items,
+    'wait': wait,
+  }, extra: extra);
+
   /// Clear In and Out.
   ///
   /// The engine describes its parameters as: {}
@@ -43,6 +61,20 @@ final class FootageCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'footage.clearInOut',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Clear In and Out. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep clearInOutStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'footage.clearInOut',
     <String, Object?>{},
     extra: extra,
@@ -64,6 +96,20 @@ final class FootageCommands {
     extra: extra,
   );
 
+  /// Footage Panel State. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep infoStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'footage.info',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Missing Footage.
   ///
   /// The engine describes its parameters as: {} → {missing: \[{item, name, path}\]}
@@ -75,6 +121,20 @@ final class FootageCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'footage.missing',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Missing Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → {missing: \[{item, name, path}\]}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep missingStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'footage.missing',
     <String, Object?>{},
     extra: extra,
@@ -97,6 +157,20 @@ final class FootageCommands {
     <String, Object?>{'item': item},
     extra: extra,
   );
+
+  /// Open in Footage Panel. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item: id|name}
+  ///
+  /// - [item]: The key `item`: item: id|name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep openStep({
+    required ItemReference item,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('footage.open', <String, Object?>{
+    'item': item,
+  }, extra: extra);
 
   /// Overlay Edit.
   ///
@@ -130,6 +204,32 @@ final class FootageCommands {
     extra: extra,
   );
 
+  /// Overlay Edit. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?, comp?, in? (s), out? (s), at? (comp s; default the current time)}
+  ///
+  /// - [item]: The key `item`: item?
+  /// - [comp]: The key `comp`: comp?
+  /// - [in_]: The key `in`: in? (s)
+  /// - [out]: The key `out`: out? (s)
+  /// - [at]: The key `at`: at? (comp s; default the current time)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep overlayEditStep({
+    Object? item,
+    Object? comp,
+    num? in_,
+    num? out,
+    Object? at,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('footage.overlayEdit', <String, Object?>{
+    'item': item,
+    'comp': comp,
+    'in': in_,
+    'out': out,
+    'at': at,
+  }, extra: extra);
+
   /// Relink Footage.
   ///
   /// The engine describes its parameters as: {item, path} — point a footage item at its file's new location (keeps the interpretation) and relink the other missing files found in the same place
@@ -150,6 +250,23 @@ final class FootageCommands {
     extra: extra,
   );
 
+  /// Relink Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item, path} — point a footage item at its file's new location (keeps the interpretation) and relink the other missing files found in the same place
+  ///
+  /// - [item]: The key `item`: item
+  /// - [path]: The key `path`: path
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep relinkStep({
+    required Object item,
+    required Object path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('footage.relink', <String, Object?>{
+    'item': item,
+    'path': path,
+  }, extra: extra);
+
   /// Reload Changed Footage.
   ///
   /// The engine describes its parameters as: {} — reload the footage whose file changed on disk since it was last seen (size or modification time; Settings ▸ Import ▸ Automatically Reload Footage runs this in the background; image sequences only with All Footage); files seen for the first time are only remembered. Returns {files, reloaded}
@@ -161,6 +278,20 @@ final class FootageCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'footage.reloadChanged',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Reload Changed Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} — reload the footage whose file changed on disk since it was last seen (size or modification time; Settings ▸ Import ▸ Automatically Reload Footage runs this in the background; image sequences only with All Footage); files seen for the first time are only remembered. Returns {files, reloaded}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep reloadChangedStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'footage.reloadChanged',
     <String, Object?>{},
     extra: extra,
@@ -198,6 +329,33 @@ final class FootageCommands {
     extra: extra,
   );
 
+  /// Ripple Insert Edit. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?, comp?, in? (s), out? (s), at? (comp s; default the current time)}
+  ///
+  /// - [item]: The key `item`: item?
+  /// - [comp]: The key `comp`: comp?
+  /// - [in_]: The key `in`: in? (s)
+  /// - [out]: The key `out`: out? (s)
+  /// - [at]: The key `at`: at? (comp s; default the current time)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep rippleInsertEditStep({
+    Object? item,
+    Object? comp,
+    num? in_,
+    num? out,
+    Object? at,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('footage.rippleInsertEdit', <String, Object?>{
+        'item': item,
+        'comp': comp,
+        'in': in_,
+        'out': out,
+        'at': at,
+      }, extra: extra);
+
   /// Set In Point.
   ///
   /// The engine describes its parameters as: {time? | frame? (default: the panel's time)}
@@ -217,6 +375,23 @@ final class FootageCommands {
     <String, Object?>{'time': time, 'frame': frame},
     extra: extra,
   );
+
+  /// Set In Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {time? | frame? (default: the panel's time)}
+  ///
+  /// - [time]: The key `time`: time? | frame? (default: the panel's time)
+  /// - [frame]: The key `frame`: time? | frame? (default: the panel's time)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setInStep({
+    Object? time,
+    Object? frame,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('footage.setIn', <String, Object?>{
+    'time': time,
+    'frame': frame,
+  }, extra: extra);
 
   /// Set Out Point.
   ///
@@ -238,6 +413,23 @@ final class FootageCommands {
     extra: extra,
   );
 
+  /// Set Out Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {time? | frame? (default: the panel's time)}
+  ///
+  /// - [time]: The key `time`: time? | frame? (default: the panel's time)
+  /// - [frame]: The key `frame`: time? | frame? (default: the panel's time)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setOutStep({
+    Object? time,
+    Object? frame,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('footage.setOut', <String, Object?>{
+    'time': time,
+    'frame': frame,
+  }, extra: extra);
+
   /// Footage Panel Time.
   ///
   /// The engine describes its parameters as: {time? (s, source) | frame?}
@@ -257,6 +449,23 @@ final class FootageCommands {
     <String, Object?>{'time': time, 'frame': frame},
     extra: extra,
   );
+
+  /// Footage Panel Time. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {time? (s, source) | frame?}
+  ///
+  /// - [time]: The key `time`: time? (s, source) | frame?
+  /// - [frame]: The key `frame`: time? (s, source) | frame?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setTimeStep({
+    Object? time,
+    Object? frame,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('footage.setTime', <String, Object?>{
+    'time': time,
+    'frame': frame,
+  }, extra: extra);
 }
 
 /// The `footage` commands.

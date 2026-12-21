@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `face.model` commands.
 final class FaceModelCommands {
@@ -33,6 +34,26 @@ final class FaceModelCommands {
     extra: extra,
   );
 
+  /// Install Face Tracking Model. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path: model file, id?, wait?} — verified against the registry's SHA-256
+  ///
+  /// - [path]: The key `path`: path: model file
+  /// - [id]: The key `id`: id?
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep installStep({
+    required Object path,
+    Object? id,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('face.model.install', <String, Object?>{
+    'path': path,
+    'id': id,
+    'wait': wait,
+  }, extra: extra);
+
   /// Remove Face Tracking Model.
   ///
   /// The engine describes its parameters as: {id}
@@ -50,6 +71,20 @@ final class FaceModelCommands {
     <String, Object?>{'id': id},
     extra: extra,
   );
+
+  /// Remove Face Tracking Model. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {id}
+  ///
+  /// - [id]: The key `id`: id
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStep({
+    required Object id,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('face.model.remove', <String, Object?>{
+    'id': id,
+  }, extra: extra);
 
   /// Use Face Tracking Model.
   ///
@@ -70,4 +105,21 @@ final class FaceModelCommands {
     <String, Object?>{'id': id, 'wait': wait},
     extra: extra,
   );
+
+  /// Use Face Tracking Model. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {id: classical|mediapipe-face, wait?} (face tracking uses it; wait: loaded before returning)
+  ///
+  /// - [id]: The key `id`: id: classical|mediapipe-face
+  /// - [wait]: The key `wait`: wait?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep selectStep({
+    required Object id,
+    Object? wait,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('face.model.select', <String, Object?>{
+    'id': id,
+    'wait': wait,
+  }, extra: extra);
 }

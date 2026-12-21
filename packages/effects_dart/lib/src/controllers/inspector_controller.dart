@@ -3,6 +3,7 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../generated/comp_commands.dart';
 import '../generated/effect_commands.dart';
 import '../generated/engine_command_ids.dart';
 import '../generated/engine_commands.dart';
@@ -265,19 +266,16 @@ final class InspectorController extends DocumentController {
   }) async {
     final Object? reply = await engine.engine.batch(
       steps: <RunStep>[
-        RunStep(EngineCommandIds.compOpen, params: inComposition(composition)),
-        RunStep(
-          EngineCommandIds.keysSelect,
-          // A step of a batch is data, which no typed call writes: the keys the command takes are
-          // written here.
-          params: <String, Object?>{
-            'keys': <Object?>[
-              <String, Object?>{'layer': layer, 'path': path, 'time': time},
-            ],
-            'timeBase': clock._toSelect,
-          },
+        CompCommands.openStep(comp: ItemReference.id(composition)),
+        KeysCommands.selectStep(
+          // The model types the keyframes a selection names as JSON, so the fields of the one
+          // named here are written by hand, as the engine's description of the key spells them.
+          keys: <Object?>[
+            <String, Object?>{'layer': layer, 'path': path, 'time': time},
+          ],
+          timeBase: clock._toSelect,
         ),
-        const RunStep(EngineCommandIds.keysDelete),
+        KeysCommands.deleteStep(),
       ],
       label: removeKeyframeStepName,
     );

@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `engine` commands.
 final class EngineCommands {
@@ -32,6 +33,26 @@ final class EngineCommands {
     <String, Object?>{'steps': steps, 'label': label, 'atomic': atomic},
     extra: extra,
   );
+
+  /// Run Commands (Batch). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {steps: \[{command, params?}\], label? (undo step name, default Batch), atomic?: bool (default true: a failing step rolls the whole batch back)} → {steps, results: \[each step's result\]}; a string param "$N" or "$N.key.0" is step N's result (1-based), e.g. {"layer": "$1.layer"}
+  ///
+  /// - [steps]: The key `steps`: steps: \[{command, params?}\]
+  /// - [label]: The key `label`: label? (undo step name, default Batch)
+  /// - [atomic]: The key `atomic`: atomic?: bool (default true: a failing step rolls the whole batch back)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` takes: `engine.batch` refuses this command as a step when it reaches it.
+  static RunStep batchStep({
+    required Object steps,
+    Object? label,
+    bool? atomic,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('engine.batch', <String, Object?>{
+    'steps': steps,
+    'label': label,
+    'atomic': atomic,
+  }, extra: extra);
 }
 
 /// The `engine` commands.

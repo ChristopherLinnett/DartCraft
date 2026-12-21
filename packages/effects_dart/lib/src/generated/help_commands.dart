@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `help` commands.
 final class HelpCommands {
@@ -29,6 +30,20 @@ final class HelpCommands {
     extra: extra,
   );
 
+  /// EffectCraft Home Page. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep appPageStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'help.appPage',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Join the ArtCraft Discord.
   ///
   /// The engine describes its parameters as: {}
@@ -40,6 +55,20 @@ final class HelpCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'help.discord',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Join the ArtCraft Discord. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep discordStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'help.discord',
     <String, Object?>{},
     extra: extra,
@@ -57,6 +86,20 @@ final class HelpCommands {
     HelpDocsPage? page,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'help.docs', <String, Object?>{
+    'page': page,
+  }, extra: extra);
+
+  /// EffectCraft Help. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {page?: help|scripting|expressions|effects|agents}
+  ///
+  /// - [page]: The key `page`: page?: help|scripting|expressions|effects|agents
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep docsStep({
+    HelpDocsPage? page,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('help.docs', <String, Object?>{
     'page': page,
   }, extra: extra);
 
@@ -78,6 +121,20 @@ final class HelpCommands {
     extra: extra,
   );
 
+  /// Enable Logging. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {on?}
+  ///
+  /// - [on]: The key `on`: on?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep enableLoggingStep({
+    Object? on,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('help.enableLogging', <String, Object?>{
+    'on': on,
+  }, extra: extra);
+
   /// Save Bug Repro.
   ///
   /// The engine describes its parameters as: {path? (default: Repros in the settings folder)} → {path, steps}: the steps since the project was opened, for a bug report (commands and parameters only)
@@ -96,6 +153,20 @@ final class HelpCommands {
     extra: extra,
   );
 
+  /// Save Bug Repro. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {path? (default: Repros in the settings folder)} → {path, steps}: the steps since the project was opened, for a bug report (commands and parameters only)
+  ///
+  /// - [path]: The key `path`: path? (default: Repros in the settings folder)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep exportReproStep({
+    Object? path,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('help.exportRepro', <String, Object?>{
+    'path': path,
+  }, extra: extra);
+
   /// EffectCraft on GitHub.
   ///
   /// The engine describes its parameters as: {}
@@ -107,6 +178,20 @@ final class HelpCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'help.github',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// EffectCraft on GitHub. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep githubStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'help.github',
     <String, Object?>{},
     extra: extra,
@@ -128,6 +213,20 @@ final class HelpCommands {
     extra: extra,
   );
 
+  /// In-App Tutorials. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → the Home screen's Learn tab
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep inAppTutorialsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'help.inAppTutorials',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Online Tutorials.
   ///
   /// The engine describes its parameters as: {}
@@ -144,6 +243,20 @@ final class HelpCommands {
     extra: extra,
   );
 
+  /// Online Tutorials. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep onlineTutorialsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'help.onlineTutorials',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Provide Feedback.
   ///
   /// The engine describes its parameters as: {}
@@ -155,6 +268,20 @@ final class HelpCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'help.reportIssue',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Provide Feedback. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep reportIssueStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'help.reportIssue',
     <String, Object?>{},
     extra: extra,
@@ -180,6 +307,23 @@ final class HelpCommands {
     extra: extra,
   );
 
+  /// Other ArtCraft Apps. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {app: photocraft|vectorcraft|filmcraft|lightcraft|pdfcraft|designcraft, kind?: page|github}
+  ///
+  /// - [app]: The key `app`: app: photocraft|vectorcraft|filmcraft|lightcraft|pdfcraft|designcraft
+  /// - [kind]: The key `kind`: kind?: page|github
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep siblingStep({
+    required HelpSiblingApp app,
+    HelpSiblingKind? kind,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('help.sibling', <String, Object?>{
+    'app': app,
+    'kind': kind,
+  }, extra: extra);
+
   /// System Information.
   ///
   /// The engine describes its parameters as: {}
@@ -191,6 +335,20 @@ final class HelpCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'help.systemInfo',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// System Information. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep systemInfoStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'help.systemInfo',
     <String, Object?>{},
     extra: extra,
@@ -214,6 +372,20 @@ final class HelpCommands {
     extra: extra,
   );
 
+  /// System Compatibility Report. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {quiet?}
+  ///
+  /// - [quiet]: The key `quiet`: quiet?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep systemReportStep({
+    Object? quiet,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('help.systemReport', <String, Object?>{
+    'quiet': quiet,
+  }, extra: extra);
+
   /// ArtCraft Website.
   ///
   /// The engine describes its parameters as: {}
@@ -225,6 +397,20 @@ final class HelpCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'help.website',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// ArtCraft Website. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep websiteStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'help.website',
     <String, Object?>{},
     extra: extra,

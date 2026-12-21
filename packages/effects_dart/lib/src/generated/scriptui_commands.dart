@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `scriptui` commands.
 final class ScriptuiCommands {
@@ -27,6 +28,20 @@ final class ScriptuiCommands {
     extra: extra,
   );
 
+  /// Script File Dialogs. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → \[{id, host, kind: open|save|folder, prompt, exts, label, any, many, start, shown}\]: the file dialogs scripts wait on (File.openDialog, File.saveDialog, Folder.selectDialog…)
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fileDialogsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'scriptui.fileDialogs',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Script Window Controls.
   ///
   /// The engine describes its parameters as: {window?: id | title} → {id, title, kind, root: {id, type, name, text, value, checked, items, selection, bounds, enabled, draw (onDraw paint list), children…}}
@@ -45,6 +60,20 @@ final class ScriptuiCommands {
     extra: extra,
   );
 
+  /// Script Window Controls. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {window?: id | title} → {id, title, kind, root: {id, type, name, text, value, checked, items, selection, bounds, enabled, draw (onDraw paint list), children…}}
+  ///
+  /// - [window]: The key `window`: window?: id | title
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep getStep({
+    Object? window,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('scriptui.get', <String, Object?>{
+    'window': window,
+  }, extra: extra);
+
   /// List Script Windows.
   ///
   /// The engine describes its parameters as: {} → \[{window, title, kind: dialog|palette|window|panel, script, modal, size}\]
@@ -56,6 +85,20 @@ final class ScriptuiCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'scriptui.list',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// List Script Windows. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {} → \[{window, title, kind: dialog|palette|window|panel, script, modal, size}\]
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'scriptui.list',
     <String, Object?>{},
     extra: extra,
@@ -80,6 +123,23 @@ final class ScriptuiCommands {
     <String, Object?>{'window': window, 'size': size},
     extra: extra,
   );
+
+  /// Resize Script Window. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {window?, size: \[width, height\] (pixels)} → the window takes the size, lays itself out again and its onResizing / onResize run (a docked ScriptUI panel gets its dock's size)
+  ///
+  /// - [window]: The key `window`: window?
+  /// - [size]: The key `size`: size: \[width, height\] (pixels)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resizeStep({
+    Object? window,
+    required Object size,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('scriptui.resize', <String, Object?>{
+    'window': window,
+    'size': size,
+  }, extra: extra);
 }
 
 /// The `scriptui` commands.

@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `text` commands.
 final class TextCommands {
@@ -36,6 +37,26 @@ final class TextCommands {
     extra: extra,
   );
 
+  /// Add Text Selector. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, animator?: uid|index (1-based; a uid match wins over an index), kind: range|wiggly|expression}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [animator]: The key `animator`: animator?: uid|index (1-based; a uid match wins over an index)
+  /// - [kind]: The key `kind`: kind: range|wiggly|expression
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addSelectorStep({
+    Object? layer,
+    ItemReference? animator,
+    required TextAddSelectorKind kind,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.addSelector', <String, Object?>{
+    'layer': layer,
+    'animator': animator,
+    'kind': kind,
+  }, extra: extra);
+
   /// Variable Font Axes.
   ///
   /// The engine describes its parameters as: {layer?, axis?: tag|name (omit to list the font's axes), animator?: uid|index (1-based; a uid match wins over an index)}
@@ -58,6 +79,26 @@ final class TextCommands {
     extra: extra,
   );
 
+  /// Variable Font Axes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, axis?: tag|name (omit to list the font's axes), animator?: uid|index (1-based; a uid match wins over an index)}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [axis]: The key `axis`: axis?: tag|name (omit to list the font's axes)
+  /// - [animator]: The key `animator`: animator?: uid|index (1-based; a uid match wins over an index)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep animatorFontAxesStep({
+    Object? layer,
+    Object? axis,
+    ItemReference? animator,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.animatorFontAxes', <String, Object?>{
+    'layer': layer,
+    'axis': axis,
+    'animator': animator,
+  }, extra: extra);
+
   /// Text Animator Properties.
   ///
   /// The engine describes its parameters as: {}
@@ -69,6 +110,20 @@ final class TextCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'text.animatorProperties',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Text Animator Properties. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep animatorPropertiesStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'text.animatorProperties',
     <String, Object?>{},
     extra: extra,
@@ -94,6 +149,32 @@ final class TextCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'text.delete', <String, Object?>{
+    'layer': layer,
+    'direction': direction,
+    'word': word,
+    'range': range,
+    'merge': merge,
+  }, extra: extra);
+
+  /// Delete Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, direction?: backward|forward, word?, range?: \[start, end\], merge?}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [direction]: The key `direction`: direction?: backward|forward
+  /// - [word]: The key `word`: word?
+  /// - [range]: The key `range`: range?: \[start, end\]
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteStep({
+    Object? layer,
+    TextDeleteDirection? direction,
+    Object? word,
+    Object? range,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.delete', <String, Object?>{
     'layer': layer,
     'direction': direction,
     'word': word,
@@ -133,6 +214,32 @@ final class TextCommands {
     extra: extra,
   );
 
+  /// Delete Text Around Selection. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, before?, after?, bytes?, merge?} (input-method replacement: the characters before and after the selection are deleted, the selection stays; bytes counts UTF-8 bytes)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [before]: The key `before`: before?
+  /// - [after]: The key `after`: after?
+  /// - [bytes]: The key `bytes`: bytes?
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteSurroundingStep({
+    Object? layer,
+    Object? before,
+    Object? after,
+    Object? bytes,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.deleteSurrounding', <String, Object?>{
+    'layer': layer,
+    'before': before,
+    'after': after,
+    'bytes': bytes,
+    'merge': merge,
+  }, extra: extra);
+
   /// Edit Text.
   ///
   /// The engine describes its parameters as: {layer?, select?: \[anchor, caret\]|"none", caret?, created?} → {layer, anchor, caret}
@@ -157,6 +264,29 @@ final class TextCommands {
     'created': created,
   }, extra: extra);
 
+  /// Edit Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, select?: \[anchor, caret\]|"none", caret?, created?} → {layer, anchor, caret}
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [select]: The key `select`: select?: \[anchor, caret\]|"none"
+  /// - [caret]: The key `caret`: caret?
+  /// - [created]: The key `created`: created?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep editStep({
+    Object? layer,
+    Object? select,
+    Object? caret,
+    Object? created,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.edit', <String, Object?>{
+    'layer': layer,
+    'select': select,
+    'caret': caret,
+    'created': created,
+  }, extra: extra);
+
   /// Exit Text Editing.
   ///
   /// The engine describes its parameters as: {}
@@ -168,6 +298,20 @@ final class TextCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'text.endEdit',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Exit Text Editing. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep endEditStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'text.endEdit',
     <String, Object?>{},
     extra: extra,
@@ -195,6 +339,26 @@ final class TextCommands {
     extra: extra,
   );
 
+  /// OpenType Features. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, font?, style?} → {family, style, features: \[tags\], options: {smallCaps, superscript, stylisticSets: \[n\], fractions, …}} (what the font sets with its own glyphs)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [font]: The key `font`: font?
+  /// - [style]: The key `style`: style?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fontFeaturesStep({
+    Object? layer,
+    Object? font,
+    Object? style,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.fontFeatures', <String, Object?>{
+    'layer': layer,
+    'font': font,
+    'style': style,
+  }, extra: extra);
+
   /// List Fonts.
   ///
   /// The engine describes its parameters as: {query?, variable?, rescan?} → {count, families: \[{family, styles, origin: bundled|system|user, variable, nativeName?}\], added} (variable: only variable fonts; rescan picks up fonts installed since launch)
@@ -211,6 +375,26 @@ final class TextCommands {
     Object? rescan,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'text.fonts', <String, Object?>{
+    'query': query,
+    'variable': variable,
+    'rescan': rescan,
+  }, extra: extra);
+
+  /// List Fonts. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {query?, variable?, rescan?} → {count, families: \[{family, styles, origin: bundled|system|user, variable, nativeName?}\], added} (variable: only variable fonts; rescan picks up fonts installed since launch)
+  ///
+  /// - [query]: The key `query`: query?
+  /// - [variable]: The key `variable`: variable?
+  /// - [rescan]: The key `rescan`: rescan?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fontsStep({
+    Object? query,
+    Object? variable,
+    Object? rescan,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.fonts', <String, Object?>{
     'query': query,
     'variable': variable,
     'rescan': rescan,
@@ -240,6 +424,29 @@ final class TextCommands {
     'merge': merge,
   }, extra: extra);
 
+  /// Type Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, text, range?: \[start, end\], merge?} (replaces the selection)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [text]: The key `text`: text
+  /// - [range]: The key `range`: range?: \[start, end\]
+  /// - [merge]: The key `merge`: merge?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep insertStep({
+    Object? layer,
+    required Object text,
+    Object? range,
+    Object? merge,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.insert', <String, Object?>{
+    'layer': layer,
+    'text': text,
+    'range': range,
+    'merge': merge,
+  }, extra: extra);
+
   /// Move Text Caret.
   ///
   /// The engine describes its parameters as: {to: left|right|wordLeft|wordRight|lineStart|lineEnd|up|down|paraStart|paraEnd|start|end, extend?}
@@ -260,6 +467,23 @@ final class TextCommands {
     extra: extra,
   );
 
+  /// Move Text Caret. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {to: left|right|wordLeft|wordRight|lineStart|lineEnd|up|down|paraStart|paraEnd|start|end, extend?}
+  ///
+  /// - [to]: The key `to`: to: left|right|wordLeft|wordRight|lineStart|lineEnd|up|down|paraStart|paraEnd|start|end
+  /// - [extend]: The key `extend`: extend?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveCaretStep({
+    required TextMoveCaretTo to,
+    Object? extend,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.moveCaret', <String, Object?>{
+    'to': to,
+    'extend': extend,
+  }, extra: extra);
+
   /// Text Animation Presets.
   ///
   /// The engine describes its parameters as: {}
@@ -271,6 +495,20 @@ final class TextCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'text.presets',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Text Animation Presets. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep presetsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'text.presets',
     <String, Object?>{},
     extra: extra,
@@ -294,6 +532,20 @@ final class TextCommands {
     extra: extra,
   );
 
+  /// Remove All Text Animators. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layers?}
+  ///
+  /// - [layers]: The key `layers`: layers?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeAllAnimatorsStep({
+    Object? layers,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.removeAllAnimators', <String, Object?>{
+    'layers': layers,
+  }, extra: extra);
+
   /// Set Text Selection.
   ///
   /// The engine describes its parameters as: {layer?, start, end?} | {anchor, caret} | {select: "all"} (character indices)
@@ -315,6 +567,26 @@ final class TextCommands {
     <String, Object?>{'layer': layer, 'start': start, 'end': end},
     extra: extra,
   );
+
+  /// Set Text Selection. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {layer?, start, end?} | {anchor, caret} | {select: "all"} (character indices)
+  ///
+  /// - [layer]: The key `layer`: layer?
+  /// - [start]: The key `start`: start
+  /// - [end]: The key `end`: end?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setSelectionStep({
+    Object? layer,
+    required Object start,
+    Object? end,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('text.setSelection', <String, Object?>{
+    'layer': layer,
+    'start': start,
+    'end': end,
+  }, extra: extra);
 }
 
 /// The `text` commands.

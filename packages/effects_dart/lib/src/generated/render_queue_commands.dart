@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
+import '../run_step.dart';
 
 /// The `renderQueue` commands.
 final class RenderQueueCommands {
@@ -169,6 +170,155 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Add to Render Queue. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?: id|name, comps?: \[id|name, …\] (one item each, one undo step), template?: Render Settings template, format?: h264|hevc|av1|prores|uncompressed|webm|png|jpeg|tiff|exr|tga|gif|wav|aiff, output?: path|template, log?: errorsOnly|plusSettings|plusPerFrameInfo, quality?: best|draft|1-100 (jpeg, webm), resolution?: full|half|third|quarter|scale, proxyUse?, effects?, solo?, guideLayers?, colorDepth?, frameBlending?, fieldRender?, pulldown?, motionBlur?, timeSpan?: workArea|comp|custom, start?: s, end?: s, duration?: s, frameRate?: fps|null, skipExisting?: bool, storageOverflow?: bool, channels?: rgb|rgba|alpha, color?, bitrate?: kbps, webmBitrate?, keyframeInterval?, proresProfile?, exrCompression?, exrBitDepth?, profile?, level?, rateControl?, webmCodec?, audioBitrate?, opusApplication?, crop?, resize?, includeProjectLink?, audio?: auto|on|off, sampleRate?, audioChannels?, audioFormat?, loop?: bool (values as in setRenderSettings / setOutputModule)}
+  ///
+  /// - [comp]: The key `comp`: comp?: id|name
+  /// - [comps]: The key `comps`: comps?: \[id|name, …\] (one item each, one undo step)
+  /// - [template]: The key `template`: template?: Render Settings template
+  /// - [format]: The key `format`: format?: h264|hevc|av1|prores|uncompressed|webm|png|jpeg|tiff|exr|tga|gif|wav|aiff
+  /// - [output]: The key `output`: output?: path|template
+  /// - [log]: The key `log`: log?: errorsOnly|plusSettings|plusPerFrameInfo
+  /// - [quality]: The key `quality`: quality?: best|draft|1-100 (jpeg, webm)
+  /// - [resolution]: The key `resolution`: resolution?: full|half|third|quarter|scale
+  /// - [proxyUse]: The key `proxyUse`: proxyUse?
+  /// - [effects]: The key `effects`: effects?
+  /// - [solo]: The key `solo`: solo?
+  /// - [guideLayers]: The key `guideLayers`: guideLayers?
+  /// - [colorDepth]: The key `colorDepth`: colorDepth?
+  /// - [frameBlending]: The key `frameBlending`: frameBlending?
+  /// - [fieldRender]: The key `fieldRender`: fieldRender?
+  /// - [pulldown]: The key `pulldown`: pulldown?
+  /// - [motionBlur]: The key `motionBlur`: motionBlur?
+  /// - [timeSpan]: The key `timeSpan`: timeSpan?: workArea|comp|custom
+  /// - [start]: The key `start`: start?: s
+  /// - [end]: The key `end`: end?: s
+  /// - [duration]: The key `duration`: duration?: s
+  /// - [frameRate]: The key `frameRate`: frameRate?: fps|null
+  /// - [skipExisting]: The key `skipExisting`: skipExisting?: bool
+  /// - [storageOverflow]: The key `storageOverflow`: storageOverflow?: bool
+  /// - [channels]: The key `channels`: channels?: rgb|rgba|alpha
+  /// - [color]: The key `color`: color?
+  /// - [bitrate]: The key `bitrate`: bitrate?: kbps
+  /// - [webmBitrate]: The key `webmBitrate`: webmBitrate?
+  /// - [keyframeInterval]: The key `keyframeInterval`: keyframeInterval?
+  /// - [proresProfile]: The key `proresProfile`: proresProfile?
+  /// - [exrCompression]: The key `exrCompression`: exrCompression?
+  /// - [exrBitDepth]: The key `exrBitDepth`: exrBitDepth?
+  /// - [profile]: The key `profile`: profile?
+  /// - [level]: The key `level`: level?
+  /// - [rateControl]: The key `rateControl`: rateControl?
+  /// - [webmCodec]: The key `webmCodec`: webmCodec?
+  /// - [audioBitrate]: The key `audioBitrate`: audioBitrate?
+  /// - [opusApplication]: The key `opusApplication`: opusApplication?
+  /// - [crop]: The key `crop`: crop?
+  /// - [resize]: The key `resize`: resize?
+  /// - [includeProjectLink]: The key `includeProjectLink`: includeProjectLink?
+  /// - [audio]: The key `audio`: audio?: auto|on|off
+  /// - [sampleRate]: The key `sampleRate`: sampleRate?
+  /// - [audioChannels]: The key `audioChannels`: audioChannels?
+  /// - [audioFormat]: The key `audioFormat`: audioFormat?
+  /// - [loop]: The key `loop`: loop?: bool (values as in setRenderSettings / setOutputModule)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep addStep({
+    ItemReference? comp,
+    Object? comps,
+    Object? template,
+    RenderQueueAddFormat? format,
+    Object? output,
+    RenderQueueAddLog? log,
+    Object? quality,
+    Object? resolution,
+    Object? proxyUse,
+    Object? effects,
+    Object? solo,
+    Object? guideLayers,
+    Object? colorDepth,
+    Object? frameBlending,
+    Object? fieldRender,
+    Object? pulldown,
+    Object? motionBlur,
+    RenderQueueAddTimeSpan? timeSpan,
+    num? start,
+    num? end,
+    num? duration,
+    Object? frameRate,
+    bool? skipExisting,
+    bool? storageOverflow,
+    RenderQueueAddChannels? channels,
+    Object? color,
+    Object? bitrate,
+    Object? webmBitrate,
+    Object? keyframeInterval,
+    Object? proresProfile,
+    Object? exrCompression,
+    Object? exrBitDepth,
+    Object? profile,
+    Object? level,
+    Object? rateControl,
+    Object? webmCodec,
+    Object? audioBitrate,
+    Object? opusApplication,
+    Object? crop,
+    Object? resize,
+    Object? includeProjectLink,
+    RenderQueueAddAudio? audio,
+    Object? sampleRate,
+    Object? audioChannels,
+    Object? audioFormat,
+    bool? loop,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('renderQueue.add', <String, Object?>{
+    'comp': comp,
+    'comps': comps,
+    'template': template,
+    'format': format,
+    'output': output,
+    'log': log,
+    'quality': quality,
+    'resolution': resolution,
+    'proxyUse': proxyUse,
+    'effects': effects,
+    'solo': solo,
+    'guideLayers': guideLayers,
+    'colorDepth': colorDepth,
+    'frameBlending': frameBlending,
+    'fieldRender': fieldRender,
+    'pulldown': pulldown,
+    'motionBlur': motionBlur,
+    'timeSpan': timeSpan,
+    'start': start,
+    'end': end,
+    'duration': duration,
+    'frameRate': frameRate,
+    'skipExisting': skipExisting,
+    'storageOverflow': storageOverflow,
+    'channels': channels,
+    'color': color,
+    'bitrate': bitrate,
+    'webmBitrate': webmBitrate,
+    'keyframeInterval': keyframeInterval,
+    'proresProfile': proresProfile,
+    'exrCompression': exrCompression,
+    'exrBitDepth': exrBitDepth,
+    'profile': profile,
+    'level': level,
+    'rateControl': rateControl,
+    'webmCodec': webmCodec,
+    'audioBitrate': audioBitrate,
+    'opusApplication': opusApplication,
+    'crop': crop,
+    'resize': resize,
+    'includeProjectLink': includeProjectLink,
+    'audio': audio,
+    'sampleRate': sampleRate,
+    'audioChannels': audioChannels,
+    'audioFormat': audioFormat,
+    'loop': loop,
+  }, extra: extra);
+
   /// Apply Template.
   ///
   /// The engine describes its parameters as: {item?|index?|items?: \[id, …\], renderSettings?: template name, outputModule?: template name, module?: n}
@@ -204,6 +354,36 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Apply Template. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?|index?|items?: \[id, …\], renderSettings?: template name, outputModule?: template name, module?: n}
+  ///
+  /// - [item]: The key `item`: item?|index?|items?: \[id, …\]
+  /// - [index]: The key `index`: item?|index?|items?: \[id, …\]
+  /// - [items]: The key `items`: item?|index?|items?: \[id, …\]
+  /// - [renderSettings]: The key `renderSettings`: renderSettings?: template name
+  /// - [outputModule]: The key `outputModule`: outputModule?: template name
+  /// - [module]: The key `module`: module?: n
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep applyTemplateStep({
+    Object? item,
+    Object? index,
+    Object? items,
+    Object? renderSettings,
+    Object? outputModule,
+    num? module,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('renderQueue.applyTemplate', <String, Object?>{
+        'item': item,
+        'index': index,
+        'items': items,
+        'renderSettings': renderSettings,
+        'outputModule': outputModule,
+        'module': module,
+      }, extra: extra);
+
   /// Delete Template.
   ///
   /// The engine describes its parameters as: {kind: renderSettings|outputModule, name}
@@ -219,6 +399,24 @@ final class RenderQueueCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'renderQueue.deleteTemplate',
+    <String, Object?>{'kind': kind, 'name': name},
+    extra: extra,
+  );
+
+  /// Delete Template. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind: renderSettings|outputModule, name}
+  ///
+  /// - [kind]: The key `kind`: kind: renderSettings|outputModule
+  /// - [name]: The key `name`: name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep deleteTemplateStep({
+    required RenderQueueDeleteTemplateKind kind,
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'renderQueue.deleteTemplate',
     <String, Object?>{'kind': kind, 'name': name},
     extra: extra,
@@ -244,6 +442,23 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Duplicate Render Item. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?|index?}
+  ///
+  /// - [item]: The key `item`: item?|index?
+  /// - [index]: The key `index`: item?|index?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep duplicateStep({
+    Object? item,
+    Object? index,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('renderQueue.duplicate', <String, Object?>{
+    'item': item,
+    'index': index,
+  }, extra: extra);
+
   /// Output Formats.
   ///
   /// The engine describes its parameters as: {}
@@ -260,6 +475,20 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Output Formats. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep formatsStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'renderQueue.formats',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Render Queue Items.
   ///
   /// The engine describes its parameters as: {}
@@ -271,6 +500,20 @@ final class RenderQueueCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'renderQueue.list',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Render Queue Items. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep listStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'renderQueue.list',
     <String, Object?>{},
     extra: extra,
@@ -300,6 +543,29 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Move in Render Queue. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?|index?|items?: \[id, …\], to: n (1-based; the moved items stay together)}
+  ///
+  /// - [item]: The key `item`: item?|index?|items?: \[id, …\]
+  /// - [index]: The key `index`: item?|index?|items?: \[id, …\]
+  /// - [items]: The key `items`: item?|index?|items?: \[id, …\]
+  /// - [to]: The key `to`: to: n (1-based; the moved items stay together)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep moveStep({
+    Object? item,
+    Object? index,
+    Object? items,
+    required num to,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('renderQueue.move', <String, Object?>{
+    'item': item,
+    'index': index,
+    'items': items,
+    'to': to,
+  }, extra: extra);
+
   /// Render Queue Progress.
   ///
   /// The engine describes its parameters as: {}
@@ -311,6 +577,20 @@ final class RenderQueueCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'renderQueue.progress',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Render Queue Progress. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep progressStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'renderQueue.progress',
     <String, Object?>{},
     extra: extra,
@@ -337,6 +617,26 @@ final class RenderQueueCommands {
     <String, Object?>{'item': item, 'index': index, 'items': items},
     extra: extra,
   );
+
+  /// Remove from Render Queue. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?: id, index?: n, items?: \[id, …\]}
+  ///
+  /// - [item]: The key `item`: item?: id
+  /// - [index]: The key `index`: index?: n
+  /// - [items]: The key `items`: items?: \[id, …\]
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep removeStep({
+    Object? item,
+    num? index,
+    Object? items,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('renderQueue.remove', <String, Object?>{
+    'item': item,
+    'index': index,
+    'items': items,
+  }, extra: extra);
 
   /// Save Template.
   ///
@@ -376,6 +676,39 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Save Template. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind: renderSettings|outputModule, name, item?|index? (save from this item), from?: template to copy, module?, params?: {setRenderSettings / setOutputModule keys}}
+  ///
+  /// - [kind]: The key `kind`: kind: renderSettings|outputModule
+  /// - [name]: The key `name`: name
+  /// - [item]: The key `item`: item?|index? (save from this item)
+  /// - [index]: The key `index`: item?|index? (save from this item)
+  /// - [from]: The key `from`: from?: template to copy
+  /// - [module]: The key `module`: module?
+  /// - [params]: The key `params`: params?: {setRenderSettings / setOutputModule keys}
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveTemplateStep({
+    required RenderQueueSaveTemplateKind kind,
+    required Object name,
+    Object? item,
+    Object? index,
+    Object? from,
+    Object? module,
+    Object? params,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) =>
+      GeneratedCommandEntry.step('renderQueue.saveTemplate', <String, Object?>{
+        'kind': kind,
+        'name': name,
+        'item': item,
+        'index': index,
+        'from': from,
+        'module': module,
+        'params': params,
+      }, extra: extra);
+
   /// Render Queue: Log.
   ///
   /// The engine describes its parameters as: {item?|index?|items?: \[id, …\], log: errorsOnly|plusSettings|plusPerFrameInfo}
@@ -400,6 +733,29 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Render Queue: Log. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?|index?|items?: \[id, …\], log: errorsOnly|plusSettings|plusPerFrameInfo}
+  ///
+  /// - [item]: The key `item`: item?|index?|items?: \[id, …\]
+  /// - [index]: The key `index`: item?|index?|items?: \[id, …\]
+  /// - [items]: The key `items`: item?|index?|items?: \[id, …\]
+  /// - [log]: The key `log`: log: errorsOnly|plusSettings|plusPerFrameInfo
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setLogStep({
+    Object? item,
+    Object? index,
+    Object? items,
+    required RenderQueueSetLogLog log,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('renderQueue.setLog', <String, Object?>{
+    'item': item,
+    'index': index,
+    'items': items,
+    'log': log,
+  }, extra: extra);
+
   /// Notify When Done.
   ///
   /// The engine describes its parameters as: {notify?: bool (toggles)}
@@ -417,6 +773,20 @@ final class RenderQueueCommands {
     <String, Object?>{'notify': notify},
     extra: extra,
   );
+
+  /// Notify When Done. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {notify?: bool (toggles)}
+  ///
+  /// - [notify]: The key `notify`: notify?: bool (toggles)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setNotifyStep({
+    bool? notify,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('renderQueue.setNotify', <String, Object?>{
+    'notify': notify,
+  }, extra: extra);
 
   /// Output To.
   ///
@@ -452,6 +822,35 @@ final class RenderQueueCommands {
     },
     extra: extra,
   );
+
+  /// Output To. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?|index?|items?: \[id, …\], module?: n, path?: file path or template like \[compName\].\[fileExtension\], folder?: folder (each output keeps its file name)}
+  ///
+  /// - [item]: The key `item`: item?|index?|items?: \[id, …\]
+  /// - [index]: The key `index`: item?|index?|items?: \[id, …\]
+  /// - [items]: The key `items`: item?|index?|items?: \[id, …\]
+  /// - [module]: The key `module`: module?: n
+  /// - [path]: The key `path`: path?: file path or template like \[compName\].\[fileExtension\]
+  /// - [folder]: The key `folder`: folder?: folder (each output keeps its file name)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setOutputStep({
+    Object? item,
+    Object? index,
+    Object? items,
+    num? module,
+    Object? path,
+    Object? folder,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('renderQueue.setOutput', <String, Object?>{
+    'item': item,
+    'index': index,
+    'items': items,
+    'module': module,
+    'path': path,
+    'folder': folder,
+  }, extra: extra);
 
   /// Output Module Settings.
   ///
@@ -581,6 +980,132 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Output Module Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?|index?|items?: \[id, …\], module?: n (1 = first), template?: name, format?: h264|hevc|av1|prores|uncompressed|webm|png|jpeg|tiff|exr|tga|gif|wav|aiff, channels?: rgb|rgba|alpha, color?: straight|premultiplied, quality?: 1-100, bitrate?: kbps, webmBitrate?: bool, keyframeInterval?: frames (0 = auto), proresProfile?: proxy|lt|standard|hq|4444|4444xq, exrCompression?: none|rle|zips|zip|piz|pxr24|b44|b44a|dwaa|dwab (OpenEXR, scan lines; default zip; lossy: pxr24 on float, b44/b44a on half, dwaa/dwab), exrBitDepth?: half|float (OpenEXR; default float), profile?: main|main10 (HEVC/AV1), level?: auto|4.1, rateControl?: bitrate|quality, webmCodec?: vp9|av1, audioBitrate?: Opus kbps, opusApplication?: audio|voice, crop?: bool|{useRoi?, roi?, top?, left?, bottom?, right?}, cropTop?, cropLeft?, cropBottom?, cropRight?, resize?: bool|{preset?, width?, height?, lockAspect?, quality?: low|high}, resizeWidth?, resizeHeight?, postRenderAction?: none|import|importAndReplace|setProxy, includeProjectLink?: bool, audio?: auto|on|off, sampleRate?, audioChannels?: mono|stereo, audioFormat?: 16|24|32, loop?: bool, output?}
+  ///
+  /// - [item]: The key `item`: item?|index?|items?: \[id, …\]
+  /// - [index]: The key `index`: item?|index?|items?: \[id, …\]
+  /// - [items]: The key `items`: item?|index?|items?: \[id, …\]
+  /// - [module]: The key `module`: module?: n (1 = first)
+  /// - [template]: The key `template`: template?: name
+  /// - [format]: The key `format`: format?: h264|hevc|av1|prores|uncompressed|webm|png|jpeg|tiff|exr|tga|gif|wav|aiff
+  /// - [channels]: The key `channels`: channels?: rgb|rgba|alpha
+  /// - [color]: The key `color`: color?: straight|premultiplied
+  /// - [quality]: The key `quality`: quality?: 1-100
+  /// - [bitrate]: The key `bitrate`: bitrate?: kbps
+  /// - [webmBitrate]: The key `webmBitrate`: webmBitrate?: bool
+  /// - [keyframeInterval]: The key `keyframeInterval`: keyframeInterval?: frames (0 = auto)
+  /// - [proresProfile]: The key `proresProfile`: proresProfile?: proxy|lt|standard|hq|4444|4444xq
+  /// - [exrCompression]: The key `exrCompression`: exrCompression?: none|rle|zips|zip|piz|pxr24|b44|b44a|dwaa|dwab (OpenEXR, scan lines; default zip; lossy: pxr24 on float, b44/b44a on half, dwaa/dwab)
+  /// - [exrBitDepth]: The key `exrBitDepth`: exrBitDepth?: half|float (OpenEXR; default float)
+  /// - [profile]: The key `profile`: profile?: main|main10 (HEVC/AV1)
+  /// - [level]: The key `level`: level?: auto|4.1
+  /// - [rateControl]: The key `rateControl`: rateControl?: bitrate|quality
+  /// - [webmCodec]: The key `webmCodec`: webmCodec?: vp9|av1
+  /// - [audioBitrate]: The key `audioBitrate`: audioBitrate?: Opus kbps
+  /// - [opusApplication]: The key `opusApplication`: opusApplication?: audio|voice
+  /// - [crop]: The key `crop`: crop?: bool|{useRoi?, roi?, top?, left?, bottom?, right?}
+  /// - [cropTop]: The key `cropTop`: cropTop?
+  /// - [cropLeft]: The key `cropLeft`: cropLeft?
+  /// - [cropBottom]: The key `cropBottom`: cropBottom?
+  /// - [cropRight]: The key `cropRight`: cropRight?
+  /// - [resize]: The key `resize`: resize?: bool|{preset?, width?, height?, lockAspect?, quality?: low|high}
+  /// - [resizeWidth]: The key `resizeWidth`: resizeWidth?
+  /// - [resizeHeight]: The key `resizeHeight`: resizeHeight?
+  /// - [postRenderAction]: The key `postRenderAction`: postRenderAction?: none|import|importAndReplace|setProxy
+  /// - [includeProjectLink]: The key `includeProjectLink`: includeProjectLink?: bool
+  /// - [audio]: The key `audio`: audio?: auto|on|off
+  /// - [sampleRate]: The key `sampleRate`: sampleRate?
+  /// - [audioChannels]: The key `audioChannels`: audioChannels?: mono|stereo
+  /// - [audioFormat]: The key `audioFormat`: audioFormat?: 16|24|32
+  /// - [loop]: The key `loop`: loop?: bool
+  /// - [output]: The key `output`: output?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setOutputModuleStep({
+    Object? item,
+    Object? index,
+    Object? items,
+    num? module,
+    Object? template,
+    RenderQueueSetOutputModuleFormat? format,
+    RenderQueueSetOutputModuleChannels? channels,
+    RenderQueueSetOutputModuleColor? color,
+    Object? quality,
+    Object? bitrate,
+    bool? webmBitrate,
+    Object? keyframeInterval,
+    Object? proresProfile,
+    RenderQueueSetOutputModuleExrCompression? exrCompression,
+    Object? exrBitDepth,
+    RenderQueueSetOutputModuleProfile? profile,
+    Object? level,
+    RenderQueueSetOutputModuleRateControl? rateControl,
+    RenderQueueSetOutputModuleWebmCodec? webmCodec,
+    Object? audioBitrate,
+    RenderQueueSetOutputModuleOpusApplication? opusApplication,
+    Object? crop,
+    Object? cropTop,
+    Object? cropLeft,
+    Object? cropBottom,
+    Object? cropRight,
+    Object? resize,
+    Object? resizeWidth,
+    Object? resizeHeight,
+    RenderQueueSetOutputModulePostRenderAction? postRenderAction,
+    bool? includeProjectLink,
+    RenderQueueSetOutputModuleAudio? audio,
+    Object? sampleRate,
+    RenderQueueSetOutputModuleAudioChannels? audioChannels,
+    Object? audioFormat,
+    bool? loop,
+    Object? output,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'renderQueue.setOutputModule',
+    <String, Object?>{
+      'item': item,
+      'index': index,
+      'items': items,
+      'module': module,
+      'template': template,
+      'format': format,
+      'channels': channels,
+      'color': color,
+      'quality': quality,
+      'bitrate': bitrate,
+      'webmBitrate': webmBitrate,
+      'keyframeInterval': keyframeInterval,
+      'proresProfile': proresProfile,
+      'exrCompression': exrCompression,
+      'exrBitDepth': exrBitDepth,
+      'profile': profile,
+      'level': level,
+      'rateControl': rateControl,
+      'webmCodec': webmCodec,
+      'audioBitrate': audioBitrate,
+      'opusApplication': opusApplication,
+      'crop': crop,
+      'cropTop': cropTop,
+      'cropLeft': cropLeft,
+      'cropBottom': cropBottom,
+      'cropRight': cropRight,
+      'resize': resize,
+      'resizeWidth': resizeWidth,
+      'resizeHeight': resizeHeight,
+      'postRenderAction': postRenderAction,
+      'includeProjectLink': includeProjectLink,
+      'audio': audio,
+      'sampleRate': sampleRate,
+      'audioChannels': audioChannels,
+      'audioFormat': audioFormat,
+      'loop': loop,
+      'output': output,
+    },
+    extra: extra,
+  );
+
   /// Storage Overflow Folders.
   ///
   /// The engine describes its parameters as: {folders: \[path, …\] (used in order when the output volume is full)}
@@ -594,6 +1119,22 @@ final class RenderQueueCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'renderQueue.setOverflowFolders',
+    <String, Object?>{'folders': folders},
+    extra: extra,
+  );
+
+  /// Storage Overflow Folders. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {folders: \[path, …\] (used in order when the output volume is full)}
+  ///
+  /// - [folders]: The key `folders`: folders: \[path, …\] (used in order when the output volume is full)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setOverflowFoldersStep({
+    required Object folders,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'renderQueue.setOverflowFolders',
     <String, Object?>{'folders': folders},
     extra: extra,
@@ -627,6 +1168,29 @@ final class RenderQueueCommands {
     },
     extra: extra,
   );
+
+  /// Render Queue: Render Checkbox. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?|index?|items?: \[id, …\], render?: bool (toggles the first)}
+  ///
+  /// - [item]: The key `item`: item?|index?|items?: \[id, …\]
+  /// - [index]: The key `index`: item?|index?|items?: \[id, …\]
+  /// - [items]: The key `items`: item?|index?|items?: \[id, …\]
+  /// - [render]: The key `render`: render?: bool (toggles the first)
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setRenderStep({
+    Object? item,
+    Object? index,
+    Object? items,
+    bool? render,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('renderQueue.setRender', <String, Object?>{
+    'item': item,
+    'index': index,
+    'items': items,
+    'render': render,
+  }, extra: extra);
 
   /// Render Settings.
   ///
@@ -711,6 +1275,87 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Render Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {item?|index?|items?: \[id, …\], template?: name, quality?: best|draft, resolution?: full|half|third|quarter|scale, proxyUse?: current|all|comp|none, effects?: current|allOn|allOff, solo?: current|allOff, guideLayers?: current|allOff, colorDepth?: current|8|16|32, frameBlending?: current|onForChecked|offForAll, fieldRender?: off|upper|lower, pulldown?: off|WSSWW|SSWWW|SWWWS|WWWSS|WWSSW, motionBlur?: bool|current|onForChecked|offForAll, timeSpan?: workArea|comp|custom, start?: s, end?: s, duration?: s, frameRate?: fps|null, skipExisting?: bool, storageOverflow?: bool}
+  ///
+  /// - [item]: The key `item`: item?|index?|items?: \[id, …\]
+  /// - [index]: The key `index`: item?|index?|items?: \[id, …\]
+  /// - [items]: The key `items`: item?|index?|items?: \[id, …\]
+  /// - [template]: The key `template`: template?: name
+  /// - [quality]: The key `quality`: quality?: best|draft
+  /// - [resolution]: The key `resolution`: resolution?: full|half|third|quarter|scale
+  /// - [proxyUse]: The key `proxyUse`: proxyUse?: current|all|comp|none
+  /// - [effects]: The key `effects`: effects?: current|allOn|allOff
+  /// - [solo]: The key `solo`: solo?: current|allOff
+  /// - [guideLayers]: The key `guideLayers`: guideLayers?: current|allOff
+  /// - [colorDepth]: The key `colorDepth`: colorDepth?: current|8|16|32
+  /// - [frameBlending]: The key `frameBlending`: frameBlending?: current|onForChecked|offForAll
+  /// - [fieldRender]: The key `fieldRender`: fieldRender?: off|upper|lower
+  /// - [pulldown]: The key `pulldown`: pulldown?: off|WSSWW|SSWWW|SWWWS|WWWSS|WWSSW
+  /// - [motionBlur]: The key `motionBlur`: motionBlur?: bool|current|onForChecked|offForAll
+  /// - [timeSpan]: The key `timeSpan`: timeSpan?: workArea|comp|custom
+  /// - [start]: The key `start`: start?: s
+  /// - [end]: The key `end`: end?: s
+  /// - [duration]: The key `duration`: duration?: s
+  /// - [frameRate]: The key `frameRate`: frameRate?: fps|null
+  /// - [skipExisting]: The key `skipExisting`: skipExisting?: bool
+  /// - [storageOverflow]: The key `storageOverflow`: storageOverflow?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setRenderSettingsStep({
+    Object? item,
+    Object? index,
+    Object? items,
+    Object? template,
+    RenderQueueSetRenderSettingsQuality? quality,
+    Object? resolution,
+    RenderQueueSetRenderSettingsProxyUse? proxyUse,
+    RenderQueueSetRenderSettingsEffects? effects,
+    RenderQueueSetRenderSettingsSolo? solo,
+    RenderQueueSetRenderSettingsGuideLayers? guideLayers,
+    Object? colorDepth,
+    RenderQueueSetRenderSettingsFrameBlending? frameBlending,
+    RenderQueueSetRenderSettingsFieldRender? fieldRender,
+    RenderQueueSetRenderSettingsPulldown? pulldown,
+    Object? motionBlur,
+    RenderQueueSetRenderSettingsTimeSpan? timeSpan,
+    num? start,
+    num? end,
+    num? duration,
+    Object? frameRate,
+    bool? skipExisting,
+    bool? storageOverflow,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'renderQueue.setRenderSettings',
+    <String, Object?>{
+      'item': item,
+      'index': index,
+      'items': items,
+      'template': template,
+      'quality': quality,
+      'resolution': resolution,
+      'proxyUse': proxyUse,
+      'effects': effects,
+      'solo': solo,
+      'guideLayers': guideLayers,
+      'colorDepth': colorDepth,
+      'frameBlending': frameBlending,
+      'fieldRender': fieldRender,
+      'pulldown': pulldown,
+      'motionBlur': motionBlur,
+      'timeSpan': timeSpan,
+      'start': start,
+      'end': end,
+      'duration': duration,
+      'frameRate': frameRate,
+      'skipExisting': skipExisting,
+      'storageOverflow': storageOverflow,
+    },
+    extra: extra,
+  );
+
   /// Set Template Default.
   ///
   /// The engine describes its parameters as: {kind: renderSettings|outputModule, slot: movie|still|preRender|movieProxy|stillProxy, name}
@@ -733,6 +1378,26 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Set Template Default. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {kind: renderSettings|outputModule, slot: movie|still|preRender|movieProxy|stillProxy, name}
+  ///
+  /// - [kind]: The key `kind`: kind: renderSettings|outputModule
+  /// - [slot]: The key `slot`: slot: movie|still|preRender|movieProxy|stillProxy
+  /// - [name]: The key `name`: name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep setTemplateDefaultStep({
+    required RenderQueueSetTemplateDefaultKind kind,
+    required RenderQueueSetTemplateDefaultSlot slot,
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'renderQueue.setTemplateDefault',
+    <String, Object?>{'kind': kind, 'slot': slot, 'name': name},
+    extra: extra,
+  );
+
   /// Stop Rendering.
   ///
   /// The engine describes its parameters as: {}
@@ -749,6 +1414,20 @@ final class RenderQueueCommands {
     extra: extra,
   );
 
+  /// Stop Rendering. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep stopStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'renderQueue.stop',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Render Templates.
   ///
   /// The engine describes its parameters as: {}
@@ -760,6 +1439,20 @@ final class RenderQueueCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'renderQueue.templates',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Render Templates. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep templatesStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'renderQueue.templates',
     <String, Object?>{},
     extra: extra,

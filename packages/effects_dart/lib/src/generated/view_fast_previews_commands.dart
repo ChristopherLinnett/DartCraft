@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `view.fastPreviews` commands.
 final class ViewFastPreviewsCommands {
@@ -27,6 +28,20 @@ final class ViewFastPreviewsCommands {
     extra: extra,
   );
 
+  /// Fast Previews: Adaptive Resolution. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep adaptiveStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.fastPreviews.adaptive',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Fast Previews: Draft.
   ///
   /// The engine describes its parameters as: {}
@@ -38,6 +53,20 @@ final class ViewFastPreviewsCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.fastPreviews.draft',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Fast Previews: Draft. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep draftStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.fastPreviews.draft',
     <String, Object?>{},
     extra: extra,
@@ -59,6 +88,20 @@ final class ViewFastPreviewsCommands {
     extra: extra,
   );
 
+  /// Fast Previews: Fast Draft. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep fastDraftStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.fastPreviews.fastDraft',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Fast Previews: Off (Final Quality).
   ///
   /// The engine describes its parameters as: {}
@@ -75,6 +118,20 @@ final class ViewFastPreviewsCommands {
     extra: extra,
   );
 
+  /// Fast Previews: Off (Final Quality). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep offStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'view.fastPreviews.off',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Fast Previews: Wireframe.
   ///
   /// The engine describes its parameters as: {}
@@ -86,6 +143,20 @@ final class ViewFastPreviewsCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'view.fastPreviews.wireframe',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Fast Previews: Wireframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep wireframeStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'view.fastPreviews.wireframe',
     <String, Object?>{},
     extra: extra,

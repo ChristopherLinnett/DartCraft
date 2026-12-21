@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../run_step.dart';
 
 /// The `window` commands.
 final class WindowCommands {
@@ -33,6 +34,24 @@ final class WindowCommands {
     extra: extra,
   );
 
+  /// Assign Shortcut to Workspace. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {slot: Shift+F10|Shift+F11|Shift+F12, workspace?}
+  ///
+  /// - [slot]: The key `slot`: slot: Shift+F10|Shift+F11|Shift+F12
+  /// - [workspace]: The key `workspace`: workspace?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep assignWorkspaceShortcutStep({
+    required Object slot,
+    Object? workspace,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'window.assignWorkspaceShortcut',
+    <String, Object?>{'slot': slot, 'workspace': workspace},
+    extra: extra,
+  );
+
   /// Edit Workspaces.
   ///
   /// The engine describes its parameters as: {name, rename?: new name, delete?: bool}
@@ -55,6 +74,26 @@ final class WindowCommands {
     extra: extra,
   );
 
+  /// Edit Workspaces. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name, rename?: new name, delete?: bool}
+  ///
+  /// - [name]: The key `name`: name
+  /// - [rename]: The key `rename`: rename?: new name
+  /// - [delete]: The key `delete`: delete?: bool
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep editWorkspacesStep({
+    required Object name,
+    Object? rename,
+    bool? delete,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('window.editWorkspaces', <String, Object?>{
+    'name': name,
+    'rename': rename,
+    'delete': delete,
+  }, extra: extra);
+
   /// Show Panel.
   ///
   /// The engine describes its parameters as: {panel: project|effectControls|composition|layer|timeline|info|audio|preview|effectsPresets|properties|character|paragraph|align|tracker|wiggler|smoother|motionSketch|paint|brushes|renderQueue|flowchart|history|markers|tools|lumetriScopes|footage|mediaBrowser|metadata|progress|contentAwareFill|createNullsFromPaths|vrCompEditor}
@@ -73,6 +112,20 @@ final class WindowCommands {
     extra: extra,
   );
 
+  /// Show Panel. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {panel: project|effectControls|composition|layer|timeline|info|audio|preview|effectsPresets|properties|character|paragraph|align|tracker|wiggler|smoother|motionSketch|paint|brushes|renderQueue|flowchart|history|markers|tools|lumetriScopes|footage|mediaBrowser|metadata|progress|contentAwareFill|createNullsFromPaths|vrCompEditor}
+  ///
+  /// - [panel]: The key `panel`: panel: project|effectControls|composition|layer|timeline|info|audio|preview|effectsPresets|properties|character|paragraph|align|tracker|wiggler|smoother|motionSketch|paint|brushes|renderQueue|flowchart|history|markers|tools|lumetriScopes|footage|mediaBrowser|metadata|progress|contentAwareFill|createNullsFromPaths|vrCompEditor
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep panelStep({
+    required WindowPanelPanel panel,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('window.panel', <String, Object?>{
+    'panel': panel,
+  }, extra: extra);
+
   /// Reset to Saved Layout.
   ///
   /// The engine describes its parameters as: {}
@@ -89,6 +142,20 @@ final class WindowCommands {
     extra: extra,
   );
 
+  /// Reset to Saved Layout. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep resetWorkspaceStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
+    'window.resetWorkspace',
+    <String, Object?>{},
+    extra: extra,
+  );
+
   /// Save Changes to this Workspace.
   ///
   /// The engine describes its parameters as: {}
@@ -100,6 +167,20 @@ final class WindowCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
+    'window.saveWorkspace',
+    <String, Object?>{},
+    extra: extra,
+  );
+
+  /// Save Changes to this Workspace. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {}
+  ///
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveWorkspaceStep({
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step(
     'window.saveWorkspace',
     <String, Object?>{},
     extra: extra,
@@ -123,6 +204,20 @@ final class WindowCommands {
     extra: extra,
   );
 
+  /// Save as New Workspace. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name}
+  ///
+  /// - [name]: The key `name`: name
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep saveWorkspaceAsStep({
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('window.saveWorkspaceAs', <String, Object?>{
+    'name': name,
+  }, extra: extra);
+
   /// Workspace.
   ///
   /// The engine describes its parameters as: {name: Default|Standard|Small Screen|Animation|Effects|Motion Tracking|Paint|Text|Minimal|All Panels}
@@ -140,6 +235,20 @@ final class WindowCommands {
     <String, Object?>{'name': name},
     extra: extra,
   );
+
+  /// Workspace. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {name: Default|Standard|Small Screen|Animation|Effects|Motion Tracking|Paint|Text|Minimal|All Panels}
+  ///
+  /// - [name]: The key `name`: name: Default|Standard|Small Screen|Animation|Effects|Motion Tracking|Paint|Text|Minimal|All Panels
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep workspaceStep({
+    required Object name,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('window.workspace', <String, Object?>{
+    'name': name,
+  }, extra: extra);
 }
 
 /// The `window` commands.
