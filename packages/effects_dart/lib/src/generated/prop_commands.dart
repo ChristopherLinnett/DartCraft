@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -25,6 +26,7 @@ final class PropCommands {
   /// - [time]: The key `time`: time? (layer s by default)
   /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -35,6 +37,7 @@ final class PropCommands {
     Object? time,
     PropAddKeyTimeBase? timeBase,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.addKey', <String, Object?>{
     PropAddKeyKeys.layer: layer,
@@ -43,6 +46,7 @@ final class PropCommands {
     PropAddKeyKeys.time: time,
     PropAddKeyKeys.timeBase: timeBase,
     PropAddKeyKeys.value: value,
+    PropAddKeyKeys.comp: comp,
   }, extra: extra);
 
   /// Add Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -55,6 +59,7 @@ final class PropCommands {
   /// - [time]: The key `time`: time? (layer s by default)
   /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addKeyStep({
@@ -64,6 +69,7 @@ final class PropCommands {
     Object? time,
     PropAddKeyTimeBase? timeBase,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.addKey', <String, Object?>{
     PropAddKeyKeys.layer: layer,
@@ -72,6 +78,7 @@ final class PropCommands {
     PropAddKeyKeys.time: time,
     PropAddKeyKeys.timeBase: timeBase,
     PropAddKeyKeys.value: value,
+    PropAddKeyKeys.comp: comp,
   }, extra: extra);
 
   /// Convert Expression to Keyframes.
@@ -81,6 +88,7 @@ final class PropCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -88,6 +96,7 @@ final class PropCommands {
     Object? layer,
     Object? path,
     Object? prop,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -96,6 +105,7 @@ final class PropCommands {
       PropConvertExpressionToKeyframesKeys.layer: layer,
       PropConvertExpressionToKeyframesKeys.path: path,
       PropConvertExpressionToKeyframesKeys.prop: prop,
+      PropConvertExpressionToKeyframesKeys.comp: comp,
     },
     extra: extra,
   );
@@ -107,12 +117,14 @@ final class PropCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep convertExpressionToKeyframesStep({
     Object? layer,
     Object? path,
     Object? prop,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'prop.convertExpressionToKeyframes',
@@ -120,6 +132,7 @@ final class PropCommands {
       PropConvertExpressionToKeyframesKeys.layer: layer,
       PropConvertExpressionToKeyframesKeys.path: path,
       PropConvertExpressionToKeyframesKeys.prop: prop,
+      PropConvertExpressionToKeyframesKeys.comp: comp,
     },
     extra: extra,
   );
@@ -266,6 +279,7 @@ final class PropCommands {
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
   /// - [time]: The key `time`: time? (comp s)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -274,12 +288,14 @@ final class PropCommands {
     Object? path,
     Object? prop,
     Object? time,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.get', <String, Object?>{
     PropGetKeys.layer: layer,
     PropGetKeys.path: path,
     PropGetKeys.prop: prop,
     PropGetKeys.time: time,
+    PropGetKeys.comp: comp,
   }, extra: extra);
 
   /// Get Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -290,6 +306,7 @@ final class PropCommands {
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
   /// - [time]: The key `time`: time? (comp s)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep getStep({
@@ -297,12 +314,14 @@ final class PropCommands {
     Object? path,
     Object? prop,
     Object? time,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.get', <String, Object?>{
     PropGetKeys.layer: layer,
     PropGetKeys.path: path,
     PropGetKeys.prop: prop,
     PropGetKeys.time: time,
+    PropGetKeys.comp: comp,
   }, extra: extra);
 
   /// Reorder Property Group.
@@ -517,6 +536,7 @@ final class PropCommands {
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
   /// - [default_]: The key `default`: default?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -525,12 +545,14 @@ final class PropCommands {
     Object? path,
     Object? prop,
     Object? default_,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.reset', <String, Object?>{
     PropResetKeys.layer: layer,
     PropResetKeys.path: path,
     PropResetKeys.prop: prop,
     PropResetKeys.default_: default_,
+    PropResetKeys.comp: comp,
   }, extra: extra);
 
   /// Reset Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -541,6 +563,7 @@ final class PropCommands {
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
   /// - [default_]: The key `default`: default?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep resetStep({
@@ -548,12 +571,14 @@ final class PropCommands {
     Object? path,
     Object? prop,
     Object? default_,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.reset', <String, Object?>{
     PropResetKeys.layer: layer,
     PropResetKeys.path: path,
     PropResetKeys.prop: prop,
     PropResetKeys.default_: default_,
+    PropResetKeys.comp: comp,
   }, extra: extra);
 
   /// Select Property.
@@ -615,12 +640,14 @@ final class PropCommands {
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> separateDimensions({
     Object? layer,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -628,6 +655,7 @@ final class PropCommands {
     <String, Object?>{
       PropSeparateDimensionsKeys.layer: layer,
       PropSeparateDimensionsKeys.value: value,
+      PropSeparateDimensionsKeys.comp: comp,
     },
     extra: extra,
   );
@@ -638,15 +666,18 @@ final class PropCommands {
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep separateDimensionsStep({
     Object? layer,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.separateDimensions', <String, Object?>{
     PropSeparateDimensionsKeys.layer: layer,
     PropSeparateDimensionsKeys.value: value,
+    PropSeparateDimensionsKeys.comp: comp,
   }, extra: extra);
 
   /// Set Property Value.
@@ -765,6 +796,8 @@ final class PropCommands {
   /// - [prop]: The key `prop`: path|prop?
   /// - [expression]: The key `expression`: expression?
   /// - [enabled]: The key `enabled`: enabled?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -774,6 +807,8 @@ final class PropCommands {
     Object? prop,
     Object? expression,
     Object? enabled,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -784,6 +819,8 @@ final class PropCommands {
       PropSetExpressionKeys.prop: prop,
       PropSetExpressionKeys.expression: expression,
       PropSetExpressionKeys.enabled: enabled,
+      PropSetExpressionKeys.comp: comp,
+      PropSetExpressionKeys.merge: merge,
     },
     extra: extra,
   );
@@ -797,6 +834,8 @@ final class PropCommands {
   /// - [prop]: The key `prop`: path|prop?
   /// - [expression]: The key `expression`: expression?
   /// - [enabled]: The key `enabled`: enabled?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setExpressionStep({
@@ -805,6 +844,8 @@ final class PropCommands {
     Object? prop,
     Object? expression,
     Object? enabled,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.setExpression', <String, Object?>{
     PropSetExpressionKeys.layer: layer,
@@ -812,6 +853,8 @@ final class PropCommands {
     PropSetExpressionKeys.prop: prop,
     PropSetExpressionKeys.expression: expression,
     PropSetExpressionKeys.enabled: enabled,
+    PropSetExpressionKeys.comp: comp,
+    PropSetExpressionKeys.merge: merge,
   }, extra: extra);
 
   /// Enable Property Group.
@@ -870,6 +913,7 @@ final class PropCommands {
   /// - [value]: The key `value`: value?
   /// - [merge]: The key `merge`: merge?
   /// - [selected]: The key `selected`: selected?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -880,6 +924,7 @@ final class PropCommands {
     Object? value,
     Object? merge,
     Object? selected,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -891,6 +936,7 @@ final class PropCommands {
       PropToggleAnimationKeys.value: value,
       PropToggleAnimationKeys.merge: merge,
       PropToggleAnimationKeys.selected: selected,
+      PropToggleAnimationKeys.comp: comp,
     },
     extra: extra,
   );
@@ -905,6 +951,7 @@ final class PropCommands {
   /// - [value]: The key `value`: value?
   /// - [merge]: The key `merge`: merge?
   /// - [selected]: The key `selected`: selected?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep toggleAnimationStep({
@@ -914,6 +961,7 @@ final class PropCommands {
     Object? value,
     Object? merge,
     Object? selected,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.toggleAnimation', <String, Object?>{
     PropToggleAnimationKeys.layer: layer,
@@ -922,6 +970,7 @@ final class PropCommands {
     PropToggleAnimationKeys.value: value,
     PropToggleAnimationKeys.merge: merge,
     PropToggleAnimationKeys.selected: selected,
+    PropToggleAnimationKeys.comp: comp,
   }, extra: extra);
 
   /// Add or Remove Keyframe at Current Time.
@@ -932,6 +981,7 @@ final class PropCommands {
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
   /// - [selected]: The key `selected`: selected?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -940,6 +990,7 @@ final class PropCommands {
     Object? path,
     Object? prop,
     Object? selected,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -949,6 +1000,7 @@ final class PropCommands {
       PropToggleKeyKeys.path: path,
       PropToggleKeyKeys.prop: prop,
       PropToggleKeyKeys.selected: selected,
+      PropToggleKeyKeys.comp: comp,
     },
     extra: extra,
   );
@@ -961,6 +1013,7 @@ final class PropCommands {
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
   /// - [selected]: The key `selected`: selected?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep toggleKeyStep({
@@ -968,12 +1021,14 @@ final class PropCommands {
     Object? path,
     Object? prop,
     Object? selected,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.toggleKey', <String, Object?>{
     PropToggleKeyKeys.layer: layer,
     PropToggleKeyKeys.path: path,
     PropToggleKeyKeys.prop: prop,
     PropToggleKeyKeys.selected: selected,
+    PropToggleKeyKeys.comp: comp,
   }, extra: extra);
 }
 

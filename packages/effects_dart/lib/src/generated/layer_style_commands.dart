@@ -70,16 +70,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> bevelEmboss({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.bevelEmboss',
-    <String, Object?>{LayerStyleBevelEmbossKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleBevelEmbossKeys.layers: layers,
+      LayerStyleBevelEmbossKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -88,13 +93,16 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep bevelEmbossStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.bevelEmboss', <String, Object?>{
     LayerStyleBevelEmbossKeys.layers: layers,
+    LayerStyleBevelEmbossKeys.merge: merge,
   }, extra: extra);
 
   /// Color Overlay.
@@ -102,16 +110,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> colorOverlay({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.colorOverlay',
-    <String, Object?>{LayerStyleColorOverlayKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleColorOverlayKeys.layers: layers,
+      LayerStyleColorOverlayKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -120,16 +133,18 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep colorOverlayStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'layer.style.colorOverlay',
-    <String, Object?>{LayerStyleColorOverlayKeys.layers: layers},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.step('layer.style.colorOverlay', <String, Object?>{
+        LayerStyleColorOverlayKeys.layers: layers,
+        LayerStyleColorOverlayKeys.merge: merge,
+      }, extra: extra);
 
   /// Convert to Editable Styles.
   ///
@@ -170,16 +185,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> dropShadow({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.dropShadow',
-    <String, Object?>{LayerStyleDropShadowKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleDropShadowKeys.layers: layers,
+      LayerStyleDropShadowKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -188,13 +208,16 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep dropShadowStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.dropShadow', <String, Object?>{
     LayerStyleDropShadowKeys.layers: layers,
+    LayerStyleDropShadowKeys.merge: merge,
   }, extra: extra);
 
   /// Global Light.
@@ -254,16 +277,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> gradientOverlay({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.gradientOverlay',
-    <String, Object?>{LayerStyleGradientOverlayKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleGradientOverlayKeys.layers: layers,
+      LayerStyleGradientOverlayKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -272,14 +300,19 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep gradientOverlayStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'layer.style.gradientOverlay',
-    <String, Object?>{LayerStyleGradientOverlayKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleGradientOverlayKeys.layers: layers,
+      LayerStyleGradientOverlayKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -288,16 +321,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> innerGlow({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.innerGlow',
-    <String, Object?>{LayerStyleInnerGlowKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleInnerGlowKeys.layers: layers,
+      LayerStyleInnerGlowKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -306,13 +344,16 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep innerGlowStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.innerGlow', <String, Object?>{
     LayerStyleInnerGlowKeys.layers: layers,
+    LayerStyleInnerGlowKeys.merge: merge,
   }, extra: extra);
 
   /// Inner Shadow.
@@ -320,16 +361,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> innerShadow({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.innerShadow',
-    <String, Object?>{LayerStyleInnerShadowKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleInnerShadowKeys.layers: layers,
+      LayerStyleInnerShadowKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -338,13 +384,16 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep innerShadowStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.innerShadow', <String, Object?>{
     LayerStyleInnerShadowKeys.layers: layers,
+    LayerStyleInnerShadowKeys.merge: merge,
   }, extra: extra);
 
   /// List Layer Styles.
@@ -424,16 +473,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> outerGlow({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.outerGlow',
-    <String, Object?>{LayerStyleOuterGlowKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleOuterGlowKeys.layers: layers,
+      LayerStyleOuterGlowKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -442,13 +496,16 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep outerGlowStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.outerGlow', <String, Object?>{
     LayerStyleOuterGlowKeys.layers: layers,
+    LayerStyleOuterGlowKeys.merge: merge,
   }, extra: extra);
 
   /// Remove Layer Style.
@@ -528,16 +585,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> satin({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.satin',
-    <String, Object?>{LayerStyleSatinKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleSatinKeys.layers: layers,
+      LayerStyleSatinKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -546,13 +608,16 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep satinStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.satin', <String, Object?>{
     LayerStyleSatinKeys.layers: layers,
+    LayerStyleSatinKeys.merge: merge,
   }, extra: extra);
 
   /// Show All.
@@ -560,16 +625,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> showAll({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.showAll',
-    <String, Object?>{LayerStyleShowAllKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleShowAllKeys.layers: layers,
+      LayerStyleShowAllKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -578,13 +648,16 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep showAllStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.showAll', <String, Object?>{
     LayerStyleShowAllKeys.layers: layers,
+    LayerStyleShowAllKeys.merge: merge,
   }, extra: extra);
 
   /// Stroke.
@@ -592,16 +665,21 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stroke({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.stroke',
-    <String, Object?>{LayerStyleStrokeKeys.layers: layers},
+    <String, Object?>{
+      LayerStyleStrokeKeys.layers: layers,
+      LayerStyleStrokeKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -610,13 +688,16 @@ final class LayerStyleCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep strokeStep({
     Object? layers,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.stroke', <String, Object?>{
     LayerStyleStrokeKeys.layers: layers,
+    LayerStyleStrokeKeys.merge: merge,
   }, extra: extra);
 
   /// Toggle Layer Style.

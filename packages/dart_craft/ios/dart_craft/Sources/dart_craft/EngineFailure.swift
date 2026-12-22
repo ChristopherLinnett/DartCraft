@@ -18,9 +18,8 @@ func notOffered(_ what: String) -> PigeonError {
 /// details the failure's own parts, each as the parent holds it.
 ///
 /// The `switch` has no `default`, so a kind the parent adds is a compile error here until Dart has a type for it
-/// too. A refusal the parent's SDK makes itself is a type of its own beside `CraftError`'s cases, which no
-/// `switch` over them sees, so each is read before it. A failure that is no refusal of the parent's is the
-/// internal kind, in its own words, so nothing a body throws reaches Dart as anything else.
+/// too. A failure that is no refusal of the parent's is the internal kind, in its own words, so nothing a body
+/// throws reaches Dart as anything else.
 ///
 /// A cancelled task that the engine did not answer for is the `cancelled` kind in the bridge's own words.
 ///
@@ -37,11 +36,6 @@ private func report(of error: any Error) -> PigeonError {
     }
     if error is CancellationError {
         return cancelledByTheBridge()
-    }
-    if let replaced = error as? CraftError.ProjectReplaced {
-        return PigeonError(
-            code: "projectReplaced", message: replaced.errorDescription ?? replaced.detail,
-            details: ["detail": replaced.detail])
     }
     guard let refusal = error as? CraftError else {
         let words = "the native side failed: \(error)"

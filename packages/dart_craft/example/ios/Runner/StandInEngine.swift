@@ -408,7 +408,6 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
         case "gpu": return CraftError.Gpu(detail: detail)
         case "internal": return CraftError.Internal(detail: detail)
         case "busy": return CraftError.Busy(detail: detail)
-        case "projectReplaced": return CraftError.ProjectReplaced(detail: detail)
         default: return NSError(domain: "stand-in", code: 1, userInfo: [NSLocalizedDescriptionKey: "no such kind"])
         }
     }

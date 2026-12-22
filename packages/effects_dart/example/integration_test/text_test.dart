@@ -33,9 +33,11 @@ import 'editor_steps.dart';
 import 'parent_assets.dart';
 import 'support.dart';
 
-/// The words the engine answers a call to a composition it has let go of with. Nothing of this
-/// package writes them: they are the engine's.
-const String goneWords = 'no composition';
+/// The words the engine answers a call on an instance that has gone with, after the identity it
+/// names. Nothing of this package writes them: they are the engine's.
+const String goneWords =
+    'no longer exists: its project was replaced, or an undo, a history jump '
+    'or a delete removed it';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -672,7 +674,7 @@ void main() {
       await openCarriedCard(tester);
       await until(tester, fieldOfControl('Headline'));
       final TemplateInstance second = shown();
-      expect((second.comp, second.layer), (first.comp, first.layer));
+      expect(second.comp, first.comp);
 
       final HistoryState before = document.history.value!;
       await round(
@@ -877,7 +879,9 @@ void main() {
       await round(
         tester,
         document,
-        document.engine.project.delete(items: <Object>[ItemReference.id(comp)]),
+        document.engine.project.delete(
+          items: <ItemReference>[ItemReference.id(comp)],
+        ),
         'the deletion of the instance\'s composition',
       );
       // The card stands at first: a deletion is an edit, and what the engine holds of the instance

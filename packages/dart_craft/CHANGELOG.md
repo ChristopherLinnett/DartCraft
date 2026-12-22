@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0
+
+- Built against CraftBridge `7a83ac3e56cd`, moved from `dd4529de7209`. The API surface changed: 50 added, 2 removed, 60 changed, 13 breaking; the next release is a major version.
+- `ProjectReplacedException` and its kind word, `projectReplaced`, are gone with the refusal the parent's SDKs made of a template instance whose project had been replaced: the engine itself refuses a call on an instance that has gone, as `notFound`. A `switch` over `CraftException` that names it no longer compiles until that case goes.
+
 ## 0.15.0
 
 - Built against CraftBridge `dd4529de7209`, moved from `99d5677b873c`. The API surface changed: 19 added, 0 removed, 18 changed, 0 breaking.

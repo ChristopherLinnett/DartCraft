@@ -455,10 +455,6 @@ void main() {
           ),
       ];
 
-  /// [value] as the engine is sent it.
-  Object? plain(Object? value) =>
-      value is JsonRepresentable ? value.toJson() : value;
-
   /// Whether what holds [label], a button or the check of a field, may be pressed as it is built.
   bool mayPress(WidgetTester tester, Finder label) => switch (tester.widget(
     find
@@ -2891,10 +2887,10 @@ void main() {
     CraftException invalidFor(String command, String why) =>
         recordedRefusal(command, 'invalid parameters for `$command`: $why');
 
-    /// An engine that opens a template at any path as composition 7 of one layer 8, answers the
-    /// controls of [controls] of that instance alone, and takes every fill of it as [writes], the
-    /// control then holding what it was given. The item an import makes is 5, and goes with the step
-    /// that made it.
+    /// An engine that opens a template at any path as composition 7, the instance's identity 8,
+    /// answers the controls of [controls] of that instance alone, and takes every fill of it as
+    /// [writes], the control then holding what it was given. The item an import makes is 5, and goes
+    /// with the step that made it.
     StandInEngine cardEngine() => StandInEngine(
       (String method, Map<String, Object?> request) {
         final (String command, SentParams params) = (
@@ -2918,17 +2914,17 @@ void main() {
         if (history.command(command, params) case final Object answered) {
           return answered;
         }
-        // A control is read and set on the layer of an instance alone, named in its composition:
-        // what the engine answers a layer that holds none, as the text layer of another.
-        final Object? layer = switch (command) {
+        // A control is read and set on the instance named by its identity, 8: a call that names
+        // none is read on the selected layer, as the text layer of another, which holds none.
+        final Object? instance = switch (command) {
           EngineCommandIds.essentialInstance =>
-            params[EssentialInstanceKeys.layer],
-          EngineCommandIds.essentialSet => params[EssentialSetKeys.layer],
+            params[EssentialInstanceKeys.instance],
+          EngineCommandIds.essentialSet => params[EssentialSetKeys.instance],
           _ => null,
         };
         if ((command == EngineCommandIds.essentialInstance ||
                 command == EngineCommandIds.essentialSet) &&
-            (plain(params.composition), plain(layer)) != (7, 8)) {
+            plain(instance) != 8) {
           throw invalidFor(
             command,
             'the layer is not a precomp with Essential Properties',

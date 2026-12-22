@@ -35,6 +35,7 @@ List<Map<String, Object?>> everything() => <Map<String, Object?>>[
           paramJson('size3', 'vec3'),
           paramJson('tint', 'color'),
           paramJson('target', 'ref'),
+          paramJson('targets', 'refList'),
           paramJson('anything', 'json'),
           paramJson('need', 'json', required: true),
           paramJson('in', 'json'),
@@ -237,6 +238,12 @@ Future<void> main() async {
   await engine.k.everything(flag: true, need: 1, count: held);
   await engine.k.everything(flag: true, need: 1, count: 2.5);
   await engine.num.round(num: 7, bool: false);
+  await engine.k.everything(
+    flag: true,
+    need: 1,
+    targets: const <ItemReference>[ItemReference.id(3), ItemReference.name('Title'), ItemReference.index(2)],
+  );
+  await engine.k.everything(flag: true, need: 1, targets: const <ItemReference>[]);
   print(jsonEncode(transport.sent));
 
   // Each command's call and its step, given the same arguments. A step needs no engine.
@@ -258,6 +265,7 @@ Future<void> main() async {
         size3: const Vec3(1, 2, 3),
         tint: const HexColor('#ff8800'),
         target: const ItemReference.index(2),
+        targets: const <ItemReference>[ItemReference.name('Title')],
         anything: <String, Object?>{'a': <Object?>[1, null, 'b']},
       ),
       KCommands.everythingStep(
@@ -270,6 +278,7 @@ Future<void> main() async {
         size3: const Vec3(1, 2, 3),
         tint: const HexColor('#ff8800'),
         target: const ItemReference.index(2),
+        targets: const <ItemReference>[ItemReference.name('Title')],
         anything: <String, Object?>{'a': <Object?>[1, null, 'b']},
       ),
     ),
@@ -490,6 +499,7 @@ void main() {
             ('size3', 'size3'),
             ('tint', 'tint'),
             ('target', 'target'),
+            ('targets', 'targets'),
             ('anything', 'anything'),
             ('need', 'need'),
             ('in_', 'in'),
@@ -554,6 +564,7 @@ void main() {
         'KEverythingKeys.size3',
         'KEverythingKeys.tint',
         'KEverythingKeys.target',
+        'KEverythingKeys.targets',
         'KEverythingKeys.anything',
         'KEverythingKeys.need',
         'KEverythingKeys.in_',
@@ -732,6 +743,12 @@ void main() {
       expect(params(9)['target'], 3);
       expect(params(10)['target'], 'Title');
       expect(params(11)['target'], '#2');
+    });
+
+    test('refList: sends a JSON array of the references in their order, '
+        'each as a ref sends it, and an empty list as an empty array', () {
+      expect(params(22)['targets'], <Object?>[3, 'Title', '#2']);
+      expect(params(23)['targets'], <Object?>[]);
     });
 
     test('json: sends the value as it is, a typed value as its JSON', () {

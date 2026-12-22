@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -26,7 +27,7 @@ final class LiquifyCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> clear({
     Object? layer,
-    Object? effect,
+    ItemReference? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'liquify.clear', <String, Object?>{
@@ -44,7 +45,7 @@ final class LiquifyCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep clearStep({
     Object? layer,
-    Object? effect,
+    ItemReference? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('liquify.clear', <String, Object?>{
     LiquifyClearKeys.layer: layer,
@@ -70,7 +71,7 @@ final class LiquifyCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stroke({
     Object? layer,
-    Object? effect,
+    ItemReference? effect,
     LiquifyStrokeTool? tool,
     required Object points,
     Object? size,
@@ -116,7 +117,7 @@ final class LiquifyCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep strokeStep({
     Object? layer,
-    Object? effect,
+    ItemReference? effect,
     LiquifyStrokeTool? tool,
     required Object points,
     Object? size,

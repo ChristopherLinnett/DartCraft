@@ -34,7 +34,9 @@ typedef DartType = ({String name, String? library});
 ///
 /// The five types the SDK defines are `dart_craft`'s own (`Vec2`, `Vec3`,
 /// `CraftColor`) and this package's (`ItemReference`); JSON is any `Object`,
-/// the language's own type for a value that is JSON.
+/// the language's own type for a value that is JSON. A list of references is
+/// the language's own list of the type a reference takes, as the parent SDKs
+/// take theirs, which the engine is sent as a JSON array.
 DartType? dartTypeOf(KeyType type) => switch (type) {
   KeyType.bool => (name: 'bool', library: null),
   KeyType.number => (name: 'num', library: null),
@@ -44,5 +46,6 @@ DartType? dartTypeOf(KeyType type) => switch (type) {
   KeyType.vec3 => (name: 'Vec3', library: coreLibrary),
   KeyType.color => (name: 'CraftColor', library: coreLibrary),
   KeyType.ref => (name: 'ItemReference', library: referenceLibrary),
+  KeyType.refList => (name: 'List<ItemReference>', library: referenceLibrary),
   KeyType.json => (name: 'Object', library: null),
 };

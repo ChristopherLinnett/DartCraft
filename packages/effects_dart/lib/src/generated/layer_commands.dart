@@ -103,6 +103,7 @@ final class LayerCommands {
   /// - [layers]: The key `layers`: layers?
   /// - [time]: The key `time`: time?
   /// - [comment]: The key `comment`: comment?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -110,6 +111,7 @@ final class LayerCommands {
     Object? layers,
     Object? time,
     Object? comment,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -118,6 +120,7 @@ final class LayerCommands {
       LayerAddMarkerKeys.layers: layers,
       LayerAddMarkerKeys.time: time,
       LayerAddMarkerKeys.comment: comment,
+      LayerAddMarkerKeys.comp: comp,
     },
     extra: extra,
   );
@@ -129,17 +132,20 @@ final class LayerCommands {
   /// - [layers]: The key `layers`: layers?
   /// - [time]: The key `time`: time?
   /// - [comment]: The key `comment`: comment?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addMarkerStep({
     Object? layers,
     Object? time,
     Object? comment,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.addMarker', <String, Object?>{
     LayerAddMarkerKeys.layers: layers,
     LayerAddMarkerKeys.time: time,
     LayerAddMarkerKeys.comment: comment,
+    LayerAddMarkerKeys.comp: comp,
   }, extra: extra);
 
   /// New Mask.
@@ -152,6 +158,7 @@ final class LayerCommands {
   /// - [fitToLayer]: The key `fitToLayer`: fitToLayer? (use the full image or video layer bounds instead of rect)
   /// - [roundness]: The key `roundness`: roundness? (a rounded rectangle's corner radius in px; default 20)
   /// - [mode]: The key `mode`: mode?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -162,6 +169,7 @@ final class LayerCommands {
     Object? fitToLayer,
     Object? roundness,
     Object? mode,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.addMask', <String, Object?>{
@@ -171,6 +179,7 @@ final class LayerCommands {
         LayerAddMaskKeys.fitToLayer: fitToLayer,
         LayerAddMaskKeys.roundness: roundness,
         LayerAddMaskKeys.mode: mode,
+        LayerAddMaskKeys.comp: comp,
       }, extra: extra);
 
   /// New Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -183,6 +192,7 @@ final class LayerCommands {
   /// - [fitToLayer]: The key `fitToLayer`: fitToLayer? (use the full image or video layer bounds instead of rect)
   /// - [roundness]: The key `roundness`: roundness? (a rounded rectangle's corner radius in px; default 20)
   /// - [mode]: The key `mode`: mode?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addMaskStep({
@@ -192,6 +202,7 @@ final class LayerCommands {
     Object? fitToLayer,
     Object? roundness,
     Object? mode,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.addMask', <String, Object?>{
     LayerAddMaskKeys.layer: layer,
@@ -200,6 +211,7 @@ final class LayerCommands {
     LayerAddMaskKeys.fitToLayer: fitToLayer,
     LayerAddMaskKeys.roundness: roundness,
     LayerAddMaskKeys.mode: mode,
+    LayerAddMaskKeys.comp: comp,
   }, extra: extra);
 
   /// Add (Shape).
@@ -403,6 +415,7 @@ final class LayerCommands {
   /// - [edge]: The key `edge`: edge: left|hcenter|right|top|vcenter|bottom
   /// - [to]: The key `to`: to?: composition|selection (default composition)
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -410,11 +423,13 @@ final class LayerCommands {
     required LayerAlignEdge edge,
     LayerAlignTo? to,
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'layer.align', <String, Object?>{
     LayerAlignKeys.edge: edge,
     LayerAlignKeys.to: to,
     LayerAlignKeys.layers: layers,
+    LayerAlignKeys.comp: comp,
   }, extra: extra);
 
   /// Align Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -424,17 +439,20 @@ final class LayerCommands {
   /// - [edge]: The key `edge`: edge: left|hcenter|right|top|vcenter|bottom
   /// - [to]: The key `to`: to?: composition|selection (default composition)
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep alignStep({
     required LayerAlignEdge edge,
     LayerAlignTo? to,
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.align', <String, Object?>{
     LayerAlignKeys.edge: edge,
     LayerAlignKeys.to: to,
     LayerAlignKeys.layers: layers,
+    LayerAlignKeys.comp: comp,
   }, extra: extra);
 
   /// Align Video to Data.
@@ -1128,12 +1146,14 @@ final class LayerCommands {
   ///
   /// - [layers]: The key `layers`: layers?
   /// - [on]: The key `on`: on?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> environment({
     Object? layers,
     Object? on,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -1141,6 +1161,7 @@ final class LayerCommands {
     <String, Object?>{
       LayerEnvironmentKeys.layers: layers,
       LayerEnvironmentKeys.on: on,
+      LayerEnvironmentKeys.comp: comp,
     },
     extra: extra,
   );
@@ -1151,15 +1172,18 @@ final class LayerCommands {
   ///
   /// - [layers]: The key `layers`: layers?
   /// - [on]: The key `on`: on?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep environmentStep({
     Object? layers,
     Object? on,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.environment', <String, Object?>{
     LayerEnvironmentKeys.layers: layers,
     LayerEnvironmentKeys.on: on,
+    LayerEnvironmentKeys.comp: comp,
   }, extra: extra);
 
   /// Enable/Disable Expressions.
@@ -1522,12 +1546,14 @@ final class LayerCommands {
   ///
   /// - [layers]: The key `layers`: layers?
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> markersLock({
     Object? layers,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -1535,6 +1561,7 @@ final class LayerCommands {
     <String, Object?>{
       LayerMarkersLockKeys.layers: layers,
       LayerMarkersLockKeys.value: value,
+      LayerMarkersLockKeys.comp: comp,
     },
     extra: extra,
   );
@@ -1545,15 +1572,18 @@ final class LayerCommands {
   ///
   /// - [layers]: The key `layers`: layers?
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep markersLockStep({
     Object? layers,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.markersLock', <String, Object?>{
     LayerMarkersLockKeys.layers: layers,
     LayerMarkersLockKeys.value: value,
+    LayerMarkersLockKeys.comp: comp,
   }, extra: extra);
 
   /// Move Layers 1 Frame Earlier.
@@ -1561,16 +1591,24 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> moveEarlier({
     Object? layers,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveEarlier',
-    <String, Object?>{LayerMoveEarlierKeys.layers: layers},
+    <String, Object?>{
+      LayerMoveEarlierKeys.layers: layers,
+      LayerMoveEarlierKeys.comp: comp,
+      LayerMoveEarlierKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -1579,13 +1617,19 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep moveEarlierStep({
     Object? layers,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveEarlier', <String, Object?>{
     LayerMoveEarlierKeys.layers: layers,
+    LayerMoveEarlierKeys.comp: comp,
+    LayerMoveEarlierKeys.merge: merge,
   }, extra: extra);
 
   /// Move Layers 10 Frames Earlier.
@@ -1593,16 +1637,24 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> moveEarlier10({
     Object? layers,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveEarlier10',
-    <String, Object?>{LayerMoveEarlier10Keys.layers: layers},
+    <String, Object?>{
+      LayerMoveEarlier10Keys.layers: layers,
+      LayerMoveEarlier10Keys.comp: comp,
+      LayerMoveEarlier10Keys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -1611,13 +1663,19 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep moveEarlier10Step({
     Object? layers,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveEarlier10', <String, Object?>{
     LayerMoveEarlier10Keys.layers: layers,
+    LayerMoveEarlier10Keys.comp: comp,
+    LayerMoveEarlier10Keys.merge: merge,
   }, extra: extra);
 
   /// Move Layer In Point to Beginning of Comp.
@@ -1657,16 +1715,24 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> moveLater({
     Object? layers,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveLater',
-    <String, Object?>{LayerMoveLaterKeys.layers: layers},
+    <String, Object?>{
+      LayerMoveLaterKeys.layers: layers,
+      LayerMoveLaterKeys.comp: comp,
+      LayerMoveLaterKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -1675,13 +1741,19 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep moveLaterStep({
     Object? layers,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveLater', <String, Object?>{
     LayerMoveLaterKeys.layers: layers,
+    LayerMoveLaterKeys.comp: comp,
+    LayerMoveLaterKeys.merge: merge,
   }, extra: extra);
 
   /// Move Layers 10 Frames Later.
@@ -1689,16 +1761,24 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> moveLater10({
     Object? layers,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveLater10',
-    <String, Object?>{LayerMoveLater10Keys.layers: layers},
+    <String, Object?>{
+      LayerMoveLater10Keys.layers: layers,
+      LayerMoveLater10Keys.comp: comp,
+      LayerMoveLater10Keys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -1707,13 +1787,19 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep moveLater10Step({
     Object? layers,
+    ItemReference? comp,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveLater10', <String, Object?>{
     LayerMoveLater10Keys.layers: layers,
+    LayerMoveLater10Keys.comp: comp,
+    LayerMoveLater10Keys.merge: merge,
   }, extra: extra);
 
   /// Move Layer Out Point to End of Comp.
@@ -3019,12 +3105,14 @@ final class LayerCommands {
   ///
   /// - [point]: The key `point`: point: topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> quickSetAnchor({
     required LayerQuickSetAnchorPoint point,
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -3032,6 +3120,7 @@ final class LayerCommands {
     <String, Object?>{
       LayerQuickSetAnchorKeys.point: point,
       LayerQuickSetAnchorKeys.layers: layers,
+      LayerQuickSetAnchorKeys.comp: comp,
     },
     extra: extra,
   );
@@ -3042,15 +3131,18 @@ final class LayerCommands {
   ///
   /// - [point]: The key `point`: point: topLeft|top|topRight|left|center|right|bottomLeft|bottom|bottomRight
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep quickSetAnchorStep({
     required LayerQuickSetAnchorPoint point,
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.quickSetAnchor', <String, Object?>{
     LayerQuickSetAnchorKeys.point: point,
     LayerQuickSetAnchorKeys.layers: layers,
+    LayerQuickSetAnchorKeys.comp: comp,
   }, extra: extra);
 
   /// Rename.
@@ -3271,16 +3363,21 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> revealSource({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.revealSource',
-    <String, Object?>{LayerRevealSourceKeys.layers: layers},
+    <String, Object?>{
+      LayerRevealSourceKeys.layers: layers,
+      LayerRevealSourceKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -3289,13 +3386,16 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep revealSourceStep({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.revealSource', <String, Object?>{
     LayerRevealSourceKeys.layers: layers,
+    LayerRevealSourceKeys.comp: comp,
   }, extra: extra);
 
   /// Sampling.
@@ -3408,7 +3508,7 @@ final class LayerCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> select({
-    required Object layers,
+    required List<ItemReference> layers,
     Object? add,
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -3429,7 +3529,7 @@ final class LayerCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep selectStep({
-    required Object layers,
+    required List<ItemReference> layers,
     Object? add,
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -3654,7 +3754,7 @@ final class LayerCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setMask({
     Object? layer,
-    required Object mask,
+    required ItemReference mask,
     Object? mode,
     Object? inverted,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -3678,7 +3778,7 @@ final class LayerCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setMaskStep({
     Object? layer,
-    required Object mask,
+    required ItemReference mask,
     Object? mode,
     Object? inverted,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -3744,6 +3844,7 @@ final class LayerCommands {
   /// - [value]: The key `value`: value?
   /// - [merge]: The key `merge`: merge?
   /// - [others]: The key `others`: others? (the named layers alone: the other layers get the opposite state, or come back)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -3753,6 +3854,7 @@ final class LayerCommands {
     Object? value,
     Object? merge,
     Object? others,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -3763,6 +3865,7 @@ final class LayerCommands {
       LayerSetSwitchKeys.value: value,
       LayerSetSwitchKeys.merge: merge,
       LayerSetSwitchKeys.others: others,
+      LayerSetSwitchKeys.comp: comp,
     },
     extra: extra,
   );
@@ -3776,6 +3879,7 @@ final class LayerCommands {
   /// - [value]: The key `value`: value?
   /// - [merge]: The key `merge`: merge?
   /// - [others]: The key `others`: others? (the named layers alone: the other layers get the opposite state, or come back)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setSwitchStep({
@@ -3784,6 +3888,7 @@ final class LayerCommands {
     Object? value,
     Object? merge,
     Object? others,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.setSwitch', <String, Object?>{
     LayerSetSwitchKeys.layers: layers,
@@ -3791,6 +3896,7 @@ final class LayerCommands {
     LayerSetSwitchKeys.value: value,
     LayerSetSwitchKeys.merge: merge,
     LayerSetSwitchKeys.others: others,
+    LayerSetSwitchKeys.comp: comp,
   }, extra: extra);
 
   /// Edit Text.
@@ -4370,6 +4476,7 @@ final class LayerCommands {
   /// - [height]: The key `height`: height?
   /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
   /// - [affectAll]: The key `affectAll`: affectAll?: bool (default true; false gives this layer its own copy of a solid other layers use)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -4381,6 +4488,7 @@ final class LayerCommands {
     Object? height,
     Object? pixelAspect,
     bool? affectAll,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -4393,6 +4501,7 @@ final class LayerCommands {
       LayerSettingsKeys.height: height,
       LayerSettingsKeys.pixelAspect: pixelAspect,
       LayerSettingsKeys.affectAll: affectAll,
+      LayerSettingsKeys.comp: comp,
     },
     extra: extra,
   );
@@ -4408,6 +4517,7 @@ final class LayerCommands {
   /// - [height]: The key `height`: height?
   /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
   /// - [affectAll]: The key `affectAll`: affectAll?: bool (default true; false gives this layer its own copy of a solid other layers use)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep settingsStep({
@@ -4418,6 +4528,7 @@ final class LayerCommands {
     Object? height,
     Object? pixelAspect,
     bool? affectAll,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.settings', <String, Object?>{
     LayerSettingsKeys.layer: layer,
@@ -4427,6 +4538,7 @@ final class LayerCommands {
     LayerSettingsKeys.height: height,
     LayerSettingsKeys.pixelAspect: pixelAspect,
     LayerSettingsKeys.affectAll: affectAll,
+    LayerSettingsKeys.comp: comp,
   }, extra: extra);
 
   /// Show All Video.
@@ -4577,16 +4689,21 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stretchInToTime({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.stretchInToTime',
-    <String, Object?>{LayerStretchInToTimeKeys.layers: layers},
+    <String, Object?>{
+      LayerStretchInToTimeKeys.layers: layers,
+      LayerStretchInToTimeKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -4595,13 +4712,16 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep stretchInToTimeStep({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.stretchInToTime', <String, Object?>{
     LayerStretchInToTimeKeys.layers: layers,
+    LayerStretchInToTimeKeys.comp: comp,
   }, extra: extra);
 
   /// Stretch Layer Out Point to Current Time.
@@ -4609,16 +4729,21 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stretchOutToTime({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.stretchOutToTime',
-    <String, Object?>{LayerStretchOutToTimeKeys.layers: layers},
+    <String, Object?>{
+      LayerStretchOutToTimeKeys.layers: layers,
+      LayerStretchOutToTimeKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -4627,13 +4752,16 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep stretchOutToTimeStep({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.stretchOutToTime', <String, Object?>{
     LayerStretchOutToTimeKeys.layers: layers,
+    LayerStretchOutToTimeKeys.comp: comp,
   }, extra: extra);
 
   /// Time-Reverse Layer.
@@ -4641,16 +4769,21 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> timeReverse({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.timeReverse',
-    <String, Object?>{LayerTimeReverseKeys.layers: layers},
+    <String, Object?>{
+      LayerTimeReverseKeys.layers: layers,
+      LayerTimeReverseKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -4659,13 +4792,16 @@ final class LayerCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep timeReverseStep({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.timeReverse', <String, Object?>{
     LayerTimeReverseKeys.layers: layers,
+    LayerTimeReverseKeys.comp: comp,
   }, extra: extra);
 
   /// Time Stretch.
@@ -4739,6 +4875,7 @@ final class LayerCommands {
   /// - [inDelta]: The key `inDelta`: inDelta?
   /// - [outDelta]: The key `outDelta`: outDelta? (seconds, per layer)
   /// - [merge]: The key `merge`: merge?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -4752,6 +4889,7 @@ final class LayerCommands {
     Object? inDelta,
     Object? outDelta,
     Object? merge,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.timing', <String, Object?>{
@@ -4764,6 +4902,7 @@ final class LayerCommands {
         LayerTimingKeys.inDelta: inDelta,
         LayerTimingKeys.outDelta: outDelta,
         LayerTimingKeys.merge: merge,
+        LayerTimingKeys.comp: comp,
       }, extra: extra);
 
   /// Layer Timing. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -4779,6 +4918,7 @@ final class LayerCommands {
   /// - [inDelta]: The key `inDelta`: inDelta?
   /// - [outDelta]: The key `outDelta`: outDelta? (seconds, per layer)
   /// - [merge]: The key `merge`: merge?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep timingStep({
@@ -4791,6 +4931,7 @@ final class LayerCommands {
     Object? inDelta,
     Object? outDelta,
     Object? merge,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.timing', <String, Object?>{
     LayerTimingKeys.layers: layers,
@@ -4802,6 +4943,7 @@ final class LayerCommands {
     LayerTimingKeys.inDelta: inDelta,
     LayerTimingKeys.outDelta: outDelta,
     LayerTimingKeys.merge: merge,
+    LayerTimingKeys.comp: comp,
   }, extra: extra);
 
   /// Track Matte.
@@ -4853,6 +4995,7 @@ final class LayerCommands {
   /// - [op]: The key `op`: op: reset|center|fit|fitWidth|fitHeight|flipH|flipV|offsetPosition
   /// - [delta]: The key `delta`: delta? \[x,y,z\] (offsetPosition translates Position and every key in parent space)
   /// - [merge]: The key `merge`: merge?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -4862,6 +5005,7 @@ final class LayerCommands {
     required LayerTransformOp op,
     Vec3? delta,
     Object? merge,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -4872,6 +5016,7 @@ final class LayerCommands {
       LayerTransformKeys.op: op,
       LayerTransformKeys.delta: delta,
       LayerTransformKeys.merge: merge,
+      LayerTransformKeys.comp: comp,
     },
     extra: extra,
   );
@@ -4885,6 +5030,7 @@ final class LayerCommands {
   /// - [op]: The key `op`: op: reset|center|fit|fitWidth|fitHeight|flipH|flipV|offsetPosition
   /// - [delta]: The key `delta`: delta? \[x,y,z\] (offsetPosition translates Position and every key in parent space)
   /// - [merge]: The key `merge`: merge?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep transformStep({
@@ -4893,6 +5039,7 @@ final class LayerCommands {
     required LayerTransformOp op,
     Vec3? delta,
     Object? merge,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.transform', <String, Object?>{
     LayerTransformKeys.layer: layer,
@@ -4900,6 +5047,7 @@ final class LayerCommands {
     LayerTransformKeys.op: op,
     LayerTransformKeys.delta: delta,
     LayerTransformKeys.merge: merge,
+    LayerTransformKeys.comp: comp,
   }, extra: extra);
 
   /// Layer Property Tree.

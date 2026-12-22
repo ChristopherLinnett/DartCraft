@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -54,16 +55,21 @@ final class MaterialCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> reset({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'material.reset',
-    <String, Object?>{MaterialResetKeys.layers: layers},
+    <String, Object?>{
+      MaterialResetKeys.layers: layers,
+      MaterialResetKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -72,13 +78,16 @@ final class MaterialCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep resetStep({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('material.reset', <String, Object?>{
     MaterialResetKeys.layers: layers,
+    MaterialResetKeys.comp: comp,
   }, extra: extra);
 
   /// Reveal Material Source in Project.

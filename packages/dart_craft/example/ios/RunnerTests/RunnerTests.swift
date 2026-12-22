@@ -36,7 +36,7 @@ import UIKit
 
     // MARK: failures
 
-    @Test(arguments: ["invalidParams", "notFound", "unsupported", "io", "gpu", "internal", "busy", "projectReplaced"])
+    @Test(arguments: ["invalidParams", "notFound", "unsupported", "io", "gpu", "internal", "busy"])
     func eachKindTheParentRefusesWithCrossesAsItsKindWordItsWordsAndItsParts(kind: String) async throws {
         let host = host()
         let handle = try await host.startEngine(noun: standInNoun, options: options)

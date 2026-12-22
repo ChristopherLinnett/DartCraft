@@ -30,8 +30,9 @@ import 'state/reply_value.dart';
 /// is copied into one of them first, and a media file is too.
 extension TemplateCalls on TemplatesCommands {
   /// Opens the `.ectemplate` file at [template] as a live instance, and answers it as a
-  /// [TemplateInstance]: the composition it plays in, the layer of it that is the instance, and the
-  /// warnings of the fonts the device lacks, all as the engine's `template.open` answers them.
+  /// [TemplateInstance]: the composition it plays in, the identity the engine gave the instance,
+  /// and the warnings of the fonts the device lacks, all as the engine's `template.open` answers
+  /// them.
   ///
   /// [values] sets controls as the instance is made, the same values the engine's `template.open`
   /// takes: a control's name, found in any case, and the text, number or colour to set, or the
@@ -71,10 +72,13 @@ extension TemplateCalls on TemplatesCommands {
         : List<Object?>.unmodifiable(
             warnings.each((ReplyValue warning) => warning.json),
           );
-    final ItemReference layer = ItemReference.id(
-      answer['instance'].wholeNumber,
+    final ReplyValue instance = answer['instance'];
+    return TemplateInstance._(
+      engine,
+      comp,
+      instance.isNull ? null : instance.wholeNumber,
+      fontWarnings,
     );
-    return TemplateInstance._(engine, comp, layer, fontWarnings);
   }
 
   /// Opens the template at [template] afresh and renders its instance to a file, through the
@@ -136,14 +140,10 @@ Map<String, Object?> _fields(
 
 /// An opened template: the composition it plays in, and the controls to set on it.
 ///
-/// The engine keeps the instance in its document until the project is replaced. It names the
-/// instance by the ids of its composition and its layer, and the engine can give those ids out
-/// again after the project is replaced, after an undo past the open that made the instance, or
-/// when a project is opened from a file, so a call on the instance afterwards may act on whatever
-/// then holds them, with no refusal. Until the engine gives an instance an identity of its own, an
-/// instance must not be used past such a call.
+/// Every call on the instance names it by the identity the engine gave it as it opened it,
+/// [instance], and by nothing else, as the parent's own instance names it.
 final class TemplateInstance {
-  TemplateInstance._(this._engine, this.comp, this.layer, this.warnings);
+  TemplateInstance._(this._engine, this.comp, this.instance, this.warnings);
 
   final EffectsEngine _engine;
 
@@ -151,9 +151,12 @@ final class TemplateInstance {
   /// instance names as the composition.
   final ItemReference comp;
 
-  /// The one layer of [comp] that is the instance: what `engine.get` and `engine.set` name, with
-  /// [comp] and a control's [TemplateControl.path], to read a control's property or animate it.
-  final ItemReference layer;
+  /// The identity the engine gave the instance, which `essential.set`, `essential.instance` and
+  /// `template.setMedia` name it by, or `null` for a template none of whose controls an instance
+  /// can set, which the engine gives none. An instance with none sends nothing: [set] and
+  /// [setMedia] refuse every control as one it lacks, as the parent's own instance does, and
+  /// [controls] lists none.
+  final int? instance;
 
   /// The template's text layers whose font the device lacks, as the open reported them: the engine
   /// substituted a fallback face for each, and says nothing else. Each is the JSON the engine
@@ -168,12 +171,12 @@ final class TemplateInstance {
   ///
   /// Throws a [NotFoundException] when no control bears that name, and a [CraftException] when the
   /// value does not suit the control.
-  Future<Object?> set(String control, Object? value) => _engine.essential.set_(
-    layer: layer,
-    control: ItemReference.name(control),
-    value: value,
-    extra: _place,
-  );
+  Future<Object?> set(String control, Object? value) async =>
+      _engine.essential.set_(
+        instance: _identity(control),
+        control: ItemReference.name(control),
+        value: value,
+      );
 
   /// Sets the media control named [control] to the image or video file at [path], through the
   /// engine's `template.setMedia`: the engine imports the file and points the control at what it
@@ -184,23 +187,25 @@ final class TemplateInstance {
   /// Throws a [CommandFailedException] when the file does not import or imports as no footage, a
   /// [NotFoundException] when no control bears that name, and another [CraftException] for whatever
   /// else the engine refuses, each in the engine's words.
-  Future<Object?> setMedia(String control, String path) =>
+  Future<Object?> setMedia(String control, String path) async =>
       _engine.request(EngineMethods.templateSetMedia, <String, Object?>{
-        TemplateSetMediaMethodKeys.comp: comp,
-        TemplateSetMediaMethodKeys.layer: layer,
+        TemplateSetMediaMethodKeys.instance: _identity(control),
         TemplateSetMediaMethodKeys.control: control,
         TemplateSetMediaMethodKeys.path: path,
       });
 
   /// Reads the controls the instance has, in the template's order, with the value each holds now:
-  /// the template's own, or what [set] and [setMedia] put there.
+  /// the template's own, or what [set] and [setMedia] put there, or none for an instance with no
+  /// identity ([instance]).
   ///
   /// Throws a [CraftException] when the engine cannot answer, and an [InternalErrorException] when
   /// its answer is of the wrong shape.
   Future<List<TemplateControl>> controls() async {
+    final int? instance = this.instance;
+    if (instance == null) return const <TemplateControl>[];
     final ReplyValue answer = ReplyValue(
       EngineCommandIds.essentialInstance,
-      await _engine.essential.instance(layer: layer, extra: _place),
+      await _engine.essential.instance(instance: instance),
     );
     return answer['controls'].each(
       (ReplyValue control) => TemplateControl._(
@@ -214,14 +219,18 @@ final class TemplateInstance {
     );
   }
 
-  /// The composition the instance's layer is named in, among the extra keys of each command on the
-  /// instance ([EffectsEngine.compositionKey]), as `template.setMedia` names it in its own request
-  /// and the parent's own instance names it. A layer is named within a composition, and one left out
-  /// is read in the document's active one, which the next open, or any call that opens another
-  /// composition, changes: an instance named without it would set another card's control, or none.
-  Map<String, Object?> get _place => <String, Object?>{
-    EffectsEngine.compositionKey: comp,
-  };
+  /// The identity a use of [control] names the instance by. An instance with none has no control
+  /// that can be set, so the use is refused here, having sent nothing, in the words the engine
+  /// refuses a control the instance lacks with, its list of the controls there are empty: the
+  /// sentence the parent's own instance gives, since a call that named no instance would reach
+  /// whatever layer the engine reads in its place.
+  int _identity(String control) {
+    final int? instance = this.instance;
+    if (instance != null) return instance;
+    final String words =
+        'essential.set: no control named `$control` (controls: )';
+    throw NotFoundException(words, message: words);
+  }
 }
 
 /// A control of an opened template, as the engine's `essential.instance` lists it.
@@ -250,9 +259,9 @@ final class TemplateControl {
   final String? type;
 
   /// Where the control's property is on the instance layer, such as `essential/eg159`: what
-  /// `engine.get` and `engine.set` take as `path`, with [TemplateInstance.layer] and
-  /// [TemplateInstance.comp], to read the property whole or animate it. It is `null` for a
-  /// control that holds no value.
+  /// `engine.get` and `engine.set` take as `path`, with [TemplateInstance.comp] and the instance
+  /// layer the engine's `essential.instance` answers as `layer`, to read the property whole or
+  /// animate it. It is `null` for a control that holds no value.
   final String? path;
 
   /// Whether the instance's value differs from the template's own.

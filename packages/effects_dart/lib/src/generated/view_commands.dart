@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 import 'view3d_commands.dart';
@@ -79,6 +80,7 @@ final class ViewCommands {
   /// - [orientation]: The key `orientation`: orientation?: vertical|horizontal
   /// - [position]: The key `position`: position? (comp px, or percent with percent: true)
   /// - [percent]: The key `percent`: percent?: bool
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -86,12 +88,14 @@ final class ViewCommands {
     ViewAddGuideOrientation? orientation,
     Object? position,
     bool? percent,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'view.addGuide', <String, Object?>{
         ViewAddGuideKeys.orientation: orientation,
         ViewAddGuideKeys.position: position,
         ViewAddGuideKeys.percent: percent,
+        ViewAddGuideKeys.comp: comp,
       }, extra: extra);
 
   /// Add Guide. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -101,17 +105,20 @@ final class ViewCommands {
   /// - [orientation]: The key `orientation`: orientation?: vertical|horizontal
   /// - [position]: The key `position`: position? (comp px, or percent with percent: true)
   /// - [percent]: The key `percent`: percent?: bool
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addGuideStep({
     ViewAddGuideOrientation? orientation,
     Object? position,
     bool? percent,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.addGuide', <String, Object?>{
     ViewAddGuideKeys.orientation: orientation,
     ViewAddGuideKeys.position: position,
     ViewAddGuideKeys.percent: percent,
+    ViewAddGuideKeys.comp: comp,
   }, extra: extra);
 
   /// Add Percentage Guide.
@@ -120,12 +127,14 @@ final class ViewCommands {
   ///
   /// - [orientation]: The key `orientation`: orientation?: vertical|horizontal
   /// - [position]: The key `position`: position? (percent of the comp)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addPercentGuide({
     ViewAddPercentGuideOrientation? orientation,
     Object? position,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -133,6 +142,7 @@ final class ViewCommands {
     <String, Object?>{
       ViewAddPercentGuideKeys.orientation: orientation,
       ViewAddPercentGuideKeys.position: position,
+      ViewAddPercentGuideKeys.comp: comp,
     },
     extra: extra,
   );
@@ -143,15 +153,18 @@ final class ViewCommands {
   ///
   /// - [orientation]: The key `orientation`: orientation?: vertical|horizontal
   /// - [position]: The key `position`: position? (percent of the comp)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addPercentGuideStep({
     ViewAddPercentGuideOrientation? orientation,
     Object? position,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.addPercentGuide', <String, Object?>{
     ViewAddPercentGuideKeys.orientation: orientation,
     ViewAddPercentGuideKeys.position: position,
+    ViewAddPercentGuideKeys.comp: comp,
   }, extra: extra);
 
   /// Assign Shortcut to 3D View.

@@ -23,7 +23,7 @@ final class ProjectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> delete({
-    Object? items,
+    List<ItemReference>? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -40,7 +40,7 @@ final class ProjectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep deleteStep({
-    Object? items,
+    List<ItemReference>? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.delete', <String, Object?>{
     ProjectDeleteKeys.items: items,
@@ -85,7 +85,7 @@ final class ProjectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> duplicate({
-    Object? items,
+    List<ItemReference>? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -102,7 +102,7 @@ final class ProjectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep duplicateStep({
-    Object? items,
+    List<ItemReference>? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.duplicate', <String, Object?>{
     ProjectDuplicateKeys.items: items,
@@ -118,7 +118,7 @@ final class ProjectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> move({
-    Object? items,
+    List<ItemReference>? items,
     required Object folder,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
@@ -136,7 +136,7 @@ final class ProjectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep moveStep({
-    Object? items,
+    List<ItemReference>? items,
     required Object folder,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.move', <String, Object?>{
@@ -157,7 +157,7 @@ final class ProjectCommands {
   Future<Object?> newFolder({
     Object? name,
     Object? parent,
-    Object? items,
+    List<ItemReference>? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -182,7 +182,7 @@ final class ProjectCommands {
   static RunStep newFolderStep({
     Object? name,
     Object? parent,
-    Object? items,
+    List<ItemReference>? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.newFolder', <String, Object?>{
     ProjectNewFolderKeys.name: name,
@@ -240,7 +240,7 @@ final class ProjectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> select({
-    required Object items,
+    required List<ItemReference> items,
     Object? add,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -262,7 +262,7 @@ final class ProjectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep selectStep({
-    required Object items,
+    required List<ItemReference> items,
     Object? add,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.select', <String, Object?>{
@@ -423,7 +423,7 @@ final class ProjectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> usage({
-    Object? items,
+    List<ItemReference>? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -440,7 +440,7 @@ final class ProjectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep usageStep({
-    Object? items,
+    List<ItemReference>? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.usage', <String, Object?>{
     ProjectUsageKeys.items: items,

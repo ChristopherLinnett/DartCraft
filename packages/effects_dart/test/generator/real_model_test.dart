@@ -190,7 +190,7 @@ void main() {
       expect(
         result.stderr,
         'generate: refused: the facade model has schemaVersion 2, which this '
-        'generator does not know (it reads 4)\n',
+        'generator does not know (it reads 5)\n',
       );
       expect(place.listSync(), isEmpty);
     });
