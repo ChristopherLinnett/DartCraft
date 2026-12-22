@@ -56,11 +56,12 @@ Future<T> refusalOf<T extends CraftException>(
   fail('the engine took $what, where it was to refuse it');
 }
 
-/// The words an engine's refusal of a key [method] does not take begins with: the method and [key],
-/// the unknown key a test sent. The keys the method takes, which the refusal recites after them, are
-/// its method table's, which this package reads nowhere, so no test lists them.
-Matcher namesUnknownKey(String method, String key) =>
-    startsWith('`$method`: unknown parameter(s) `$key`; it takes ');
+/// The words of the engine's refusal of [key], a key [method] does not take: the method, the key, and
+/// [takes], the keys the method takes in the order the refusal recites them, which a test reads from
+/// the generated method table, or for a frame from the keys of its request.
+String refusedUnknownKey(String method, String key, List<String> takes) =>
+    '`$method`: unknown parameter(s) `$key`; it takes '
+    '${takes.map((String each) => '`$each`').join(', ')}';
 
 /// Whether the job that answers [result] ended done, and `false` when it ended cancelled: the two
 /// ends a job asked to end may have. Any other end is thrown as it is, and so is a wait that

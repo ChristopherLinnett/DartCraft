@@ -3,6 +3,7 @@
 ## 0.15.0
 
 - Built against CraftBridge `dd4529de7209`, moved from `99d5677b873c`. The API surface changed: 19 added, 0 removed, 18 changed, 0 breaking.
+- The engine's method table, and which of its methods and tools can change the document, are generated from CraftBridge's facade model and API surface: the package's own table of each method, the keys it takes and its two marks (whether it can change the document, and whether it reports progress), and `EngineTools.changingNothing`, the tools the surface marks as changing nothing in the document. Every typed call names its method and its keys through the table, and no list of either is written by hand. A document reads again after a call of the method table, or a line of the MCP transport, unless the surface marks what it calls as changing nothing: `info`, `commands` and `previewRequest` sent through `EffectsEngine.request`, and a line that calls only tools that read, such as `get_layer`, are now followed by no round. A line that calls anything but tools, or that is longer than a line the core decodes on the UI isolate, is still taken to change the document.
 
 ## 0.14.0
 

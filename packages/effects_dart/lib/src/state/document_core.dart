@@ -8,9 +8,9 @@ import 'package:flutter/foundation.dart';
 
 import '../effects_engine.dart';
 import '../engine_job.dart';
-import '../engine_methods.dart';
 import '../engine_transport.dart';
 import '../export_ending.dart';
+import '../generated/engine_methods.dart';
 import '../own_words.dart';
 import '../reply_shape.dart';
 import '../task_telling_transport.dart';
@@ -507,7 +507,7 @@ final class DocumentCore {
     // asked for here, and the engine answers it once the export it is rendering has ended.
     final List<EngineJob> exports = <EngineJob>[
       for (final EngineJob job in foundJobs)
-        if (job.method == EngineMethods.export) job,
+        if (job.method == EngineMethods.export_) job,
     ];
     exports.forEach(_followExport);
     if (exports.isNotEmpty) {
@@ -1035,16 +1035,16 @@ final class DocumentCore {
       );
       if (outcomes == null) {
         // The transport answers `null` for a message that needs no reply, and a round's needs one.
-        throw answeredBadly(EngineMethods.mcp, outcomes, 'a line');
+        throw answeredBadly(mcpCall, outcomes, 'a line');
       }
       if (outcomes is List<ReadOutcome> && outcomes.length == reads.length) {
         return outcomes;
       }
-      throw _misread(EngineMethods.mcp);
+      throw _misread(mcpCall);
     } on CraftException {
       rethrow;
     } on Object catch (error) {
-      throw failedUntyped('`${EngineMethods.mcp}`: a round', error);
+      throw failedUntyped('`$mcpCall`: a round', error);
     }
   }
 

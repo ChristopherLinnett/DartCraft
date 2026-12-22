@@ -9,7 +9,7 @@ import 'dart:io';
 
 import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/engine_methods.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:effects_dart/src/state/json_value.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -462,15 +462,15 @@ final class RecordedSession {
               switch ((steps[at], recordedSteps[at])) {
                 (
                   {
-                        envelopeCommandKey: final String stepCommand,
-                        envelopeParamsKey: final Object? stepParams,
+                        ExecMethodKeys.command: final String stepCommand,
+                        ExecMethodKeys.params: final Object? stepParams,
                       } &&
                       final Map<String, Object?> step,
-                  {envelopeParamsKey: final Object? writtenParams},
+                  {ExecMethodKeys.params: final Object? writtenParams},
                 ) =>
                   <String, Object?>{
                     ...step,
-                    envelopeParamsKey: _withRecordedStepKey(
+                    ExecMethodKeys.params: _withRecordedStepKey(
                       stepCommand,
                       stepParams,
                       writtenParams,

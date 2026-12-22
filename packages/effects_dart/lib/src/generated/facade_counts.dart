@@ -21,6 +21,9 @@ abstract final class FacadeCounts {
   /// The number of the engine's tools named in `EngineTools`.
   static const int tools = 37;
 
+  /// The number of the methods of the engine's method table named in `EngineMethods`.
+  static const int tableMethods = 19;
+
   /// The engine version the facade was generated for.
   static const String engineVersion = '0.26.0';
 

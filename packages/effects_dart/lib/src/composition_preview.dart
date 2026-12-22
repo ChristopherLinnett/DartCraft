@@ -6,21 +6,25 @@ import 'package:dart_craft/dart_craft.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'effects_engine.dart';
+import 'generated/engine_methods.dart';
 import 'item_reference.dart';
 import 'own_words.dart';
 import 'request_fields.dart';
 import 'state/composition_values.dart';
 
 /// What a preview of the composition [comp] shows, named by its id or its name, or of the active composition when none
-/// is named: the engine's own request fields, without the time and the box the preview adds to each frame. The source
-/// is the same for every time, so one source serves a `show` at any time and a `play`.
+/// is named: the fields of the engine's `previewRequest`, without the time and the box the preview adds to each frame.
+/// The source is the same for every time, so one source serves a `show` at any time and a `play`.
 ///
 /// The engine reads the reference anew for each frame, so a source made with none follows the active composition, and
 /// one whose reference names no composition (an item that is none, a composition that has gone) is the engine's own
 /// [NotFoundException] of the `show`, or the error of the status a play under way ends with. The engine can give an id
 /// out again once the project is replaced, and the frame is then of whichever composition holds it.
-PreviewSource compositionSource([ItemReference? comp]) =>
-    PreviewSource(encodeJson(requestFields(<String, Object?>{'comp': comp})));
+PreviewSource compositionSource([ItemReference? comp]) => PreviewSource(
+  encodeJson(
+    requestFields(<String, Object?>{PreviewRequestMethodKeys.comp: comp}),
+  ),
+);
 
 /// The frame rate and the end a play of [composition] has, as [compositionPlay] answers them.
 typedef CompositionPlay = ({double framesPerSecond, double? until});

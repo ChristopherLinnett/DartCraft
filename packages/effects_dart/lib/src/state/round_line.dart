@@ -1,11 +1,24 @@
 // The one writer and the one reader of a round's line: a JSON-RPC batch of tool calls, and the
-// batch of results the engine answers it with.
+// batch of results the engine answers it with; and the one reader of the tools a line of the MCP
+// transport calls.
 
 import 'package:dart_craft/dart_craft.dart';
 
-import '../engine_methods.dart';
 import '../reply_shape.dart';
 import 'reply_value.dart';
+
+/// The call a line goes through, as a failure names it: the engine's `mcp`, the door of the MCP
+/// transport, which is no method of the engine's method table.
+const String mcpCall = 'mcp';
+
+// `tools/call` is the MCP transport's own name for a call of a tool, and the keys a call is written
+// under are JSON-RPC's: the protocol's words and not the engine's, so no generated constant holds
+// them, and they are written here, once, for the writer of a round's line and the reader of the
+// tools a line calls.
+const String _toolsCall = 'tools/call';
+const String _methodKey = 'method';
+const String _paramsKey = 'params';
+const String _nameKey = 'name';
 
 /// One call of a line: the tool it calls and the arguments it calls it with.
 final class ToolCall {
@@ -52,21 +65,39 @@ int _idOf(int index) => index + 1;
 
 /// The line that makes [calls] in order, as one JSON-RPC batch: the JSON a transport is handed,
 /// which writes it.
-///
-/// `tools/call` is the MCP transport's own name for a call of a tool, not a name of the engine's,
-/// so no generated constant holds it and it is written here, once.
 List<Object?> roundMessage(List<ToolCall> calls) => <Object?>[
   for (int index = 0; index < calls.length; index++)
     <String, Object?>{
       'jsonrpc': '2.0',
       'id': _idOf(index),
-      'method': 'tools/call',
-      'params': <String, Object?>{
-        'name': calls[index].tool,
+      _methodKey: _toolsCall,
+      _paramsKey: <String, Object?>{
+        _nameKey: calls[index].tool,
         'arguments': calls[index].arguments,
       },
     },
 ];
+
+/// The tools [message] calls, a message of the MCP transport as JSON, one call or a batch of them:
+/// the name of each, in order. `null` where the message is anything else, or holds anything else:
+/// a batch that is empty, a call of another method, a call that names no tool.
+List<String>? toolsCalledBy(Object? message) {
+  final List<Object?> calls = message is List<Object?>
+      ? message
+      : <Object?>[message];
+  final List<String> tools = <String>[];
+  for (final Object? call in calls) {
+    if (call case {
+      _methodKey: _toolsCall,
+      _paramsKey: {_nameKey: final String tool},
+    }) {
+      tools.add(tool);
+    } else {
+      return null;
+    }
+  }
+  return tools.isEmpty ? null : tools;
+}
 
 /// What [reply], the decoded line the engine answered [calls] with, holds for each call, in the
 /// calls' order.
@@ -76,7 +107,7 @@ List<Object?> roundMessage(List<ToolCall> calls) => <Object?>[
 /// is no batch at all.
 List<ToolAnswer> readRoundReply(Object? reply, List<ToolCall> calls) {
   if (reply is! List<Object?>) {
-    throw answeredBadly(EngineMethods.mcp, reply, 'a list');
+    throw answeredBadly(mcpCall, reply, 'a list');
   }
   final Map<Object?, Object?> byId = <Object?, Object?>{
     for (final Object? answer in reply)

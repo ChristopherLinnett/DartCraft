@@ -78,7 +78,7 @@ void writes(SentParams sent) {
 const String standInProbe = r'''
 import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/engine_methods.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/sent_params.dart';
@@ -150,8 +150,8 @@ Future<Object?> probe(
   };
   // The same envelope, its two keys named by their constants as `commandEnvelope` writes them.
   final Map<String, Object?> named = <String, Object?>{
-    envelopeCommandKey: EngineCommandIds.fileImport,
-    envelopeParamsKey: <String, Object?>{
+    ExecMethodKeys.command: EngineCommandIds.fileImport,
+    ExecMethodKeys.params: <String, Object?>{
       'paths': <String>['a.png'], // found
       'no.such.key': true,
     },

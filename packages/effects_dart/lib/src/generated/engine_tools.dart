@@ -154,4 +154,23 @@ abstract final class EngineTools {
     uiType,
     undo,
   ];
+
+  /// The tools the engine's surface marks as changing nothing in the document: whatever they are given, they leave its history and its state as they were. Every other one may change it.
+  static const Set<String> changingNothing = <String>{
+    agentFolders,
+    commandList,
+    describeCommand,
+    docInspect,
+    getComp,
+    getLayer,
+    getProject,
+    getProperty,
+    getState,
+    listCommands,
+    listEffects,
+    listFonts,
+    renderPreview,
+    uiElements,
+    uiInspect,
+  };
 }

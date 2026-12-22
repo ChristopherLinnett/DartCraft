@@ -17,7 +17,7 @@ import 'dart:ui' show Size;
 import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/core_transport.dart';
-import 'package:effects_dart/src/engine_methods.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/engine_platforms.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:effects_dart/src/state/reply_value.dart';
@@ -162,7 +162,7 @@ final class _MovesBeforeUndo implements EngineTransport {
   Future<Object?> request(String method, Map<String, Object?> params) async {
     if (!_moved &&
         method == EngineMethods.exec &&
-        params['command'] == EngineCommandIds.editUndo) {
+        params[ExecMethodKeys.command] == EngineCommandIds.editUndo) {
       _moved = true;
       await command(_core, _another.command, _another.params);
     }
@@ -605,7 +605,7 @@ void main() {
           'commands': () async {
             expect(
               await answered(
-                core.request('commands', <String, Object?>{}),
+                core.request(EngineMethods.commands, <String, Object?>{}),
                 'the command list',
               ),
               isNotEmpty,

@@ -5,7 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/state/document_door.dart';
+import 'package:effects_dart/src/state/round_line.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
@@ -37,22 +39,10 @@ void main() {
 
   group('a call an app makes that can change the document is followed by one '
       'round, the jobs first', () {
-    final Map<String, Future<Object?> Function(EffectsEngine)> calls =
-        <String, Future<Object?> Function(EffectsEngine)>{
-          'exec': (EffectsEngine e) => e.exec('a.command'),
-          'run': (EffectsEngine e) => e.run(const <RunStep>[RunStep('a')]),
-          'set': (EffectsEngine e) =>
-              e.set(path: 'p', layer: const ItemReference.id(1), value: 1),
-          'replay': (EffectsEngine e) => e.replay('s'),
-          'mcp': (EffectsEngine e) => e.mcp(setOpacityLine),
-        };
-    calls.forEach((String name, Future<Object?> Function(EffectsEngine) call) {
-      test(name, () async {
-        h.transport.reply = name == 'run' ? <Object?>[] : <String, Object?>{};
-        await call(h.document.engine);
-        await settle();
-        expect(rounds(), <String>[eagerLine]);
-      });
+    test('a line the engine\'s recordings change the document with', () async {
+      await h.document.engine.mcp(setOpacityLine);
+      await settle();
+      expect(rounds(), <String>[eagerLine]);
     });
 
     test('the way in for a call that does not go through the engine', () async {
@@ -156,24 +146,290 @@ void main() {
     });
   });
 
-  group('no round follows', () {
-    final Map<String, Future<Object?> Function(EffectsEngine)> reads =
+  group('a call is followed by one round where the engine\'s surface marks '
+      'what it calls as able to change the document, and by none where it '
+      'marks it as changing nothing, answered or failed', () {
+    /// What a call this group makes fails with, while [failing] says so.
+    const InternalErrorException refused = InternalErrorException(
+      'd',
+      message: 'm',
+    );
+    bool failing = false;
+
+    setUp(() {
+      failing = false;
+      h.transport.answerRequest = (String method, _) {
+        if (failing) {
+          throw refused;
+        }
+        return method == EngineMethods.run ? <Object?>[] : <String, Object?>{};
+      };
+    });
+
+    /// Has the transport answer each of [own], the lines a test sends, with an empty batch, or
+    /// fail it while [failing] says so, and every round's line as the stand-in engine does.
+    void answerOwn(List<String> own) => h.transport.answerLine = (String sent) {
+      if (!own.contains(sent)) {
+        return h.engine.answer(sent);
+      }
+      if (failing) {
+        throw refused;
+      }
+      return '[]';
+    };
+
+    /// Expects [call] to be followed by one round where [changes], and by none otherwise, both
+    /// when it is answered and when it fails: the lines sent from here on that are not [own].
+    Future<void> expectRounds(
+      Future<Object?> Function() call, {
+      required bool changes,
+      List<String> own = const <String>[],
+    }) async {
+      final int from = h.transport.lines.length;
+      List<String> rounds() => <String>[
+        for (final String line in h.transport.lines.skip(from))
+          if (!own.contains(line)) line,
+      ];
+      await call();
+      await settle();
+      expect(rounds(), changes ? <String>[eagerLine] : isEmpty);
+      failing = true;
+      await expectLater(call(), throwsA(same(refused)));
+      failing = false;
+      await settle();
+      expect(
+        rounds(),
+        changes ? <String>[eagerLine, eagerLine] : isEmpty,
+        reason: 'after a failure',
+      );
+    }
+
+    /// Whether the engine's surface marks [method] as able to change the document.
+    bool methodChanges(String method) =>
+        !EngineMethods.changingNothing.contains(method);
+
+    /// Whether the engine's surface marks [tool] as able to change the document.
+    bool toolChanges(String tool) =>
+        !EngineTools.changingNothing.contains(tool);
+
+    /// A tool the engine's surface marks as changing nothing, which the tests of a line call.
+    final String aReadingTool = EngineTools.all.firstWhere(
+      (String tool) => !toolChanges(tool),
+    );
+
+    test('the marks hold both kinds, of methods and of tools, so the tests '
+        'below hold both', () {
+      expect(EngineMethods.all.where(methodChanges), isNotEmpty);
+      expect(
+        EngineMethods.all.where((String method) => !methodChanges(method)),
+        isNotEmpty,
+      );
+      expect(EngineTools.all.where(toolChanges), isNotEmpty);
+      expect(
+        EngineTools.all.where((String tool) => !toolChanges(tool)),
+        isNotEmpty,
+      );
+    });
+
+    for (final String method in EngineMethods.all) {
+      final String marked = methodChanges(method)
+          ? 'able to change the document'
+          : 'changing nothing';
+      if (EngineMethods.reportingProgress.contains(method)) {
+        test('`$method`, marked as $marked, through a job', () async {
+          // A job's start answers once it is under way; its end is the document's to follow.
+          await h.document.engine.job(method);
+          await settle();
+          expect(h.transport.life.jobs.single.method, method);
+          expect(
+            h.transport.lines,
+            methodChanges(method) ? <String>[eagerLine] : isEmpty,
+          );
+        });
+      } else {
+        test('`$method`, marked as $marked, through a request', () async {
+          await expectRounds(
+            () => h.document.engine.request(method),
+            changes: methodChanges(method),
+          );
+          expect(
+            <String>[for (final Sent sent in h.transport.requests) sent.method],
+            <String>[method, method],
+          );
+        });
+      }
+    }
+
+    final Map<String, Future<Object?> Function(EffectsEngine)> typed =
         <String, Future<Object?> Function(EffectsEngine)>{
+          'exec': (EffectsEngine e) => e.exec('a.command'),
+          'run': (EffectsEngine e) => e.run(const <RunStep>[RunStep('a')]),
           'props': (EffectsEngine e) =>
               e.props(layer: const ItemReference.id(1)),
           'get': (EffectsEngine e) =>
               e.get(path: 'p', layer: const ItemReference.id(1)),
+          'set': (EffectsEngine e) =>
+              e.set(path: 'p', layer: const ItemReference.id(1), value: 1),
           'timings': (EffectsEngine e) => e.timings(),
+          'replay': (EffectsEngine e) => e.replay('s'),
         };
-    reads.forEach((String name, Future<Object?> Function(EffectsEngine) read) {
-      test('$name, one of the bridge\'s own reads', () async {
-        await read(h.document.engine);
-        await settle();
-        expect(h.transport.requests.single.method, name);
-        expect(h.transport.lines, isEmpty);
+    typed.forEach((String name, Future<Object?> Function(EffectsEngine) call) {
+      test('the typed `$name`, by the mark of the method it sends', () async {
+        final RecordingTransport probe = RecordingTransport(
+          answerRequest: h.transport.answerRequest,
+        );
+        await call(EffectsEngine(probe));
+        await expectRounds(
+          () => call(h.document.engine),
+          changes: methodChanges(probe.requests.single.method),
+        );
       });
     });
 
+    for (final String tool in EngineTools.all) {
+      final String marked = toolChanges(tool)
+          ? 'able to change the document'
+          : 'changing nothing';
+      test('`$tool`, marked as $marked, through a line, a batch of one as '
+          'JSON and a call as JSON', () async {
+        final List<Object?> message = roundMessage(<ToolCall>[
+          ToolCall(tool, const <String, Object?>{}),
+        ]);
+        final List<String> own = <String>[
+          jsonEncode(message),
+          jsonEncode(message.single),
+        ];
+        answerOwn(own);
+        for (final Future<Object?> Function() call
+            in <Future<Object?> Function()>[
+              () => h.document.engine.mcp(own.first),
+              () => h.document.engine.mcpJson(message),
+              () => h.document.engine.mcpJson(message.single),
+            ]) {
+          await expectRounds(call, changes: toolChanges(tool), own: own);
+        }
+      });
+    }
+
+    /// A line that calls [tools] in order.
+    String lineOf(Iterable<String> tools) => jsonEncode(
+      roundMessage(<ToolCall>[
+        for (final String tool in tools)
+          ToolCall(tool, const <String, Object?>{}),
+      ]),
+    );
+
+    test('a line that calls tools of both marks changes the document, and one '
+        'that calls only tools that change nothing does not', () async {
+      final Iterable<String> reading = EngineTools.all.where(
+        (String tool) => !toolChanges(tool),
+      );
+      final List<String> own = <String>[
+        lineOf(reading),
+        lineOf(<String>[...reading, EngineTools.all.firstWhere(toolChanges)]),
+      ];
+      answerOwn(own);
+      await expectRounds(
+        () => h.document.engine.mcp(own.first),
+        changes: false,
+        own: own,
+      );
+      await expectRounds(
+        () => h.document.engine.mcp(own.last),
+        changes: true,
+        own: own,
+      );
+    });
+
+    test(
+      'a line that calls no tool, or not tools alone, or is no JSON, is '
+      'taken to change the document, since nothing tells what it does',
+      () async {
+        final List<String> own = <String>[
+          '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+          jsonEncode(<Object?>[
+            ...roundMessage(<ToolCall>[
+              ToolCall(aReadingTool, const <String, Object?>{}),
+            ]),
+            <String, Object?>{'jsonrpc': '2.0', 'id': 2, 'method': 'ping'},
+          ]),
+          '[]',
+          'not json',
+        ];
+        answerOwn(own);
+        for (final String line in own) {
+          await expectRounds(
+            () => h.document.engine.mcp(line),
+            changes: true,
+            own: own,
+          );
+        }
+      },
+    );
+
+    test(
+      'a line of more bytes than a line the core decodes on the UI isolate '
+      'is taken to change the document, whatever it calls, and one of as '
+      'many bytes is read, whether its characters are a byte each or more',
+      () async {
+        /// A line that calls [aReadingTool] padded to [bytes] of UTF-8 with [filler], and with `x`
+        /// for what the bytes of [filler] do not divide.
+        String padded(int bytes, String filler) {
+          final int over =
+              bytes -
+              utf8.encode(lineOf(<String>[aReadingTool])).length -
+              '"pad":""'.length;
+          final int each = utf8.encode(filler).length;
+          return jsonEncode(
+            roundMessage(<ToolCall>[
+              ToolCall(aReadingTool, <String, Object?>{
+                'pad': filler * (over ~/ each) + 'x' * (over % each),
+              }),
+            ]),
+          );
+        }
+
+        // A character of three bytes makes a line of fewer characters than bytes: a bound weighed
+        // in characters would read here a line the core would not read on that isolate.
+        for (final (String filler, bool fewerCharacters) in <(String, bool)>[
+          ('x', false),
+          ('\u4e00', true),
+        ]) {
+          final List<String> own = <String>[
+            padded(mcpLineInlineLimit, filler),
+            padded(mcpLineInlineLimit + 1, filler),
+          ];
+          expect(
+            <(int, bool)>[
+              for (final String line in own)
+                (
+                  utf8.encode(line).length,
+                  line.length < utf8.encode(line).length,
+                ),
+            ],
+            <(int, bool)>[
+              (mcpLineInlineLimit, fewerCharacters),
+              (mcpLineInlineLimit + 1, fewerCharacters),
+            ],
+            reason: filler,
+          );
+          answerOwn(own);
+          await expectRounds(
+            () => h.document.engine.mcp(own.first),
+            changes: false,
+            own: own,
+          );
+          await expectRounds(
+            () => h.document.engine.mcp(own.last),
+            changes: true,
+            own: own,
+          );
+        }
+      },
+    );
+  });
+
+  group('no round follows', () {
     final Map<String, Future<Object?> Function(EffectsEngine)> frames =
         <String, Future<Object?> Function(EffectsEngine)>{
           'frameBytes': (EffectsEngine e) => e.frameBytes(),

@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import 'effects_engine.dart';
 import 'engine_job.dart';
-import 'engine_methods.dart';
+import 'generated/engine_methods.dart';
 import 'generated/facade.dart';
 import 'item_reference.dart';
 import 'state/json_value.dart';
@@ -56,7 +56,12 @@ extension TemplateCalls on TemplatesCommands {
   }) async {
     final Object? reply = await engine.request(
       EngineMethods.templateOpen,
-      _fields(template, values),
+      _fields(
+        template,
+        values,
+        templateKey: TemplateOpenMethodKeys.template,
+        valuesKey: TemplateOpenMethodKeys.values,
+      ),
     );
     final ReplyValue answer = ReplyValue(EngineMethods.templateOpen, reply);
     final ItemReference comp = ItemReference.id(answer['comp'].wholeNumber);
@@ -105,19 +110,29 @@ extension TemplateCalls on TemplatesCommands {
     Map<String, Object?> values = const <String, Object?>{},
   }) async {
     return engine.job(EngineMethods.templateRender, <String, Object?>{
-      ..._fields(template, values),
-      'output': output,
+      ..._fields(
+        template,
+        values,
+        templateKey: TemplateRenderMethodKeys.template,
+        valuesKey: TemplateRenderMethodKeys.values,
+      ),
+      TemplateRenderMethodKeys.output: output,
     });
   }
 }
 
-/// The keys of an open and of a render alike: the template's path, and the `values` when there
-/// are any, as the engine reads a missing key.
-Map<String, Object?> _fields(String template, Map<String, Object?> values) =>
-    <String, Object?>{
-      'template': template,
-      if (values.isNotEmpty) 'values': values,
-    };
+/// What an open and a render send alike, each under its own method's keys: the template's path
+/// under [templateKey], and [values] under [valuesKey] when there are any, as the engine reads a
+/// missing key.
+Map<String, Object?> _fields(
+  String template,
+  Map<String, Object?> values, {
+  required String templateKey,
+  required String valuesKey,
+}) => <String, Object?>{
+  templateKey: template,
+  if (values.isNotEmpty) valuesKey: values,
+};
 
 /// An opened template: the composition it plays in, and the controls to set on it.
 ///
@@ -171,10 +186,10 @@ final class TemplateInstance {
   /// else the engine refuses, each in the engine's words.
   Future<Object?> setMedia(String control, String path) =>
       _engine.request(EngineMethods.templateSetMedia, <String, Object?>{
-        'layer': layer,
-        'control': control,
-        'path': path,
-        ..._place,
+        TemplateSetMediaMethodKeys.comp: comp,
+        TemplateSetMediaMethodKeys.layer: layer,
+        TemplateSetMediaMethodKeys.control: control,
+        TemplateSetMediaMethodKeys.path: path,
       });
 
   /// Reads the controls the instance has, in the template's order, with the value each holds now:
@@ -199,12 +214,11 @@ final class TemplateInstance {
     );
   }
 
-  /// The composition the instance's layer is named in, which every call on the instance names: among
-  /// the extra keys of a command ([EffectsEngine.compositionKey]), and over the request of
-  /// `template.setMedia`, as the parent's own instance names it. A layer is named within a
-  /// composition, and one left out is read in the document's active one, which the next open, or any
-  /// call that opens another composition, changes: an instance named without it would set another
-  /// card's control, or none.
+  /// The composition the instance's layer is named in, among the extra keys of each command on the
+  /// instance ([EffectsEngine.compositionKey]), as `template.setMedia` names it in its own request
+  /// and the parent's own instance names it. A layer is named within a composition, and one left out
+  /// is read in the document's active one, which the next open, or any call that opens another
+  /// composition, changes: an instance named without it would set another card's control, or none.
   Map<String, Object?> get _place => <String, Object?>{
     EffectsEngine.compositionKey: comp,
   };

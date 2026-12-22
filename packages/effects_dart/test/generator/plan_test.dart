@@ -13,13 +13,14 @@ void main() {
     scope = await readRepositoryScope();
   });
 
-  /// The words [planOf] refuses [namespaces] with.
+  /// The words [planOf] refuses [namespaces] with, beside [tools] and the method table [table].
   String refusal(
     List<Map<String, Object?>> namespaces, {
     Iterable<String> tools = const <String>[],
+    List<Map<String, Object?>>? table,
   }) {
     try {
-      planOf(namespaces, scope, tools: tools);
+      planOf(namespaces, scope, tools: tools, table: table);
     } on Refusal catch (refusal) {
       return refusal.message;
     }
@@ -817,6 +818,242 @@ void main() {
         refusal(<Map<String, Object?>>[], tools: <String>['Get-State']),
         'tool `Get-State`: its name is not words of letters and digits joined '
         'by underscores',
+      );
+    });
+  });
+
+  group('the engine\'s method table', () {
+    test('names each method by its words joined, each after the first with a '
+        'capital, and a word Dart sets apart escaped; the class of its keys '
+        'by that name with a capital, and each key as it is, or escaped', () {
+      final FacadePlan plan = planOf(
+        <Map<String, Object?>>[],
+        scope,
+        table: <Map<String, Object?>>[
+          tableMethodJson('template.open', keys: <String>['template', 'in']),
+          tableMethodJson('get', keys: <String>['layer']),
+          tableMethodJson('new'),
+          tableMethodJson('a.bC.d', keys: <String>['eF']),
+        ],
+      );
+      // A record compares a list it holds by identity, so each method is a list of its parts.
+      expect(
+        <List<Object?>>[
+          for (final PlannedTableMethod method in plan.table)
+            <Object?>[
+              method.name,
+              method.constant,
+              method.keysClass,
+              <(String, String)>[
+                for (final PlannedTableKey key in method.keys)
+                  (key.key, key.constant),
+              ],
+            ],
+        ],
+        <List<Object?>>[
+          <Object?>[
+            'template.open',
+            'templateOpen',
+            'TemplateOpenMethodKeys',
+            <(String, String)>[('template', 'template'), ('in', 'in_')],
+          ],
+          <Object?>[
+            'get',
+            'get_',
+            'GetMethodKeys',
+            <(String, String)>[('layer', 'layer')],
+          ],
+          <Object?>['new', 'new_', 'NewMethodKeys', <(String, String)>[]],
+          <Object?>[
+            'a.bC.d',
+            'aBCD',
+            'ABCDMethodKeys',
+            <(String, String)>[('eF', 'eF')],
+          ],
+        ],
+      );
+    });
+
+    test('keeps the marks of each method and of each tool as the model and '
+        'the surface give them', () {
+      final FacadePlan plan = planOf(
+        <Map<String, Object?>>[],
+        scope,
+        tools: <String>['get_thing', 'set_thing'],
+        reading: <String>['get_thing'],
+        table: <Map<String, Object?>>[
+          tableMethodJson('read', changesDocument: false),
+          tableMethodJson('change'),
+          tableMethodJson('long', progress: true),
+        ],
+      );
+      expect(
+        <(String, bool, bool)>[
+          for (final PlannedTableMethod method in plan.table)
+            (method.name, method.changesDocument, method.reportsProgress),
+        ],
+        <(String, bool, bool)>[
+          ('read', false, false),
+          ('change', true, false),
+          ('long', true, true),
+        ],
+      );
+      expect(
+        <(String, bool)>[
+          for (final PlannedTool tool in plan.tools)
+            (tool.name, tool.changesDocument),
+        ],
+        <(String, bool)>[('get_thing', false), ('set_thing', true)],
+      );
+    });
+
+    test('refuses a method whose name is no words joined by dots, each '
+        'beginning with a lower-case letter', () {
+      for (final String name in <String>[
+        'Get',
+        'a..b',
+        'a.B',
+        'a-b',
+        'a.',
+        '',
+      ]) {
+        expect(
+          refusal(
+            <Map<String, Object?>>[],
+            table: <Map<String, Object?>>[tableMethodJson(name)],
+          ),
+          'method `$name`: its name is not words of letters and digits, each '
+          'beginning with a lower-case letter, joined by dots',
+          reason: name,
+        );
+      }
+    });
+
+    test('refuses two methods of one constant, naming both', () {
+      expect(
+        refusal(
+          <Map<String, Object?>>[],
+          table: <Map<String, Object?>>[
+            tableMethodJson('template.open'),
+            tableMethodJson('templateOpen'),
+          ],
+        ),
+        'method `template.open` and method `templateOpen` take the same name '
+        '`templateOpen` in `EngineMethods`',
+      );
+    });
+
+    test('refuses a method named as a member the class of the methods holds '
+        'beside them, or as a member every object has', () {
+      for (final (String name, String member) in <(String, String)>[
+        ('all', 'the list of every method'),
+        ('keysOf', 'the map of each method\'s keys'),
+        ('changingNothing', 'the set of the methods that change nothing'),
+        ('reportingProgress', 'the set of the methods that report progress'),
+        ('hashCode', 'the member `hashCode` of every object'),
+      ]) {
+        expect(
+          refusal(
+            <Map<String, Object?>>[],
+            table: <Map<String, Object?>>[tableMethodJson(name)],
+          ),
+          '$member and method `$name` take the same name `$name` in '
+          '`EngineMethods`',
+        );
+      }
+    });
+
+    test('refuses a key that is no member\'s name, two keys of one name, and '
+        'a key named as a member every object has, naming the method', () {
+      expect(
+        refusal(
+          <Map<String, Object?>>[],
+          table: <Map<String, Object?>>[
+            tableMethodJson('m', keys: <String>['Bad']),
+          ],
+        ),
+        "a key of method `m`, `Bad`, is not a member's name as the model "
+        'writes one: letters and digits, the first a lower-case letter',
+      );
+      expect(
+        refusal(
+          <Map<String, Object?>>[],
+          table: <Map<String, Object?>>[
+            tableMethodJson('m', keys: <String>['a', 'a']),
+          ],
+        ),
+        'key `a` and key `a` take the same name `a` in `MMethodKeys`',
+      );
+      expect(
+        refusal(
+          <Map<String, Object?>>[],
+          table: <Map<String, Object?>>[
+            tableMethodJson('m', keys: <String>['hashCode']),
+          ],
+        ),
+        'the member `hashCode` of every object and key `hashCode` take the '
+        'same name `hashCode` in `MMethodKeys`',
+      );
+    });
+
+    test('refuses the class of a method\'s keys named as another top-level '
+        'name the facade writes, and passes a method that takes no key, which '
+        'has no class to name', () {
+      expect(
+        refusal(
+          <Map<String, Object?>>[
+            one('a', <Map<String, Object?>>[
+              methodJson(
+                'a.bMethod',
+                params: <Map<String, Object?>>[paramJson('k', 'json')],
+              ),
+            ]),
+          ],
+          table: <Map<String, Object?>>[
+            tableMethodJson('a.b', keys: <String>['k']),
+          ],
+        ),
+        'the class of the keys of command `a.bMethod` and the class of the '
+        'keys of method `a.b` take the same name `ABMethodKeys`',
+      );
+      expect(
+        planOf(
+          <Map<String, Object?>>[
+            one('a', <Map<String, Object?>>[
+              methodJson(
+                'a.bMethod',
+                params: <Map<String, Object?>>[paramJson('k', 'json')],
+              ),
+            ]),
+          ],
+          scope,
+          table: <Map<String, Object?>>[tableMethodJson('a.b')],
+        ).table.single.keys,
+        isEmpty,
+      );
+    });
+
+    test('refuses a tool named as the set of the tools that change nothing', () {
+      expect(
+        refusal(<Map<String, Object?>>[], tools: <String>['changing_nothing']),
+        'the set of the tools that change nothing and tool `changing_nothing` '
+        'take the same name `changingNothing` in `EngineTools`',
+      );
+    });
+
+    test('refuses an enum named as the class of the methods', () {
+      expect(
+        refusal(<Map<String, Object?>>[
+          one(
+            'engine',
+            <Map<String, Object?>>[methodJson('engine.go')],
+            enums: <Map<String, Object?>>[
+              enumJson('Methods', 'engine.go', 'mode', <String>['x']),
+            ],
+          ),
+        ]),
+        'the class of the engine\'s methods and an enum of namespace `engine` '
+        'take the same name `EngineMethods`',
       );
     });
   });

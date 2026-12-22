@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
+import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:effects_dart/src/generated/facade_counts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -260,9 +262,51 @@ void main() {
               if (method.params.isNotEmpty) method,
         ].length,
       );
+      expect(FacadeCounts.tableMethods, model.table.length);
       expect(FacadeCounts.engineVersion, model.engineVersion);
       expect(FacadeCounts.pin, model.pin);
       expect(FacadeCounts.schemaVersion, knownSchemaVersion);
+    }, skip: runWithoutParent());
+
+    test('the method table is the model\'s: every method in its order, the '
+        'keys each takes in theirs, the methods that change nothing and the '
+        'methods that report progress; and the tools that change nothing are '
+        'the surface\'s', () {
+      final Directory parent = builtParent();
+      final FacadeModel model = FacadeModel.fromJson(
+        jsonDecode(
+          File(p.join(parent.path, facadeModelFile)).readAsStringSync(),
+        ),
+      );
+      final Surface surface = Surface.fromJson(
+        jsonDecode(File(p.join(parent.path, surfaceFile)).readAsStringSync()),
+      );
+      expect(EngineMethods.all, <String>[
+        for (final TableMethodModel method in model.table) method.name,
+      ]);
+      expect(EngineMethods.keysOf, <String, List<String>>{
+        for (final TableMethodModel method in model.table)
+          method.name: <String>[
+            for (final TableKeyModel key in method.keys) key.key,
+          ],
+      });
+      expect(EngineMethods.changingNothing, <String>{
+        for (final TableMethodModel method in model.table)
+          if (!method.changesDocument) method.name,
+      });
+      expect(EngineMethods.reportingProgress, <String>{
+        for (final TableMethodModel method in model.table)
+          if (method.reportsProgress) method.name,
+      });
+      expect(EngineTools.changingNothing, <String>{
+        for (final SurfaceTool tool in surface.tools)
+          if (!tool.changesDocument) tool.name,
+      });
+      // Both ways of each mark are at this pin, so neither set can pass by being empty or whole.
+      expect(EngineMethods.changingNothing, isNotEmpty);
+      expect(EngineMethods.changingNothing, isNot(EngineMethods.all.toSet()));
+      expect(EngineTools.changingNothing, isNotEmpty);
+      expect(EngineTools.changingNothing, isNot(EngineTools.all.toSet()));
     }, skip: runWithoutParent());
 
     test('the constants of the keys are the model\'s: for each command that '
@@ -324,6 +368,8 @@ void main() {
             for (final CaseModel c in e.cases) c.doc,
           ],
         ],
+        for (final TableMethodModel method in model.table)
+          for (final TableKeyModel key in method.keys) key.doc,
       ];
       // Every command has two sentences of its own at the least.
       expect(sentences.length, greaterThan(model.methodCount * 2));

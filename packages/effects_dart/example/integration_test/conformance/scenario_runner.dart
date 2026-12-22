@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:flutter_test/flutter_test.dart' show TestFailure;
 import 'package:integration_waits/waits.dart';
 
@@ -94,11 +95,6 @@ String? unrunnableBy(Scenario scenario) {
 bool heldToTheCPU(Scenario scenario) =>
     scenario.steps.any((Step step) => step.host?.gpu ?? false) &&
     scenario.compares.any((Compare compare) => compare.pixels != null);
-
-/// The engine's method-table method that says where it renders — `info`, which no command is, so
-/// the facade writes no constant for it and it is named as the parent's runners name it, the way
-/// `template.open` is named where it is sent.
-const String infoMethod = 'info';
 
 /// Why a step cannot be judged, given the engine's `info`, when it does not render where [onTheGPU]
 /// says: a step that asked for the GPU on a machine with none would run on the CPU and pass, and a
@@ -455,7 +451,7 @@ final class ScenarioRunner {
       Object? rendersOn;
       if (step.host?.gpu ?? false) {
         final Object? info = await answered(
-          engine.request(infoMethod, const <String, Object?>{}),
+          engine.request(EngineMethods.info, const <String, Object?>{}),
           'the engine info',
         );
         if (rendererFailure(info, onTheGPU: gpu) case final String elsewhere) {

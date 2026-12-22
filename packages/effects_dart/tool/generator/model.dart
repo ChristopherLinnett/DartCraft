@@ -8,12 +8,17 @@ import 'refusal.dart';
 
 /// The `schemaVersion` of the facade model this generator reads.
 ///
-/// Of that version it reads what a typed call needs, and the typed step the
-/// model gives each command beside its call: each method's `step` and
-/// `inBatch`, and the model's `stepType` with its sentences. The model's
-/// method table (`methods`), its tools' marks (`tools`), how a reference is
-/// read (`referenceForms`) and an enum's `aliases` are not read, so the facade
-/// writes none of them.
+/// Of that version it reads what a typed call needs, the typed step the model
+/// gives each command beside its call (each method's `step` and `inBatch`, and
+/// the model's `stepType` with its sentences), and the engine's method table
+/// (`methods`): each method's name, the name and the sentence of each of its
+/// keys, whether it can change the document and whether it reports progress.
+/// A key's type is not read, since no call is typed from the table. The
+/// model's own list of its tools' marks (`tools`) is not read either: the
+/// surface lists every tool `EngineTools` names with its mark, those only the
+/// desktop's bridge answers among them, which the model leaves out. How a
+/// reference is read (`referenceForms`) and an enum's `aliases` are not read,
+/// so the facade writes neither.
 const int knownSchemaVersion = 4;
 
 /// The type the model's `stepType` names: the step every typed step answers,
@@ -217,6 +222,44 @@ final class NamespaceModel {
   final List<EnumModel> enums;
 }
 
+/// One key of a method of the engine's method table.
+final class TableKeyModel {
+  /// A key read from the model.
+  const TableKeyModel({required this.key, required this.doc});
+
+  /// The key as the engine spells it.
+  final String key;
+
+  /// Its documentation.
+  final String doc;
+}
+
+/// One method of the engine's method table: what the engine's generic doors,
+/// a request and a job, send beside the commands.
+final class TableMethodModel {
+  /// A method read from the model.
+  const TableMethodModel({
+    required this.name,
+    required this.keys,
+    required this.changesDocument,
+    required this.reportsProgress,
+  });
+
+  /// The method's name, as the engine spells it.
+  final String name;
+
+  /// The keys it takes, in the order the engine names them.
+  final List<TableKeyModel> keys;
+
+  /// Whether the engine's surface marks it as able to change the document:
+  /// `false` only for a method that leaves the document's history and state
+  /// as they were whatever it is given.
+  final bool changesDocument;
+
+  /// Whether it reports progress, and so runs as a job.
+  final bool reportsProgress;
+}
+
 /// The facade model.
 final class FacadeModel {
   /// A model read from JSON.
@@ -233,6 +276,7 @@ final class FacadeModel {
     required this.stepReturnsDoc,
     required this.runOnlyStepReturnsDoc,
     required this.namespaces,
+    required this.table,
   });
 
   /// Reads [json], the facade model the parent writes, refusing by name a
@@ -278,6 +322,10 @@ final class FacadeModel {
         for (final _Object namespace in model.objects('namespaces'))
           _namespace(namespace),
       ],
+      table: <TableMethodModel>[
+        for (final _Object method in model.objects('methods'))
+          _tableMethod(method),
+      ],
     );
   }
 
@@ -318,6 +366,9 @@ final class FacadeModel {
 
   /// Its namespaces, in the model's order.
   final List<NamespaceModel> namespaces;
+
+  /// The engine's method table, in the model's order.
+  final List<TableMethodModel> table;
 
   /// The number of commands.
   int get methodCount =>
@@ -394,6 +445,16 @@ ParamModel _param(String command, _Object json) {
   );
 }
 
+TableMethodModel _tableMethod(_Object json) => TableMethodModel(
+  name: json.string('name'),
+  keys: <TableKeyModel>[
+    for (final _Object key in json.objects('keys'))
+      TableKeyModel(key: key.string('name'), doc: key.string('doc')),
+  ],
+  changesDocument: json.boolean('changesDocument'),
+  reportsProgress: json.boolean('progress'),
+);
+
 EnumModel _enum(_Object json) => EnumModel(
   name: json.string('name'),
   command: json.string('command'),
@@ -432,13 +493,22 @@ final class SurfaceCommand {
 /// One tool of the engine's surface.
 final class SurfaceTool {
   /// A tool read from the surface.
-  const SurfaceTool({required this.name, required this.description});
+  const SurfaceTool({
+    required this.name,
+    required this.description,
+    required this.changesDocument,
+  });
 
   /// The tool's name.
   final String name;
 
   /// What the engine says it does.
   final String description;
+
+  /// Whether the surface marks it as able to change the document: `false`
+  /// only for a tool that leaves the document's history and state as they
+  /// were whatever it is given.
+  final bool changesDocument;
 }
 
 /// The engine's own surface, as the parent writes it.
@@ -472,6 +542,7 @@ final class Surface {
           SurfaceTool(
             name: tool.string('name'),
             description: tool.string('description'),
+            changesDocument: tool.boolean('changesDocument'),
           ),
       ],
     );

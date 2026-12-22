@@ -1,5 +1,7 @@
 // Small facade models and surfaces, built in a test, in the shape the parent writes them.
 
+import 'package:effects_dart/src/generated/engine_methods.dart';
+
 import '../../tool/generator/model.dart';
 import '../../tool/generator/plan.dart';
 
@@ -115,12 +117,49 @@ Map<String, Object?> namespaceJson(
   };
 }
 
-/// The JSON of a model of [namespaces].
+/// The JSON of a method of the engine's method table named [name], which takes [keys] and is
+/// marked as [changesDocument] says and as reporting progress where [progress] says so.
+Map<String, Object?> tableMethodJson(
+  String name, {
+  List<String> keys = const <String>[],
+  bool changesDocument = true,
+  bool progress = false,
+}) => <String, Object?>{
+  'changesDocument': changesDocument,
+  'keys': <Map<String, Object?>>[
+    for (final String key in keys)
+      <String, Object?>{
+        'doc': 'The key $key.',
+        'name': key,
+        'required': false,
+        'type': 'json',
+      },
+  ],
+  'name': name,
+  'progress': progress,
+};
+
+/// The JSON of the engine's method table as the package's generated `EngineMethods` holds it,
+/// marks and keys alike: a facade written from a model of it writes the methods and the keys the
+/// package's own sources name, which they need to compile beside it.
+List<Map<String, Object?>> packageTableJson() => <Map<String, Object?>>[
+  for (final String method in EngineMethods.all)
+    tableMethodJson(
+      method,
+      keys: EngineMethods.keysOf[method]!,
+      changesDocument: !EngineMethods.changingNothing.contains(method),
+      progress: EngineMethods.reportingProgress.contains(method),
+    ),
+];
+
+/// The JSON of a model of [namespaces], whose method table is [table], or the package's own
+/// ([packageTableJson]) when none is given.
 Map<String, Object?> modelJson(
   List<Map<String, Object?>> namespaces, {
   Object? schemaVersion = knownSchemaVersion,
   Map<String, Object?>? sdkTypes,
   Object? stepType = knownStepType,
+  List<Map<String, Object?>>? table,
 }) => <String, Object?>{
   'schemaVersion': schemaVersion,
   'app': 'effectcraft',
@@ -147,13 +186,16 @@ Map<String, Object?> modelJson(
         'vec3': 'Vec3',
       },
   'namespaces': namespaces,
+  'methods': table ?? packageTableJson(),
 };
 
-/// The JSON of a surface whose callable commands are [callable].
+/// The JSON of a surface whose callable commands are [callable], and whose tools are [tools], each
+/// marked as changing the document but those [reading] names.
 Map<String, Object?> surfaceJson(
   Iterable<String> callable, {
   Iterable<String> refused = const <String>[],
   Iterable<String> tools = const <String>[],
+  Iterable<String> reading = const <String>[],
 }) => <String, Object?>{
   'app': 'effectcraft',
   'engineVersion': '1.2.3',
@@ -186,6 +228,7 @@ Map<String, Object?> surfaceJson(
         'name': tool,
         'description': 'A tool.',
         'bridgeOnly': false,
+        'changesDocument': !reading.contains(tool),
         'refusedUnderConfinement': false,
         'inputSchema': <String, Object?>{},
       },
@@ -200,13 +243,19 @@ List<String> idsOf(List<Map<String, Object?>> namespaces) => <String>[
 ];
 
 /// What [planFacade] makes of [namespaces], with a surface of just their
-/// methods, within the real package's scope.
+/// methods and of [tools], those [reading] names marked as changing nothing,
+/// and the method table [table] or the package's own, within the real
+/// package's scope.
 FacadePlan planOf(
   List<Map<String, Object?>> namespaces,
   GenerationScope scope, {
   Iterable<String> tools = const <String>[],
+  Iterable<String> reading = const <String>[],
+  List<Map<String, Object?>>? table,
 }) => planFacade(
-  FacadeModel.fromJson(modelJson(namespaces)),
-  Surface.fromJson(surfaceJson(idsOf(namespaces), tools: tools)),
+  FacadeModel.fromJson(modelJson(namespaces, table: table)),
+  Surface.fromJson(
+    surfaceJson(idsOf(namespaces), tools: tools, reading: reading),
+  ),
   scope,
 );

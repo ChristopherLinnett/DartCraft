@@ -212,5 +212,143 @@ void main() {
       );
       expect(() => FacadeModel.fromJson(<Object?>[]), throwsA(isA<Refusal>()));
     });
+
+    test('reads the method table: each method\'s name, its keys in their '
+        'order with their sentences, and its two marks', () {
+      final FacadeModel model = FacadeModel.fromJson(
+        modelJson(
+          <Map<String, Object?>>[],
+          table: <Map<String, Object?>>[
+            tableMethodJson(
+              'a.read',
+              keys: <String>['b', 'a'],
+              changesDocument: false,
+            ),
+            tableMethodJson('job', progress: true),
+          ],
+        ),
+      );
+      // A record compares a list it holds by identity, so each method is a list of its parts.
+      expect(
+        <List<Object?>>[
+          for (final TableMethodModel method in model.table)
+            <Object?>[
+              method.name,
+              <(String, String)>[
+                for (final TableKeyModel key in method.keys) (key.key, key.doc),
+              ],
+              method.changesDocument,
+              method.reportsProgress,
+            ],
+        ],
+        <List<Object?>>[
+          <Object?>[
+            'a.read',
+            <(String, String)>[('b', 'The key b.'), ('a', 'The key a.')],
+            false,
+            false,
+          ],
+          <Object?>['job', <(String, String)>[], true, true],
+        ],
+      );
+    });
+
+    test(
+      'refuses a method table of a shape it cannot rely on, naming where',
+      () {
+        expect(
+          refusal(<String, Object?>{
+            ...modelJson(<Map<String, Object?>>[]),
+            'methods': null,
+          }),
+          'the facade model: `methods` is not a list',
+        );
+        Map<String, Object?> withTableMethod(Map<String, Object?> method) =>
+            modelJson(
+              <Map<String, Object?>>[],
+              table: <Map<String, Object?>>[tableMethodJson('a'), method],
+            );
+        expect(
+          refusal(
+            withTableMethod(<String, Object?>{
+              ...tableMethodJson('b'),
+              'name': 2,
+            }),
+          ),
+          'the facade model: `methods`[1]: `name` is not text',
+        );
+        expect(
+          refusal(
+            withTableMethod(<String, Object?>{
+              ...tableMethodJson('b'),
+              'changesDocument': 'no',
+            }),
+          ),
+          'the facade model: `methods`[1]: `changesDocument` is not true or '
+          'false',
+        );
+        expect(
+          refusal(
+            withTableMethod(
+              <String, Object?>{...tableMethodJson('b')}..remove('progress'),
+            ),
+          ),
+          'the facade model: `methods`[1]: `progress` is not true or false',
+        );
+        expect(
+          refusal(
+            withTableMethod(<String, Object?>{
+              ...tableMethodJson('b'),
+              'keys': <Object?>[
+                <String, Object?>{'name': 'k'},
+              ],
+            }),
+          ),
+          'the facade model: `methods`[1]: `keys`[0]: `doc` is not text',
+        );
+      },
+    );
+  });
+
+  group('reading the surface', () {
+    String surfaceRefusal(Map<String, Object?> json) {
+      try {
+        Surface.fromJson(json);
+      } on Refusal catch (refusal) {
+        return refusal.message;
+      }
+      fail('the surface was read');
+    }
+
+    test('reads whether each tool can change the document', () {
+      final Surface surface = Surface.fromJson(
+        surfaceJson(
+          <String>[],
+          tools: <String>['get_thing', 'set_thing'],
+          reading: <String>['get_thing'],
+        ),
+      );
+      expect(
+        <(String, bool)>[
+          for (final SurfaceTool tool in surface.tools)
+            (tool.name, tool.changesDocument),
+        ],
+        <(String, bool)>[('get_thing', false), ('set_thing', true)],
+      );
+    });
+
+    test('refuses a tool with no mark, naming it', () {
+      final Map<String, Object?> json = surfaceJson(
+        <String>[],
+        tools: <String>['a_tool'],
+      );
+      ((json['tools']! as List<Object?>).single! as Map<String, Object?>)
+          .remove('changesDocument');
+      expect(
+        surfaceRefusal(json),
+        'the engine surface: `tools`[0]: `changesDocument` is not true or '
+        'false',
+      );
+    });
   });
 }
