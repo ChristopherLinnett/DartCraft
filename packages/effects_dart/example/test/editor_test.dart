@@ -1690,7 +1690,9 @@ void main() {
       final double scrolled = across.position.pixels;
       expect(scrolled, greaterThan(0), reason: 'the rows really scrolled');
       await tester.runAsync(() async {
-        await session.document.engine.layer.select(layers: <int>[28]);
+        await session.document.engine.layer.select(
+          layers: <ItemReference>[const ItemReference.id(28)],
+        );
         await session.document.refresh();
       });
       await tester.pump();

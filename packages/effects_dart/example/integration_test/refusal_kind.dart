@@ -22,7 +22,6 @@ String refusalKind(CraftException error) => switch (error) {
   ReplyTooLargeException() => 'ReplyTooLarge',
   InternalErrorException() => 'Internal',
   BusyException() => 'Busy',
-  ProjectReplacedException() => 'ProjectReplaced',
 };
 
 /// [error] as the parent's host command line answers a refusal: its kind ([refusalKind]) and its

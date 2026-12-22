@@ -1253,6 +1253,7 @@ void main() {
                 'vec3',
                 'color',
                 'ref',
+                'refList',
                 'json',
               ])
                 paramJson(type, type),
@@ -1279,6 +1280,7 @@ void main() {
         'vec3': 'Vec3',
         'color': 'CraftColor',
         'ref': 'ItemReference',
+        'refList': 'List<ItemReference>',
         'json': 'Object',
         'mode': 'AGoMode',
       },
@@ -1297,6 +1299,7 @@ void main() {
         'vec3': 'package:dart_craft/dart_craft.dart',
         'color': 'package:dart_craft/dart_craft.dart',
         'ref': '../item_reference.dart',
+        'refList': '../item_reference.dart',
         'json': null,
         'mode': null,
       },

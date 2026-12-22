@@ -14,11 +14,6 @@ final class ReportRow {
   final String parts;
 }
 
-/// What the parent's SDKs refuse a use of a template instance with once its project has been
-/// replaced, in their own words.
-const String _replacedProject =
-    "the project this instance was opened in has been replaced: the ids it holds now name another project's items, or nothing";
-
 /// What the core answers a preview call that asked not to wait behind a running export with, in its own
 /// words, which are both its sentence and its detail.
 const String _busyExporting =
@@ -126,14 +121,6 @@ const List<ReportRow> rows = <ReportRow>[
     BusyException,
     'busy | $_busyExporting',
   ),
-  // The parent SDK's own sentence, which is both its message and its detail.
-  ReportRow(
-    'projectReplaced',
-    _replacedProject,
-    <String, Object?>{'detail': _replacedProject},
-    ProjectReplacedException,
-    'projectReplaced | $_replacedProject',
-  ),
   ReportRow(
     'reply-too-large',
     'the reply is 21 bytes, over the 20 bytes the bridge carries',
@@ -163,7 +150,6 @@ String partsOf(CraftException failure) => switch (failure) {
     'reply-too-large | $size | $limit',
   InternalErrorException(:final String detail) => 'internal | $detail',
   BusyException(:final String detail) => 'busy | $detail',
-  ProjectReplacedException(:final String detail) => 'projectReplaced | $detail',
 };
 
 /// [row]'s report as it comes out of a platform channel: its three parts written and read back
@@ -279,7 +265,6 @@ void main() {
         const GpuException('a detail', message: 'its words'),
         const InternalErrorException('a detail', message: 'its words'),
         const BusyException('a detail', message: 'its words'),
-        const ProjectReplacedException('a detail', message: 'its words'),
         const ReplyTooLargeException(size: 21, limit: 20, message: 'its words'),
       ]) {
         expect(

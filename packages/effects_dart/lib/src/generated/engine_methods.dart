@@ -176,8 +176,7 @@ abstract final class EngineMethods {
       TemplateRenderMethodKeys.output,
     ],
     templateSetMedia: <String>[
-      TemplateSetMediaMethodKeys.comp,
-      TemplateSetMediaMethodKeys.layer,
+      TemplateSetMediaMethodKeys.instance,
       TemplateSetMediaMethodKeys.control,
       TemplateSetMediaMethodKeys.path,
     ],
@@ -472,11 +471,8 @@ abstract final class TemplateRenderMethodKeys {
 
 /// The keys of the method `template.setMedia`, each as the engine spells it.
 abstract final class TemplateSetMediaMethodKeys {
-  /// The key `comp`.
-  static const String comp = 'comp';
-
-  /// The key `layer`.
-  static const String layer = 'layer';
+  /// The key `instance`.
+  static const String instance = 'instance';
 
   /// The key `control`.
   static const String control = 'control';

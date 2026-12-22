@@ -589,7 +589,9 @@ void main() {
     // preview's own texture, at the playhead, without anyone asking the preview to look.
     await openPane('Inspector');
     await answered(
-      engine.layer.select(layers: <int>[background]),
+      engine.layer.select(
+        layers: <ItemReference>[ItemReference.id(background)],
+      ),
       'the background, selected',
     );
     await answered(document.refresh(), 'the refreshed document');

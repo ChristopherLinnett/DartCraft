@@ -326,7 +326,12 @@ void main() {
     await session.step(
       'two layers selected',
       () => answered(
-        engine.layer.select(layers: <int>[back, front]),
+        engine.layer.select(
+          layers: <ItemReference>[
+            ItemReference.id(back),
+            ItemReference.id(front),
+          ],
+        ),
         'the selection',
       ),
     );

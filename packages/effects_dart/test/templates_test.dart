@@ -12,8 +12,8 @@ import 'support/engine_life.dart';
 import 'support/expectations.dart';
 import 'support/recording_transport.dart';
 
-/// What `template.open` answers: the wrapper composition, the layer of it that is the instance, and
-/// the warnings of a font the device lacks.
+/// What `template.open` answers: the wrapper composition, the identity the engine gave the
+/// instance, and the warnings of a font the device lacks.
 const Map<String, Object?> openAnswer = <String, Object?>{
   'comp': 3,
   'instance': 7,
@@ -123,18 +123,18 @@ Future<TemplateInstance> opened(RecordingTransport transport) =>
 void main() {
   group('open', () {
     test('sends the template alone, and no values when there are none, and '
-        'asks nothing else: the instance layer is the one the engine '
+        'asks nothing else: the instance is the identity the engine '
         'answered', () async {
       final RecordingTransport transport = standIn();
       final TemplateInstance card = await opened(transport);
       expect(transport.requests.map((Sent request) => request.method), <String>[
         'template.open',
-      ], reason: 'no command is sent to find the instance layer');
+      ], reason: 'no command is sent to find the instance');
       expect(jsonDecode(transport.requests.first.json), <String, Object?>{
         'template': templatePath,
       });
       expect(card.comp, const ItemReference.id(3));
-      expect(card.layer, const ItemReference.id(7));
+      expect(card.instance, 7);
       expect(card.warnings, openAnswer['warnings']);
     });
 
@@ -150,8 +150,8 @@ void main() {
       });
     });
 
-    test('reads the composition and the layer as numbers, whether the engine '
-        'wrote them `3` or `3.0`', () async {
+    test('reads the composition and the identity as numbers, whether the '
+        'engine wrote them `3` or `3.0`', () async {
       final RecordingTransport transport = standIn(
         methods: <String, Object?>{
           'template.open': <String, Object?>{'comp': 3.0, 'instance': 7.0},
@@ -160,17 +160,48 @@ void main() {
       final TemplateInstance card = await opened(transport);
       await card.set('Name', 'Sam');
       expect(card.comp, const ItemReference.id(3));
-      expect(card.layer, const ItemReference.id(7));
+      expect(card.instance, 7);
       expect(card.warnings, isEmpty);
       expect(
         commandsSent(transport).last,
         step('essential.set', <String, Object?>{
-          'layer': 7,
+          'instance': 7,
           'control': 'Name',
           'value': 'Sam',
-          'comp': 3,
         }),
       );
+    });
+
+    test('opens a template the engine gave no identity, every use of which is '
+        'refused as a control the instance lacks, with nothing sent, and '
+        'whose controls are none', () async {
+      final RecordingTransport transport = standIn(
+        methods: <String, Object?>{
+          'template.open': <String, Object?>{'comp': 3, 'instance': null},
+        },
+      );
+      final TemplateInstance card = await opened(transport);
+      expect(card.instance, isNull);
+      Matcher lacks(String control) => isA<NotFoundException>()
+          .having(
+            (NotFoundException e) => e.detail,
+            'detail',
+            'essential.set: no control named `$control` (controls: )',
+          )
+          .having(
+            (NotFoundException e) => e.message,
+            'message',
+            'essential.set: no control named `$control` (controls: )',
+          );
+      await expectLater(card.set('Name', 'Sam'), throwsA(lacks('Name')));
+      await expectLater(
+        card.setMedia('Photo', photoPath),
+        throwsA(lacks('Photo')),
+      );
+      expect(await card.controls(), isEmpty);
+      expect(transport.requests.map((Sent request) => request.method), <String>[
+        'template.open',
+      ]);
     });
 
     for (final (String why, Object? reply, String words)
@@ -266,8 +297,8 @@ void main() {
   });
 
   group('set', () {
-    test('sets the control in the wrapper, on the instance layer, as one '
-        'essential.set', () async {
+    test('sets the control on the instance, named by its identity alone, as '
+        'one essential.set', () async {
       final RecordingTransport transport = standIn();
       final TemplateInstance card = await opened(transport);
       expect(await card.set('Name', 'Sam'), 'ok');
@@ -277,29 +308,26 @@ void main() {
         commandsSent(transport),
         steps(<Matcher>[
           step('essential.set', <String, Object?>{
-            'layer': 7,
+            'instance': 7,
             'control': 'Name',
             'value': 'Sam',
-            'comp': 3,
           }),
           step('essential.set', <String, Object?>{
-            'layer': 7,
+            'instance': 7,
             'control': 'Opacity',
             'value': 40,
-            'comp': 3,
           }),
           step('essential.set', <String, Object?>{
-            'layer': 7,
+            'instance': 7,
             'control': 'Accent Color',
             'value': '#ff8800',
-            'comp': 3,
           }),
         ]),
       );
     });
 
-    test('names the layer the open answered, and asks the engine for no other '
-        'layer', () async {
+    test('names the instance the open answered, and asks the engine nothing '
+        'else', () async {
       final RecordingTransport transport = standIn();
       final TemplateInstance card = await opened(transport);
       await card.set('Name', 'Sam');
@@ -318,13 +346,8 @@ void main() {
             sent['params'],
         ],
         <Object?>[
-          <String, Object?>{'layer': 7, 'control': 'Name', 'comp': 3},
-          <String, Object?>{
-            'layer': 7,
-            'control': 'Name',
-            'value': null,
-            'comp': 3,
-          },
+          <String, Object?>{'instance': 7, 'control': 'Name'},
+          <String, Object?>{'instance': 7, 'control': 'Name', 'value': null},
         ],
       );
     });
@@ -353,10 +376,9 @@ void main() {
         'template.setMedia',
       ], reason: 'the engine imports the file itself: no import is sent');
       expect(jsonDecode(transport.requests.last.json), <String, Object?>{
-        'layer': 7,
+        'instance': 7,
         'control': 'Photo',
         'path': photoPath,
-        'comp': 3,
       });
     });
 
@@ -397,7 +419,7 @@ void main() {
       final List<TemplateControl> controls = await card.controls();
       expect(
         commandsSent(transport).last,
-        step('essential.instance', <String, Object?>{'layer': 7, 'comp': 3}),
+        step('essential.instance', <String, Object?>{'instance': 7}),
       );
       expect(controls.map((TemplateControl c) => c.name), <String>[
         'Headline',

@@ -70,7 +70,7 @@ class BridgeHostTest : HostTesting() {
     @Test fun `each kind the parent refuses with crosses as its kind word, its words and its parts`() {
         val host = host()
         val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
-        for (kind in listOf("invalidParams", "notFound", "unsupported", "io", "gpu", "internal", "busy", "projectReplaced")) {
+        for (kind in listOf("invalidParams", "notFound", "unsupported", "io", "gpu", "internal", "busy")) {
             val error = failure { host.request(SESSION, handle, "fail", json("""{"kind":"$kind","detail":"the detail"}""")) }
             assertEquals(kind, error.code)
             assertEquals("$kind: the detail", error.message)

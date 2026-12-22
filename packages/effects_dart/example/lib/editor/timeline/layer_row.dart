@@ -157,7 +157,9 @@ class _LayerRowState extends State<LayerRow> {
   void _select() => unawaited(
     _scope.edit(
       _slice,
-      () => _scope.document.engine.layer.select(layers: <int>[widget.layer]),
+      () => _scope.document.engine.layer.select(
+        layers: <ItemReference>[ItemReference.id(widget.layer)],
+      ),
     ),
   );
 

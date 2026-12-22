@@ -476,7 +476,7 @@ void main() {
     );
 
     boundedTest(
-      'answers the instance layer that is the wrapper\'s one layer',
+      'answers the identity of the instance that is the wrapper\'s one layer',
       () async {
         final TemplateInstance card = await answered(
           engine.templates.open(folders.template.path),
@@ -491,9 +491,10 @@ void main() {
           final Object? other => fail('comp.info answered $other'),
         };
         expect(layers, hasLength(1));
+        expect(card.instance, isNotNull);
         expect(
-          (layers.single! as Map<String, Object?>)['id'],
-          card.layer.toJson(),
+          (layers.single! as Map<String, Object?>)['instance'],
+          card.instance,
         );
       },
       timeout: testLimit,
@@ -665,10 +666,7 @@ void main() {
           photo: red.path,
         );
         final Object? read = await answered(
-          engine.essential.instance(
-            layer: card.layer,
-            extra: <String, Object?>{EffectsEngine.compositionKey: card.comp},
-          ),
+          engine.essential.instance(instance: card.instance),
           'the instance read',
         );
         final num source = switch (read) {
@@ -709,8 +707,8 @@ void main() {
     );
 
     boundedTest(
-      'a control\'s path and the instance\'s layer reach its property '
-      'through the engine\'s own read and write',
+      'a control\'s path, on the layer the instance\'s read names, reaches '
+      'its property through the engine\'s own read and write',
       () async {
         final TemplateInstance card = await openCard(
           engine,
@@ -722,13 +720,17 @@ void main() {
           await answered(card.controls(), 'the controls'),
           'Headline',
         );
+        final Object? read = await answered(
+          engine.essential.instance(instance: card.instance),
+          'the instance read',
+        );
+        final ItemReference layer = switch (read) {
+          {'layer': final num layer} => ItemReference.id(layer.toInt()),
+          _ => fail('the instance read names no layer: $read'),
+        };
         expect(
           (await answered(
-            engine.get(
-              path: headline.path!,
-              layer: card.layer,
-              comp: card.comp,
-            ),
+            engine.get(path: headline.path!, layer: layer, comp: card.comp),
             'the property read',
           ))['value'],
           'Sam',
@@ -736,7 +738,7 @@ void main() {
         final Map<String, Object?> keyed = await answered(
           engine.set(
             path: headline.path!,
-            layer: card.layer,
+            layer: layer,
             comp: card.comp,
             value: 'Keyed',
             time: 1,
@@ -1064,9 +1066,12 @@ void main() {
       timeout: testLimit,
     );
 
-    /// Matches the engine's own refusal of a composition that is not there.
-    Matcher noComposition(TemplateInstance card) =>
-        refusedAs<NotFoundException>('no composition ${card.comp.toJson()}');
+    /// Matches the engine's own refusal of an instance that has gone, by the identity it was opened
+    /// with.
+    Matcher gone(TemplateInstance card) => refusedAs<NotFoundException>(
+      'instance ${card.instance} no longer exists: its project was replaced, '
+      'or an undo, a history jump or a delete removed it',
+    );
 
     /// Undoes [count] steps of the engine's history.
     Future<void> undo(int count) async {
@@ -1092,7 +1097,7 @@ void main() {
         expect(document.compositions.value!.compositions, isEmpty);
         await expectLater(
           answered(card.controls(), 'the controls asked of an undone template'),
-          throwsA(noComposition(card)),
+          throwsA(gone(card)),
         );
 
         for (int step = 0; step < made; step++) {
@@ -1122,7 +1127,7 @@ void main() {
         'the other instance, opened',
       );
       await answered(
-        engine.project.delete(items: <Object?>[deleted.comp]),
+        engine.project.delete(items: <ItemReference>[deleted.comp]),
         'the deleted composition',
       );
       await answered(document.refresh(), 'the refreshed document');
@@ -1134,14 +1139,14 @@ void main() {
       );
       await expectLater(
         answered(deleted.set('Name', 'Gone'), 'the deleted template being set'),
-        throwsA(noComposition(deleted)),
+        throwsA(gone(deleted)),
       );
       await expectLater(
         answered(
           deleted.controls(),
           'the controls asked of the deleted template',
         ),
-        throwsA(noComposition(deleted)),
+        throwsA(gone(deleted)),
       );
       expect(
         controlNamed(

@@ -10,13 +10,13 @@ abstract final class FacadeCounts {
   static const int methods = 731;
 
   /// The number of keys the facade types, those of every method.
-  static const int parameters = 2208;
+  static const int parameters = 2257;
 
   /// The number of open enum types the facade declares.
   static const int enums = 183;
 
   /// The number of commands whose keys `command_keys.dart` holds, a class of them for each command that takes a key.
-  static const int keyClasses = 590;
+  static const int keyClasses = 591;
 
   /// The number of the engine's tools named in `EngineTools`.
   static const int tools = 37;
@@ -31,5 +31,5 @@ abstract final class FacadeCounts {
   static const String pin = 'c466af1130f08336da8545949154e0c1af0bbfb6';
 
   /// The schema version of the facade model it was generated from.
-  static const int schemaVersion = 4;
+  static const int schemaVersion = 5;
 }

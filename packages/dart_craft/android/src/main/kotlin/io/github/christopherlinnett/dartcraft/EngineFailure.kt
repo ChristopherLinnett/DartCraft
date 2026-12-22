@@ -9,7 +9,6 @@ import io.github.christopherlinnett.craftbridge.core.InternalErrorException
 import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
 import io.github.christopherlinnett.craftbridge.core.IoException
 import io.github.christopherlinnett.craftbridge.core.NotFoundException
-import io.github.christopherlinnett.craftbridge.core.ProjectReplacedException
 import io.github.christopherlinnett.craftbridge.core.UnsupportedException
 import kotlinx.coroutines.CancellationException
 
@@ -81,5 +80,4 @@ private fun CraftException.report(): FlutterError =
         is GpuException -> FlutterError("gpu", message, mapOf("detail" to detail))
         is InternalErrorException -> FlutterError("internal", message, mapOf("detail" to detail))
         is BusyException -> FlutterError("busy", message, mapOf("detail" to detail))
-        is ProjectReplacedException -> FlutterError("projectReplaced", message, mapOf("detail" to detail))
     }

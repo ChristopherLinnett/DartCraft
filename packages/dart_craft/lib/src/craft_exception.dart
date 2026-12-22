@@ -34,7 +34,7 @@ sealed class CraftException implements Exception {
   ///
   /// - [kind]: the kind word. Each kind the parent can answer with has one, named as the parent
   ///   names it: `invalidParams`, `commandFailed`, `notFound`, `unsupported`, `cancelled`, `io`,
-  ///   `gpu`, `internal` and `busy`, the engine's, and `projectReplaced`, the parent SDK's own.
+  ///   `gpu`, `internal` and `busy`.
   /// - [message]: the sentence the core gives the failure, for every kind, which becomes the
   ///   exception's [CraftException.message] unchanged.
   /// - [details]: a map of the failure's own parts, read by key, whatever its key and value
@@ -100,9 +100,6 @@ sealed class CraftException implements Exception {
       ),
       'busy' => fromDetail(
         (String detail) => BusyException(detail, message: message),
-      ),
-      'projectReplaced' => fromDetail(
-        (String detail) => ProjectReplacedException(detail, message: message),
       ),
       'reply-too-large' => _replyTooLarge(kind, parts, message),
       // A kind this version does not know: keep the kind word and the message, and fail as the
@@ -173,10 +170,6 @@ CraftException refusalOf(PlatformException refusal) =>
     ),
     BusyException(:final String detail) => (
       'busy',
-      <String, Object?>{'detail': detail},
-    ),
-    ProjectReplacedException(:final String detail) => (
-      'projectReplaced',
       <String, Object?>{'detail': detail},
     ),
     ReplyTooLargeException(:final int size, :final int limit) => (
@@ -308,17 +301,6 @@ final class BusyException extends CraftException {
   const BusyException(this.detail, {required super.message});
 
   /// The job the engine is running, in the engine's words.
-  final String detail;
-}
-
-/// The project a value holding ids was opened in has been replaced, so those ids may now name
-/// another project's items, or nothing: the parent SDK refuses a call of such a value itself,
-/// before it reaches the engine.
-final class ProjectReplacedException extends CraftException {
-  /// The refusal, with [detail] the parent SDK's sentence for it.
-  const ProjectReplacedException(this.detail, {required super.message});
-
-  /// Why the call was refused, in the parent SDK's words, which are also what its user is told.
   final String detail;
 }
 

@@ -189,7 +189,7 @@ history states[].parent required null|number scene
 /// The first twelve characters of the CraftBridge commit the repository pins: the name of its built
 /// parent, which the Birthday Card the example's tests open is stamped with, so that a template put
 /// there for another parent is refused by name.
-const String pinnedParent = 'dd4529de7209';
+const String pinnedParent = '7a83ac3e56cd';
 
 /// The lines that make the scene of the recorded session `st4.scene`, one call of a tool on
 /// each, as the engine's command line was sent them.

@@ -188,12 +188,11 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
       await widget.opened.ask(
         (TemplateInstance instance) =>
             widget.session.document.engine.essential.set_(
-              layer: instance.layer,
+              // The control was listed by the instance's own read, which an instance with no
+              // identity makes none of, so this instance has one.
+              instance: instance.instance!,
               control: ItemReference.name(control.name),
               item: item,
-              extra: <String, Object?>{
-                EffectsEngine.compositionKey: instance.comp,
-              },
             ),
       );
     } on Gone {

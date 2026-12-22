@@ -58,12 +58,14 @@ final class CompCommands {
   ///
   /// - [time]: The key `time`: time?
   /// - [comment]: The key `comment`: comment?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addMarker({
     Object? time,
     Object? comment,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -71,6 +73,7 @@ final class CompCommands {
     <String, Object?>{
       CompAddMarkerKeys.time: time,
       CompAddMarkerKeys.comment: comment,
+      CompAddMarkerKeys.comp: comp,
     },
     extra: extra,
   );
@@ -81,15 +84,18 @@ final class CompCommands {
   ///
   /// - [time]: The key `time`: time?
   /// - [comment]: The key `comment`: comment?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addMarkerStep({
     Object? time,
     Object? comment,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.addMarker', <String, Object?>{
     CompAddMarkerKeys.time: time,
     CompAddMarkerKeys.comment: comment,
+    CompAddMarkerKeys.comp: comp,
   }, extra: extra);
 
   /// Close Composition.
@@ -172,16 +178,21 @@ final class CompCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> cropToLayerBounds({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.cropToLayerBounds',
-    <String, Object?>{CompCropToLayerBoundsKeys.layers: layers},
+    <String, Object?>{
+      CompCropToLayerBoundsKeys.layers: layers,
+      CompCropToLayerBoundsKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -190,13 +201,16 @@ final class CompCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep cropToLayerBoundsStep({
     Object? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.cropToLayerBounds', <String, Object?>{
     CompCropToLayerBoundsKeys.layers: layers,
+    CompCropToLayerBoundsKeys.comp: comp,
   }, extra: extra);
 
   /// Crop Comp to Region of Interest.
@@ -651,16 +665,21 @@ final class CompCommands {
   /// The engine describes its parameters as: {op: intro|outro|workArea}
   ///
   /// - [op]: The key `op`: op: intro|outro|workArea
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> responsiveTime({
     required CompResponsiveTimeOp op,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.responsiveTime',
-    <String, Object?>{CompResponsiveTimeKeys.op: op},
+    <String, Object?>{
+      CompResponsiveTimeKeys.op: op,
+      CompResponsiveTimeKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -669,13 +688,16 @@ final class CompCommands {
   /// The engine describes its parameters as: {op: intro|outro|workArea}
   ///
   /// - [op]: The key `op`: op: intro|outro|workArea
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep responsiveTimeStep({
     required CompResponsiveTimeOp op,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.responsiveTime', <String, Object?>{
     CompResponsiveTimeKeys.op: op,
+    CompResponsiveTimeKeys.comp: comp,
   }, extra: extra);
 
   /// Reveal Composition in Project.
@@ -981,15 +1003,17 @@ final class CompCommands {
   ///
   /// The engine describes its parameters as: {}
   ///
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setPosterTime({
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.setPosterTime',
-    <String, Object?>{},
+    <String, Object?>{CompSetPosterTimeKeys.comp: comp},
     extra: extra,
   );
 
@@ -997,15 +1021,15 @@ final class CompCommands {
   ///
   /// The engine describes its parameters as: {}
   ///
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setPosterTimeStep({
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'comp.setPosterTime',
-    <String, Object?>{},
-    extra: extra,
-  );
+  }) => GeneratedCommandEntry.step('comp.setPosterTime', <String, Object?>{
+    CompSetPosterTimeKeys.comp: comp,
+  }, extra: extra);
 
   /// Composition Switch.
   ///
@@ -1013,12 +1037,14 @@ final class CompCommands {
   ///
   /// - [switch_]: The key `switch`: switch: hideShy|motionBlur|frameBlending|draft3d
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setSwitch({
     required CompSetSwitchSwitch switch_,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -1026,6 +1052,7 @@ final class CompCommands {
     <String, Object?>{
       CompSetSwitchKeys.switch_: switch_,
       CompSetSwitchKeys.value: value,
+      CompSetSwitchKeys.comp: comp,
     },
     extra: extra,
   );
@@ -1036,15 +1063,18 @@ final class CompCommands {
   ///
   /// - [switch_]: The key `switch`: switch: hideShy|motionBlur|frameBlending|draft3d
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setSwitchStep({
     required CompSetSwitchSwitch switch_,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.setSwitch', <String, Object?>{
     CompSetSwitchKeys.switch_: switch_,
     CompSetSwitchKeys.value: value,
+    CompSetSwitchKeys.comp: comp,
   }, extra: extra);
 
   /// Composition Settings.

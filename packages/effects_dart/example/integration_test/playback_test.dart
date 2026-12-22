@@ -509,7 +509,9 @@ void main() {
             (
               'the composition is deleted',
               () => answered(
-                document.engine.project.delete(items: <int>[comp]),
+                document.engine.project.delete(
+                  items: <ItemReference>[ItemReference.id(comp)],
+                ),
                 'the composition, deleted',
               ),
             ),

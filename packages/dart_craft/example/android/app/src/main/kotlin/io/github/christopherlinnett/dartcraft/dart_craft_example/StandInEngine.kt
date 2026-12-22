@@ -11,7 +11,6 @@ import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
 import io.github.christopherlinnett.craftbridge.core.IoException
 import io.github.christopherlinnett.craftbridge.core.NotFoundException
 import io.github.christopherlinnett.craftbridge.core.ProgressHandler
-import io.github.christopherlinnett.craftbridge.core.ProjectReplacedException
 import io.github.christopherlinnett.craftbridge.core.UnsupportedException
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
@@ -572,7 +571,6 @@ class StandInEngine(
             "gpu" -> GpuException(detail, words)
             "internal" -> InternalErrorException(detail, words)
             "busy" -> BusyException(detail, words)
-            "projectReplaced" -> ProjectReplacedException(detail, words)
             else -> throw IllegalArgumentException("the stand-in has no kind $kind")
         }
     }

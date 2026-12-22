@@ -18,8 +18,10 @@ import 'refusal.dart';
 /// surface lists every tool `EngineTools` names with its mark, those only the
 /// desktop's bridge answers among them, which the model leaves out. How a
 /// reference is read (`referenceForms`) and an enum's `aliases` are not read,
-/// so the facade writes neither.
-const int knownSchemaVersion = 4;
+/// so the facade writes neither, and nor is the mark of a command that acts in
+/// the active composition whatever `comp` names (`ignoresComp`), which no call
+/// is written from.
+const int knownSchemaVersion = 5;
 
 /// The type the model's `stepType` names: the step every typed step answers,
 /// which this package declares under the same name (`lib/src/run_step.dart`).
@@ -50,6 +52,9 @@ enum KeyType {
 
   /// A reference to a project item.
   ref('ref'),
+
+  /// A list of references to project items.
+  refList('refList'),
 
   /// Any JSON.
   json('json');

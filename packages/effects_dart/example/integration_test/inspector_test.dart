@@ -81,7 +81,9 @@ final class Inspected {
       ((layer! as Map<String, Object?>)['layer']! as num).toInt(),
     );
     await answered(
-      engine.layer.select(layers: <int>[inspected.layer]),
+      engine.layer.select(
+        layers: <ItemReference>[ItemReference.id(inspected.layer)],
+      ),
       'the layer selected',
     );
     // The history is read while it is listened to.
