@@ -131,7 +131,10 @@ class _StageState extends State<_Stage> {
     if (_preview case final PreviewController preview?) {
       preview.handle.pixelSize.removeListener(_redraw);
       preview.handle.status.removeListener(_redraw);
-      unawaited(preview.dispose());
+      // A pane going away has nobody left to tell a refusal to: an end refused as its engine
+      // was ending has left that engine's own end, which this screen's leave already asked,
+      // to let go of what this end did not.
+      preview.dispose().ignore();
     }
     super.dispose();
   }

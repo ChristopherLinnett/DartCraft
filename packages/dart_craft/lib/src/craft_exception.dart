@@ -2,6 +2,7 @@
 // with, its own among them, and the one function that makes the right one from what the bridge
 // reports.
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:meta/meta.dart';
 
 import 'own_words.dart';
@@ -116,6 +117,16 @@ sealed class CraftException implements Exception {
   @override
   String toString() => message;
 }
+
+/// The failure the native side reported as [refusal], as Pigeon's generated Dart hands it over: the
+/// one reading of a refusal that crosses the bridge, a call's answer or a stream's.
+@internal
+CraftException refusalOf(PlatformException refusal) =>
+    CraftException.fromReport(
+      kind: refusal.code,
+      message: refusal.message,
+      details: refusal.details,
+    );
 
 /// The report [failure] crosses the bridge as, which [CraftException.fromReport] reads back as the
 /// same failure: how a stand-in for the native side refuses a call. It is here, beside the reader,

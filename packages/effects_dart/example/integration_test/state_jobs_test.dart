@@ -2,16 +2,20 @@
 // composition, the jobs slice from the start of the export through its progress to its end, the
 // history's own step for it afterwards, an export that is cancelled, one that is cancelled before
 // its turn, one that fails part way, two started together, and one whose document ends while it
-// runs. Nothing in this file asks which platform it runs on.
+// runs; and a background import that lands in the document by the engine's own word, with nothing
+// of the document's read in between. Nothing in this file asks which platform it runs on.
 
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/engine_platforms.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'every_slice.dart' show pastTheDoor;
 import 'support.dart';
 
 /// What a test watches of [document]'s jobs: every state of the one export the document runs.
@@ -764,4 +768,105 @@ void main() {
       expect(watched.states, hasLength(told), reason: 'told nothing more');
     }, timeout: testLimit);
   }
+
+  boundedTest(
+    'a background import lands in the document by the engine\'s own word: '
+    'made past the document\'s door, it is no call of the document\'s, so the '
+    'document reads nothing until the engine tells that it landed, and the '
+    'round the word asks for shows it in the project, the history and the '
+    'jobs',
+    () async {
+      final Directory scratch = Directory.systemTemp.createTempSync('landed-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final String container = '${scratch.path}/container';
+      final EffectsDocument document = await made(
+        EffectsDocument.start(folders: foldersIn(container)),
+        'the started document',
+        end: (held) => held.dispose(),
+      );
+      final CraftEngine core = (await answered(
+        CraftEngine.running(noun: effectsNoun),
+        'the running engines',
+      )).single;
+      final DocumentSlice<ProjectState> project = document.project;
+      final DocumentSlice<JobsState> jobs = document.jobs;
+      void heard() {}
+      project.addListener(heard);
+      jobs.addListener(heard);
+      addTearDown(() {
+        project.removeListener(heard);
+        jobs.removeListener(heard);
+      });
+      await answered(document.refresh(), 'the refreshed document');
+      final int stepsBefore = document.history.value!.steps.length;
+      bool listsThePicture() => project.value!.items.any(
+        (ProjectItem item) => item.name == 'picture.png',
+      );
+      expect(listsThePicture(), isFalse);
+
+      // What the engine tells, and what the document showed at the moment it told it: the
+      // document's own listener hears the same word, and reads only after it.
+      final List<(TaskEvent, bool)> told = <(TaskEvent, bool)>[];
+      final StreamSubscription<TaskEvent> telling = core.tasks.listen(
+        (TaskEvent word) => told.add((word, listsThePicture())),
+      );
+      addTearDown(
+        () => answered(telling.cancel(), 'the end of the test\'s listening'),
+      );
+
+      final File picture = File('$container/picture.png')
+        ..writeAsBytesSync(await pngOf(const ui.Color(0xFF3366CC)));
+      // Every round a word told so far asked for has ended, the one the native side's first
+      // `TasksMissed` asks for among them however late it came: from here on the document reads
+      // only for a word told after this.
+      await answered(
+        document.refresh(),
+        'the document, read before the import',
+      );
+      final int toldBefore = told.length;
+      // Past the document's door: nothing the document sees is called, so nothing but the engine's
+      // word can make it read again, and no read of the jobs of Dart's goes between the import's
+      // start and its landing.
+      await answered(
+        pastTheDoor(core).file
+            .import_(paths: <String>[picture.path], background: true),
+        'the import started',
+      );
+      await waitUntil(
+        () =>
+            listsThePicture() &&
+            told.any(((TaskEvent, bool) heard) => heard.$1 is TaskLanded),
+        'the imported picture, in the document\'s project, and its landing told',
+        standsAt: () => told,
+      );
+
+      // The document shows nothing of the import before the first word told after it began: the
+      // landing, or a `TasksMissed` of the native side's, which a document reads again on too.
+      final List<(TaskEvent, bool)> toldAfter = told.sublist(toldBefore);
+      expect(
+        toldAfter.first.$2,
+        isFalse,
+        reason:
+            'the document showed the import before the engine told anything: '
+            'told $told, from $toldBefore on after the import began',
+      );
+      final (TaskEvent word, bool _) = toldAfter
+          .where(((TaskEvent, bool) heard) => heard.$1 is TaskLanded)
+          .single;
+      final Object? record = (word as TaskLanded).record;
+      expect(record, isA<Map<String, Object?>>());
+      final Map<String, Object?> landed = record! as Map<String, Object?>;
+      expect(landed['status'], 'done');
+      expect(landed['kind'], 'import');
+      final JobsState after = jobs.value!;
+      expect(after.tasks, isEmpty);
+      expect(
+        after.finished.map((FinishedTask task) => task.id),
+        contains(landed['id']),
+      );
+      expect(document.history.value!.steps.length, stepsBefore + 1);
+      expect(document.history.value!.currentStep.label, 'Import');
+    },
+    timeout: testLimit,
+  );
 }

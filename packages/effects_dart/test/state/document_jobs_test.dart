@@ -1,11 +1,9 @@
-// The jobs slice: the engine's tasks, followed one read at a time while one runs, and the exports,
-// which are jobs of the bridge, from their start through their progress to their end.
+// The jobs slice: the engine's tasks, which land by themselves and are told of by the engine, and
+// the exports, which are jobs of the bridge, from their start through their progress to their end.
 
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/state/document_jobs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../example/integration_test/conformance/corpus_files.dart'
@@ -17,46 +15,23 @@ import '../support/recorded_session.dart';
 import '../support/recording_transport.dart';
 import '../support/reply_changes.dart';
 
-/// Time that a test lets pass by hand: the gaps a document waits between two reads of the jobs.
-final class HeldTime {
-  /// Holds every wait of [document].
-  HeldTime(EffectsDocument document) {
-    DocumentJobs.pauseBetweenReads(document, (Duration gap) {
-      gaps.add(gap);
-      final Completer<void> passed = Completer<void>();
-      waiting.add(passed);
-      return passed.future;
-    });
-  }
-
-  /// The length of each wait asked for, in order.
-  final List<Duration> gaps = <Duration>[];
-
-  /// The waits that have not passed.
-  final List<Completer<void>> waiting = <Completer<void>>[];
-
-  /// Lets the oldest wait pass, and what follows it run.
-  Future<void> pass() async {
-    waiting.removeAt(0).complete();
-    await settle();
-  }
-}
-
-/// How many lines of [transport] are a read of the jobs alone.
-int readsAlone(RecordingTransport transport) =>
-    transport.lines.where((String line) => line == jobsAloneLine).length;
+/// The engine's record of a task that has ended, as its recorded listing of the jobs holds it:
+/// what it tells a landing with.
+Object? get landedRecord =>
+    (jsonOf(entryOf(recorded('jobline.line_first.2.batch'), 0))['finished']!
+            as List<Object?>)
+        .first;
 
 /// A harness over the history's recorded session case `import`, whose replies a test swaps for those
 /// of the case where the import has landed.
 final class ImportRig {
   /// A document over the engine as it is when a background import is about to start, with a
-  /// listener on the jobs and on the history, and the gaps between reads held.
+  /// listener on the jobs, on the history and on the project.
   ImportRig() : session = RecordedSession('st35.jobs')..open(starts) {
     document = EffectsDocument(session.transport);
     jobs = Calls(document.jobs);
     history = Calls(document.history);
     project = Calls(document.project);
-    time = HeldTime(document);
   }
 
   /// The case where the import is about to start.
@@ -80,86 +55,96 @@ final class ImportRig {
   /// What listens to the project.
   late final Calls project;
 
-  /// The time the document waits in.
-  late final HeldTime time;
-
   /// The lines the document sent, as each calls them.
   List<List<String>> get rounds =>
       session.transport.lines.map(callsOf).toList();
 
-  /// Starts the background import through the document, as an app does.
+  /// Starts the background import through the document, as an app does, and lets the round after
+  /// it end.
   Future<void> startImport() async {
-    await document.engine.exec(
-      'file.import',
-      params: <String, Object?>{
-        'paths': <String>['$containerMarker/tiny.png'],
-        'background': true,
-      },
-    );
+    await import();
+    await settle();
+  }
+
+  /// The call that starts the background import, as an app makes it.
+  Future<Object?> import() => document.engine.exec(
+    'file.import',
+    params: <String, Object?>{
+      'paths': <String>['$containerMarker/tiny.png'],
+      'background': true,
+    },
+  );
+
+  /// The engine applies the import that has ended, with no call, and tells the document so.
+  Future<void> lands() async {
+    session.open(landed);
+    session.transport.tell(TaskLanded(landedRecord));
     await settle();
   }
 }
 
 void main() {
   group('a background import that lands with no call from the app', () {
-    test('is shown as a task while it runs, and then applied: a full round '
-        'reads every slice, and the history shows its step', () async {
+    test(
+      'is shown as a task while it runs, and once the engine tells that it '
+      'landed one round reads every slice, and the history shows its step',
+      () async {
+        final ImportRig rig = ImportRig();
+        await settle();
+        expect(rig.document.jobs.value, isNotNull);
+        expect(rig.document.jobs.value!.tasks, isEmpty);
+        expect(rig.document.jobs.value!.isBusy, isFalse);
+
+        await rig.startImport();
+        final JobsState running = rig.document.jobs.value!;
+        expect(running.tasks.single.id, 'task:1');
+        expect(running.tasks.single.label, 'Importing tiny.png');
+        expect(running.finished, isEmpty);
+        expect(running.isBusy, isTrue);
+        final int linesBefore = rig.session.transport.lines.length;
+        expect(
+          rig.document.history.value!.steps.map((HistoryStep s) => s.label),
+          <String>['Original', 'New Composition'],
+        );
+
+        await rig.lands();
+        final List<String> sent = rig.session.transport.lines.sublist(
+          linesBefore,
+        );
+        expect(sent, hasLength(1), reason: 'the word asks for one round');
+        expect(callsOf(sent.single), <String>[...eagerReads, readProject]);
+        final JobsState landed = rig.document.jobs.value!;
+        expect(landed.tasks, isEmpty);
+        expect(landed.finished.single.id, 'task:1');
+        expect(landed.finished.single.status, 'done');
+        expect(
+          rig.document.history.value!.steps.map((HistoryStep s) => s.label),
+          <String>['Original', 'New Composition', 'Import'],
+        );
+        expect(
+          rig.document.project.value!.items.map(
+            (ProjectItem item) => item.name,
+          ),
+          <String>['Main', 'tiny.png'],
+        );
+        rig.session.expectDone();
+      },
+    );
+
+    testWidgets('is never read for while it runs and nothing is called: the '
+        'document holds no timer, and a minute of the clock sends nothing', (
+      WidgetTester tester,
+    ) async {
       final ImportRig rig = ImportRig();
-      await settle();
-      expect(rig.document.jobs.value, isNotNull);
-      expect(rig.document.jobs.value!.tasks, isEmpty);
-      expect(rig.document.jobs.value!.isBusy, isFalse);
-      expect(
-        rig.time.gaps,
-        isEmpty,
-        reason: 'nothing runs, so nothing is read',
-      );
-
-      await rig.startImport();
-      final JobsState running = rig.document.jobs.value!;
-      expect(running.tasks.single.id, 'task:1');
-      expect(running.tasks.single.label, 'Importing tiny.png');
-      expect(running.finished, isEmpty);
-      expect(running.isBusy, isTrue);
-      expect(rig.time.gaps, <Duration>[const Duration(milliseconds: 100)]);
-      final int linesBefore = rig.session.transport.lines.length;
-      expect(
-        rig.document.history.value!.steps.map((HistoryStep s) => s.label),
-        <String>['Original', 'New Composition'],
-      );
-
-      // The engine has finished the task while nothing was called.
-      rig.session.open(ImportRig.landed);
-      await rig.time.pass();
-      final List<String> sent = rig.session.transport.lines.sublist(
-        linesBefore,
-      );
-      expect(
-        sent.first,
-        jobsAloneLine,
-        reason: 'the poll reads the jobs alone',
-      );
-      expect(
-        sent.length,
-        2,
-        reason: 'and the finished task it shows is followed by one round',
-      );
-      expect(callsOf(sent.last), <String>[...eagerReads, readProject]);
-      final JobsState landed = rig.document.jobs.value!;
-      expect(landed.tasks, isEmpty);
-      expect(landed.finished.single.id, 'task:1');
-      expect(landed.finished.single.status, 'done');
-      expect(
-        rig.document.history.value!.steps.map((HistoryStep s) => s.label),
-        <String>['Original', 'New Composition', 'Import'],
-      );
-      expect(
-        rig.document.project.value!.items.map((ProjectItem item) => item.name),
-        <String>['Main', 'tiny.png'],
-      );
-      expect(rig.time.gaps, hasLength(1), reason: 'nothing runs any more');
-      expect(rig.time.waiting, isEmpty);
-      rig.session.expectDone();
+      await tester.pump();
+      await rig.import();
+      await tester.pump();
+      expect(rig.document.jobs.value!.tasks, isNotEmpty);
+      final int lines = rig.session.transport.lines.length;
+      await tester.pump(const Duration(minutes: 1));
+      expect(rig.session.transport.lines, hasLength(lines));
+      // A timer still pending when a test of widgets ends fails it: the document leaves none.
+      await rig.document.dispose();
     });
 
     test(
@@ -168,9 +153,7 @@ void main() {
         final ImportRig rig = ImportRig();
         await settle();
         await rig.startImport();
-        for (int read = 0; read < 3; read++) {
-          await rig.time.pass();
-        }
+        await rig.lands();
         expect(
           rig.session.transport.lines.where(
             (String line) => line.contains('jobs.wait'),
@@ -187,7 +170,6 @@ void main() {
           ..open('an import of a file that is not there starts');
         final EffectsDocument document = EffectsDocument(session.transport);
         Calls(document.jobs);
-        final HeldTime time = HeldTime(document);
         await settle();
         await document.engine.exec(
           'file.import',
@@ -202,8 +184,10 @@ void main() {
         // holds it, so the task is followed to its end only where it runs.
         if (document.jobs.value!.tasks.isNotEmpty) {
           expect(document.jobs.value!.tasks.single.id, 'task:2');
-          session.open('the failed import has landed');
-          await time.pass();
+          session
+            ..open('the failed import has landed')
+            ..transport.tell(TaskLanded(landedRecord));
+          await settle();
         }
         expect(document.jobs.value!.tasks, isEmpty);
         expect(document.jobs.value!.finished.last.id, 'task:2');
@@ -219,199 +203,127 @@ void main() {
     );
   });
 
-  group('the jobs are read alone', () {
-    test('one read at a time, the next one 100 ms after the one before was '
-        'answered, with a stand-in engine that answers slowly', () async {
-      final ImportRig rig = ImportRig();
-      await settle();
-      await rig.startImport();
-      rig.session.transport.holdLines = true;
-      for (int read = 1; read <= 5; read++) {
-        expect(rig.time.gaps, hasLength(read));
-        expect(rig.time.gaps.last, const Duration(milliseconds: 100));
-        // The wait passes, and the read is sent: the engine is slow, so it is not answered.
-        rig.time.waiting.removeAt(0).complete();
-        await settle();
-        expect(
-          rig.session.transport.held.map((HeldLine line) => line.line),
-          <String>[jobsAloneLine],
-          reason: 'one read in flight, read $read',
-        );
-        expect(rig.time.gaps, hasLength(read), reason: 'no wait while it is');
-        expect(rig.time.waiting, isEmpty);
-        await settle();
-        expect(rig.session.transport.held, hasLength(1));
-        // The engine answers it, and only then is the next wait asked for.
-        rig.session.transport.answerHeld();
-        await settle();
-      }
-      expect(rig.time.gaps, hasLength(6));
-      expect(readsAlone(rig.session.transport), 5);
-      rig.session.transport.holdLines = false;
-    });
-
-    test('the wait is a timer of 100 ms that is started when the read before '
-        'was answered, never a repeating one', () async {
-      final ImportRig rig = ImportRig();
-      await settle();
-      await rig.startImport();
-      expect(rig.time.gaps.single.inMilliseconds, 100);
-      expect(rig.time.waiting, hasLength(1));
-      // However long nothing is answered, no second wait is asked for.
-      await settle();
-      await settle();
-      expect(rig.time.gaps, hasLength(1));
-    });
-
-    testWidgets('and the default wait is 100 ms of the clock: 99 ms send '
-        'nothing', (WidgetTester tester) async {
+  group('the native side\'s first word, TasksMissed, as it begins to send', () {
+    test('comes after Dart\'s own as the document listens, and each is read '
+        'by a round of its own, since the second covers a landing between the '
+        'two', () async {
       final Harness h = Harness();
-      h.engine.jobs(recorded('facts.job_list.6.exec-jobs.list'));
-      Calls(h.document.project);
-      await tester.pump();
-      await tester.pump();
-      final int linesAfterRound = h.transport.lines.length;
-      await tester.pump(const Duration(milliseconds: 99));
-      expect(h.transport.lines, hasLength(linesAfterRound));
-      await tester.pump(const Duration(milliseconds: 1));
-      await tester.pump();
-      expect(h.transport.lines, hasLength(linesAfterRound + 1));
-      expect(h.transport.lines.last, jobsAloneLine);
-      await tester.pump();
-      // The next wait has begun. The document's end cancels its timer: a timer still pending when
-      // a test of widgets ends fails it, so a document an app's own tests end leaves none.
-      await h.document.dispose();
-    });
-
-    test('never beside a round: a wait that passes while a round runs sends '
-        'nothing, a round asked for while a read is in flight is sent once it '
-        'was answered, and the gap is counted from the round\'s own read of the '
-        'jobs', () async {
-      final ImportRig rig = ImportRig();
+      // Dart's own, as the document listens.
+      h.transport.tell(const TasksMissed());
       await settle();
-      await rig.startImport();
-      final RecordingTransport transport = rig.session.transport;
-      List<String> held() => <String>[
-        for (final HeldLine line in transport.held) line.line,
-      ];
-      bool isRound(String line) => callsOf(line).contains(eagerReads[1]);
-      transport.holdLines = true;
-
-      unawaited(rig.document.refresh());
+      expect(h.rounds, <List<String>>[eagerReads]);
+      // The native side's, once it hears that Dart listens: some time later.
+      h.transport.tell(const TasksMissed());
       await settle();
-      expect(held(), hasLength(1));
-      expect(isRound(held().single), isTrue);
-      await rig.time.pass();
-      expect(held(), hasLength(1), reason: 'no read alone beside the round');
-      transport.answerHeld();
-      await settle();
-      expect(held(), isEmpty);
-      final int gaps = rig.time.gaps.length;
-      await rig.time.pass();
-      expect(
-        held(),
-        isEmpty,
-        reason: 'the round read the jobs since the wait began',
-      );
-      expect(rig.time.gaps, hasLength(gaps + 1));
-
-      await rig.time.pass();
-      expect(held(), <String>[jobsAloneLine]);
-      unawaited(rig.document.refresh());
-      await settle();
-      expect(held(), <String>[jobsAloneLine], reason: 'the round waits');
-      transport.answerHeld();
-      await settle();
-      expect(held(), hasLength(1));
-      expect(isRound(held().single), isTrue);
-      transport.answerHeld();
-      await settle();
-      expect(held(), isEmpty);
-      transport.holdLines = false;
-      expect(readsAlone(transport), 1);
-    });
-
-    test('stops when nothing runs any more, and sends nothing then', () async {
-      final ImportRig rig = ImportRig();
-      await settle();
-      await rig.startImport();
-      rig.session.open(ImportRig.landed);
-      await rig.time.pass();
-      final int lines = rig.session.transport.lines.length;
-      await settle();
-      expect(rig.time.waiting, isEmpty);
-      expect(rig.session.transport.lines, hasLength(lines));
-    });
-
-    test('stops when the document ends: a wait that passes after sends no '
-        'read, and a read in flight starts no wait', () async {
-      final ImportRig rig = ImportRig();
-      await settle();
-      await rig.startImport();
-      final int lines = rig.session.transport.lines.length;
-      await rig.document.dispose();
-      await rig.time.pass();
-      expect(rig.session.transport.lines, hasLength(lines));
-
-      final ImportRig slow = ImportRig();
-      await settle();
-      await slow.startImport();
-      slow.session.transport.holdLines = true;
-      slow.time.waiting.removeAt(0).complete();
-      await settle();
-      expect(slow.session.transport.held, hasLength(1));
-      await slow.document.dispose();
-      slow.session.transport.holdLines = false;
-      slow.session.transport.answerHeld();
-      await settle();
-      expect(slow.time.waiting, isEmpty);
-      expect(slow.time.gaps, hasLength(1));
-    });
-
-    test('a read that fails is the failure of the document, and the next '
-        'round that lists a running task follows the jobs again', () async {
-      final ImportRig rig = ImportRig();
-      await settle();
-      await rig.startImport();
-      rig.session.transport.failure = const IoException(
-        '/x',
-        message: 'cannot read',
-      );
-      await rig.time.pass();
-      expect(
-        rig.document.error.value,
-        isA<IoException>().having(
-          (IoException e) => e.message,
-          'message',
-          'cannot read',
-        ),
-      );
-      expect(rig.time.waiting, isEmpty, reason: 'it stopped');
-      rig.session.transport.failure = null;
-      await rig.document.refresh();
-      await settle();
-      expect(rig.document.error.value, isNull);
-      expect(rig.time.waiting, hasLength(1), reason: 'following again');
+      expect(h.rounds, <List<String>>[eagerReads, eagerReads]);
+      h.expectAllAnswered();
     });
 
     test(
-      'is not a round: the slices are told only when the jobs changed',
+      'reaches a document that has read nothing yet, which reads once',
       () async {
-        final ImportRig rig = ImportRig();
+        final Harness h = Harness();
+        h.transport.tell(const TasksMissed());
         await settle();
-        await rig.startImport();
-        final int told = rig.jobs.count;
-        await rig.time.pass();
-        await rig.time.pass();
-        expect(
-          rig.jobs.count,
-          told,
-          reason: 'the engine answered the same listing',
-        );
-        expect(rig.history.count, 1);
-        expect(rig.project.count, 1);
+        expect(h.rounds, <List<String>>[eagerReads]);
+        await settle();
+        expect(h.transport.lines, hasLength(1), reason: 'and nothing more');
+        h.expectAllAnswered();
       },
     );
+
+    test(
+      'and a first listener\'s own ask beside it are read by the one round',
+      () async {
+        final Harness h = Harness();
+        h.transport.tell(const TasksMissed());
+        Calls(h.document.project);
+        await settle();
+        expect(h.rounds, <List<String>>[
+          <String>[...eagerReads, readProject],
+        ]);
+        h.expectAllAnswered();
+      },
+    );
+  });
+
+  group('a word of the engine\'s background tasks', () {
+    late Harness h;
+
+    setUp(() async {
+      h = Harness();
+      Calls(h.document.project);
+      await settle();
+    });
+
+    tearDown(() => h.expectAllAnswered());
+
+    for (final (String what, TaskEvent word) in <(String, TaskEvent)>[
+      ('that a task landed', TaskLanded(landedRecord)),
+      ('that tasks may have landed untold', const TasksMissed()),
+    ]) {
+      test('$what asks for one round, which reads every slice again', () async {
+        final int lines = h.transport.lines.length;
+        h.transport.tell(word);
+        await settle();
+        expect(h.rounds.sublist(lines), <List<String>>[
+          <String>[...eagerReads, readProject],
+        ]);
+      });
+    }
+
+    test('whose record could not be read asks for the round all the same: the '
+        'task landed', () async {
+      final int lines = h.transport.lines.length;
+      h.transport.tellUnread(
+        const InternalErrorException(
+          'not JSON',
+          message: 'the engine answered with text that is not JSON',
+        ),
+      );
+      await settle();
+      expect(h.transport.lines, hasLength(lines + 1));
+      expect(h.document.error.value, isNull);
+    });
+
+    test('told together are read by one round, and one more queued behind a '
+        'round in flight', () async {
+      final int lines = h.transport.lines.length;
+      h.transport
+        ..tell(const TasksMissed())
+        ..tell(TaskLanded(landedRecord))
+        ..tell(TaskLanded(landedRecord));
+      await settle();
+      expect(h.transport.lines, hasLength(lines + 1));
+
+      h.transport.holdLines = true;
+      h.transport.tell(TaskLanded(landedRecord));
+      await settle();
+      expect(h.transport.held, hasLength(1), reason: 'a round in flight');
+      h.transport
+        ..tell(TaskLanded(landedRecord))
+        ..tell(const TasksMissed());
+      await settle();
+      h.transport.answerHeld();
+      await settle();
+      expect(h.transport.held, hasLength(1), reason: 'the one queued behind');
+      h.transport.answerHeld();
+      await settle();
+      expect(h.transport.held, isEmpty);
+      h.transport.holdLines = false;
+      expect(h.transport.lines, hasLength(lines + 3));
+    });
+
+    test('once the document has ended asks for nothing, and the document '
+        'listens no more', () async {
+      expect(h.transport.isTellingHeard, isTrue);
+      final int lines = h.transport.lines.length;
+      await h.document.dispose();
+      expect(h.transport.isTellingHeard, isFalse);
+      h.transport.tell(TaskLanded(landedRecord));
+      await settle();
+      expect(h.transport.lines, hasLength(lines));
+    });
   });
 
   group('an export, started through the document', () {

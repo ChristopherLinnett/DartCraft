@@ -1118,26 +1118,30 @@ data class PreviewFailureMessage (
 }
 
 /**
- * A preview's state, and the failure that caused it when one did.
+ * A preview's state, the failure that caused it when one did, and the feed that drew its last frame shown, null
+ * until one is.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class PreviewStatusMessage (
   val state: PreviewStateMessage,
-  val failure: PreviewFailureMessage? = null
+  val failure: PreviewFailureMessage? = null,
+  val feed: PreviewFeedMessage? = null
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): PreviewStatusMessage {
       val state = pigeonVar_list[0] as PreviewStateMessage
       val failure = pigeonVar_list[1] as PreviewFailureMessage?
-      return PreviewStatusMessage(state, failure)
+      val feed = pigeonVar_list[2] as PreviewFeedMessage?
+      return PreviewStatusMessage(state, failure, feed)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       state,
       failure,
+      feed,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1148,17 +1152,18 @@ data class PreviewStatusMessage (
       return true
     }
     val other = other as PreviewStatusMessage
-    return BridgePigeonUtils.deepEquals(this.state, other.state) && BridgePigeonUtils.deepEquals(this.failure, other.failure)
+    return BridgePigeonUtils.deepEquals(this.state, other.state) && BridgePigeonUtils.deepEquals(this.failure, other.failure) && BridgePigeonUtils.deepEquals(this.feed, other.feed)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + BridgePigeonUtils.deepHash(this.state)
     result = 31 * result + BridgePigeonUtils.deepHash(this.failure)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.feed)
     return result
   }
   override fun toString(): String {
-    return "PreviewStatusMessage(state=$state, failure=$failure)"
+    return "PreviewStatusMessage(state=$state, failure=$failure, feed=$feed)"
   }
 }
 
@@ -1270,6 +1275,52 @@ data class PreviewEventMessage (
   }
   override fun toString(): String {
     return "PreviewEventMessage(preview=$preview, status=$status, shown=$shown, stats=$stats, size=$size)"
+  }
+}
+
+/**
+ * One word an engine said of its background tasks, naming the engine by its handle: a task that landed, with the
+ * record the engine keeps of it as UTF-8 JSON, or, with no record, that tasks may have landed untold.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class TaskEventMessage (
+  val handle: Long,
+  val landed: ByteArray? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): TaskEventMessage {
+      val handle = pigeonVar_list[0] as Long
+      val landed = pigeonVar_list[1] as ByteArray?
+      return TaskEventMessage(handle, landed)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      handle,
+      landed,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as TaskEventMessage
+    return BridgePigeonUtils.deepEquals(this.handle, other.handle) && BridgePigeonUtils.deepEquals(this.landed, other.landed)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + BridgePigeonUtils.deepHash(this.handle)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.landed)
+    return result
+  }
+  override fun toString(): String {
+    return "TaskEventMessage(handle=$handle, landed=${landed?.contentToString()})"
   }
 }
 
@@ -1454,6 +1505,11 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
       }
       152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          TaskEventMessage.fromList(it)
+        }
+      }
+      153.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           BlockSessionMessage.fromList(it)
         }
       }
@@ -1554,8 +1610,12 @@ private open class BridgePigeonCodec : StandardMessageCodec() {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is BlockSessionMessage -> {
+      is TaskEventMessage -> {
         stream.write(152)
+        writeValue(stream, value.toList())
+      }
+      is BlockSessionMessage -> {
+        stream.write(153)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1694,6 +1754,51 @@ abstract class PreviewEventsStreamHandler : BridgePigeonEventChannelWrapper<Prev
   override fun onCancel(p0: Any?) {}
 }
       
+/** A typed channel for communicating with the Flutter application using asynchronous event streams. */
+class TaskEventsEventChannel(messenger: BinaryMessenger, instanceName: String = "") {
+  private val channel: EventChannel
+
+  init {
+    var channelName = "dev.flutter.pigeon.dart_craft.CraftBridgeEvents.taskEvents"
+    if (instanceName.isNotEmpty()) {
+      channelName += ".$instanceName"
+    }
+    channel = EventChannel(messenger, channelName, BridgePigeonMethodCodec)
+  }
+
+  /**
+   * Sets the stream handler for this channel, replacing any previous handler.
+   *
+   * Pass `null` to remove the event channel registration.
+   */
+  fun setStreamHandler(streamHandler: TaskEventsStreamHandler?) {
+    val internalHandler = streamHandler?.let { BridgePigeonStreamHandler<TaskEventMessage>(it) }
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+abstract class TaskEventsStreamHandler : BridgePigeonEventChannelWrapper<TaskEventMessage> {
+  companion object {
+    /**
+     * Creates and returns a new event channel that calls the provided stream handler.
+     *
+     * The returned channel can be stored to allow changing or removing the stream handler.
+     * If the handler will not be changed for the lifetime of the engine associated with the messenger,
+     * the return value can be ignored.
+     */
+    fun register(messenger: BinaryMessenger, streamHandler: TaskEventsStreamHandler, instanceName: String = ""): TaskEventsEventChannel {
+      val channel = TaskEventsEventChannel(messenger, instanceName)
+      channel.setStreamHandler(streamHandler)
+      return channel
+    }
+  }
+
+  // Implement methods from BridgePigeonEventChannelWrapper
+  override fun onListen(p0: Any?, sink: PigeonEventSink<TaskEventMessage>) {}
+
+  override fun onCancel(p0: Any?) {}
+}
+      
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface CraftBridgeApi {
   /** Begins the session of the Dart isolate that asks, which its other calls name. */
@@ -1705,6 +1810,12 @@ interface CraftBridgeApi {
   suspend fun appDefaultFolders(): FoldersMessage
   /** Starts the engine of the Craft app registered under [noun] and answers the handle it is held under. */
   suspend fun startEngine(noun: String, options: StartMessage): Long
+  /**
+   * Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+   * sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+   * listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+   */
+  suspend fun boundTaskWords(words: Long, bytes: Long)
   /** The engines this Flutter engine started that are still running, so a Dart that restarted finds them again. */
   suspend fun runningEngines(): List<RunningEngineMessage>
   /**
@@ -1841,6 +1952,27 @@ interface CraftBridgeApi {
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.startEngine(nounArg, optionsArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.boundTaskWords$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val wordsArg = args[0] as Long
+            val bytesArg = args[1] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                api.boundTaskWords(wordsArg, bytesArg)
+                listOf(null)
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }

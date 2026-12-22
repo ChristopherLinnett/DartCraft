@@ -16,6 +16,7 @@ import io.github.christopherlinnett.dartcraft.JobEventSender
 import io.github.christopherlinnett.dartcraft.PreviewHost
 import io.github.christopherlinnett.dartcraft.ReplyMessage
 import io.github.christopherlinnett.dartcraft.StartMessage
+import io.github.christopherlinnett.dartcraft.TaskEventSender
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.fail
@@ -49,6 +50,7 @@ abstract class HostTesting {
 
     protected fun host(
         events: JobEventSender = JobEventSender(),
+        tasks: TaskEventSender = TaskEventSender(),
         memory: FrameMemory = hostMemory,
         previews: PreviewHost = PreviewHost(),
         defaultFolders: (Context) -> Folders = { folders },
@@ -58,6 +60,7 @@ abstract class HostTesting {
         defaultFolders = defaultFolders,
         encodeReply = encode,
         events = events,
+        tasks = tasks,
         memory = memory,
         previews = previews,
         delivery = delivery,

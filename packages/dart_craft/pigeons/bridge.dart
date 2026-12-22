@@ -299,12 +299,18 @@ class PreviewFailureMessage {
   int? step;
 }
 
-/// A preview's state, and the failure that caused it when one did.
+/// A preview's state, the failure that caused it when one did, and the feed that drew its last frame shown, null
+/// until one is.
 class PreviewStatusMessage {
-  PreviewStatusMessage({required this.state, required this.failure});
+  PreviewStatusMessage({
+    required this.state,
+    required this.failure,
+    required this.feed,
+  });
 
   PreviewStateMessage state;
   PreviewFailureMessage? failure;
+  PreviewFeedMessage? feed;
 }
 
 /// What a preview's feed managed, counted since the preview was made.
@@ -340,6 +346,15 @@ class PreviewEventMessage {
   PreviewSizeMessage? size;
 }
 
+/// One word an engine said of its background tasks, naming the engine by its handle: a task that landed, with the
+/// record the engine keeps of it as UTF-8 JSON, or, with no record, that tasks may have landed untold.
+class TaskEventMessage {
+  TaskEventMessage({required this.handle, required this.landed});
+
+  int handle;
+  Uint8List? landed;
+}
+
 /// What the native side tells Dart unasked. It is sent on the platform thread only.
 @EventChannelApi()
 abstract class CraftBridgeEvents {
@@ -348,6 +363,9 @@ abstract class CraftBridgeEvents {
 
   /// The newest state, frame, statistics and size of every preview, each event naming its preview.
   PreviewEventMessage previewEvents();
+
+  /// Every word of every engine's background tasks, in the order each engine said them, each naming its engine.
+  TaskEventMessage taskEvents();
 }
 
 /// A Dart isolate as the native side knows it: the number every call of it that can be answered with native memory
@@ -391,6 +409,13 @@ abstract class CraftBridgeApi {
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   int startEngine(String noun, StartMessage options);
+
+  /// Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+  /// sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+  /// listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  void boundTaskWords(int words, int bytes);
 
   /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
   @async

@@ -25,15 +25,17 @@ import java.util.concurrent.atomic.AtomicLong
  * in the same process are theirs. An engine that has ended is remembered only as [EndedEngines] says: a second shut
  * down of it succeeds and its `recovery` answers, and every other call of its handle is refused as not started.
  *
- * A job's progress goes to Dart through [events], and a frame's bytes into [memory], whose block is [delivery]'s from
- * the answer until Dart takes it; a test watches all three. Its previews are a [PreviewHost]'s, which a host with no
- * texture registry, as a unit test's is, can make none of.
+ * A job's progress goes to Dart through [events], each word of an engine's background tasks through [tasks], and a
+ * frame's bytes into [memory], whose block is [delivery]'s from the answer until Dart takes it; a test watches all
+ * four. Its previews are a [PreviewHost]'s, which a host with no texture registry, as a unit test's is, can make none
+ * of.
  */
 class CraftBridgeHost(
     private val context: Context,
     private val defaultFolders: (Context) -> Folders = Folders::appDefault,
     private val encodeReply: (String) -> ByteArray = { it.toByteArray(Charsets.UTF_8) },
     events: JobEventSender = JobEventSender(),
+    private val tasks: TaskEventSender = TaskEventSender(),
     private val memory: FrameMemory = CLibraryMemory,
     private val previews: PreviewHost = PreviewHost(),
     private val delivery: BlockDelivery = BlockDelivery.process,
@@ -77,6 +79,17 @@ class CraftBridgeHost(
             // but its end, and an engine that is failing or slow to answer cannot hold the end up.
             val started = Held(noun, engine, gpu, KeptRecovery { messageOf(engine.recovery()) })
             val handle = nextHandle.incrementAndGet()
+            // Listened to before Dart is told the handle, so no task Dart starts lands untold. An engine that refuses
+            // the listener is no engine Dart is given: the start fails as it refused, and the engine is ended. A shut
+            // down that fails has ended the engine all the same, and the refusal is what Dart is told.
+            tasks.follow(handle)
+            try {
+                engine.listenForTasks { tasks.post(handle, it) }
+            } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+                tasks.forget(handle)
+                runCatching { engine.shutDown() }
+                throw failure
+            }
             val refused =
                 synchronized(table) {
                     if (!detached) engines[handle] = started
@@ -85,11 +98,19 @@ class CraftBridgeHost(
             if (refused) {
                 // The Flutter engine went while this start ran: nothing is left to call the engine, and nothing
                 // would end it.
+                tasks.forget(handle)
                 engine.shutDown()
                 throw FlutterError("not-started", "the Flutter engine this engine was started for has detached", null)
             }
             handle
         }
+
+    override suspend fun boundTaskWords(
+        words: Long,
+        bytes: Long,
+    ) {
+        onIo { tasks.bound(words, bytes) }
+    }
 
     override suspend fun runningEngines(): List<RunningEngineMessage> =
         onIo {
@@ -157,6 +178,7 @@ class CraftBridgeHost(
             }
             try {
                 jobs.engineEnded(handle)
+                tasks.forget(handle)
                 previews.engineEnded(handle)
                 held.engine.shutDown()
             } finally {
@@ -261,7 +283,7 @@ class CraftBridgeHost(
             synchronized(table) {
                 detached = true
                 ended.clear()
-                engines.keys.toList().mapNotNull { engines.remove(it) }
+                engines.keys.toList().mapNotNull { handle -> engines.remove(handle)?.also { tasks.forget(handle) } }
             }
         previews.detach()
         return CoroutineScope(Dispatchers.IO).launch {

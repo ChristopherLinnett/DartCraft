@@ -15,15 +15,20 @@ import os
 /// in the same process are theirs. An engine that has ended is remembered only as `EndedEngines` says: a second shut
 /// down of it succeeds and its `recovery` answers, and every other call of its handle is refused as not started.
 ///
-/// A job's progress goes to Dart through the sender the host is given, and a frame's bytes into its memory, whose block
-/// is its delivery's from the answer until Dart takes it; a test watches all three. Its previews are a `PreviewHost`'s,
-/// which a host with no texture registry, as a unit test's is, registers none of.
+/// A job's progress goes to Dart through the sender the host is given, each word of an engine's background tasks
+/// through its task sender, and a frame's bytes into its memory, whose block is its delivery's from the answer until
+/// Dart takes it; a test watches all four. Its previews are a `PreviewHost`'s, which a host with no texture registry, as
+/// a unit test's is, registers none of.
 final class CraftBridgeHost: CraftBridgeApi, Sendable {
     private struct Held: Sendable {
         let noun: String
         let engine: any BridgeEngine
+        /// Whether the engine was started with a GPU, which decides whether a preview of it may draw on one.
+        let gpu: EngineGpu
         /// What the engine's `recovery` answered at its start, kept for after its end.
         let recovery: KeptRecovery
+        /// The engine's end, which its GPU previews hold.
+        let end = EngineEnd()
     }
 
     private struct State {
@@ -40,16 +45,19 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     private let encodeReply: @Sendable (String) -> Data
     private let memory: any FrameMemory
     private let jobs: HostJobs
+    private let tasks: TaskEventSender
     private let previews: PreviewHost
     private let delivery: BlockDelivery
 
     /// A host whose folders default to `defaultFolders`. `encodeReply` is how a reply's text becomes the bytes that
-    /// cross; a test watches which thread it runs on. Its jobs report through `events`, its frames are copied into
-    /// `memory`, its previews are made by `previews`, and the blocks on their way to Dart are held by `delivery`.
+    /// cross; a test watches which thread it runs on. Its jobs report through `events`, its engines' background tasks
+    /// through `tasks`, its frames are copied into `memory`, its previews are made by `previews`, and the blocks on their
+    /// way to Dart are held by `delivery`.
     init(
         defaultFolders: @escaping @Sendable () -> Folders = { Folders.appDefault },
         encodeReply: @escaping @Sendable (String) -> Data = { Data($0.utf8) },
         events: JobEventSender = JobEventSender(),
+        tasks: TaskEventSender = TaskEventSender(),
         memory: any FrameMemory = CLibraryMemory(),
         previews: PreviewHost = PreviewHost(),
         delivery: BlockDelivery = .process
@@ -57,6 +65,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         self.defaultFolders = defaultFolders
         self.encodeReply = encodeReply
         self.memory = memory
+        self.tasks = tasks
         self.previews = previews
         self.delivery = delivery
         let state = self.state
@@ -83,10 +92,23 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             let engine = try await starter(folders, gpu)
             // The parent's report never changes, so it is read once, here: a shut down then asks nothing of an engine
             // but its end, and an engine that is failing or slow to answer cannot hold the end up.
-            let started = Held(noun: noun, engine: engine, recovery: KeptRecovery { try engine.recovery() })
+            let started = Held(
+                noun: noun, engine: engine, gpu: gpu, recovery: KeptRecovery { try engine.recovery() })
             let handle = Self.nextHandle.withLock { next -> Int64 in
                 next += 1
                 return next
+            }
+            // Listened to before Dart is told the handle, so no task Dart starts lands untold. An engine that refuses
+            // the listener is no engine Dart is given: the start fails as it refused, and the engine is ended. A shut
+            // down that fails has ended the engine all the same, and the refusal is what Dart is told.
+            let tasks = self.tasks
+            tasks.follow(handle)
+            do {
+                try await engine.listenForTasks { tasks.post(handle: handle, event: $0) }
+            } catch {
+                tasks.forget(handle)
+                try? await engine.shutDown()
+                throw error
             }
             let detached = self.state.withLock { held -> Bool in
                 if !held.detached { held.engines[handle] = started }
@@ -95,6 +117,7 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             if detached {
                 // The Flutter engine went while this start ran: nothing is left to call the engine, and nothing would
                 // end it.
+                tasks.forget(handle)
                 try await engine.shutDown()
                 throw PigeonError(
                     code: "not-started",
@@ -102,6 +125,10 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
             }
             return handle
         }
+    }
+
+    func boundTaskWords(words: Int64, bytes: Int64) async throws {
+        try await bridged { try self.tasks.bound(words: words, bytes: bytes) }
     }
 
     func runningEngines() async throws -> [RunningEngineMessage] {
@@ -172,15 +199,18 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     func shutDown(handle: Int64) async throws {
         try await bridged {
             // Taken out first, so a call made while the engine ends is refused as not started rather than waiting on an
-            // engine that is going, and remembered in the same step, so a second shut down always finds it in the one
-            // place or the other. Whichever call takes it out is the one that ends it.
+            // engine that is going, and in the same step its end, which its previews hold, is taken out and the engine is
+            // remembered, so a second shut down always finds it in the one place or the other. Whichever call takes it
+            // out is the one that ends it.
             let end = self.state.withLock { held -> Task<Void, any Error>? in
                 guard let taken = held.engines.removeValue(forKey: handle) else { return nil }
                 let engine = taken.engine
+                taken.end.takeOut()
                 let end = Task<Void, any Error> {
                     self.jobs.engineEnded(handle)
+                    self.tasks.forget(handle)
                     self.previews.engineEnded(handle)
-                    try await engine.shutDown()
+                    try await Self.ended(engine, taken.end).get()
                 }
                 held.ended.remember(handle, recovery: taken.recovery, end: end)
                 return end
@@ -255,8 +285,10 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
 
     func createPreview(session: Int64, handle: Int64, size: PreviewSizeMessage) async throws -> PreviewMessage {
         try await bridged {
-            try await self.previews.create(
-                asking: session, handle: handle, engine: self.engine(handle), asked: PixelSize(size))
+            let held = try Self.held(handle, in: self.state)
+            return try await self.previews.create(
+                asking: session, handle: handle, engine: held.engine, cpuOnly: held.gpu == .cpuOnly,
+                asked: PixelSize(size), engineEnd: held.end)
         }
     }
 
@@ -304,17 +336,20 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     @discardableResult
     func detach() -> Task<Void, Never> {
         previews.detach()
-        let ending = state.withLock { held -> [any BridgeEngine] in
+        let ending = state.withLock { held -> [Held] in
             held.detached = true
             held.ended.clear()
             defer { held.engines.removeAll() }
-            return held.engines.values.map(\.engine)
+            for handle in held.engines.keys { tasks.forget(handle) }
+            for taken in held.engines.values { taken.end.takeOut() }
+            return Array(held.engines.values)
         }
         return Task.detached {
-            for engine in ending {
+            for taken in ending {
                 // One engine that cannot end must not leave the others running; nothing is left to report a failure to,
-                // since the Flutter engine this host answered is gone.
-                try? await engine.shutDown()
+                // since the Flutter engine this host answered is gone, but an end of a preview that answers as the
+                // engine's end has it.
+                _ = await Self.ended(taken.engine, taken.end)
             }
         }
     }
@@ -346,8 +381,25 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
     }
 
     private static func engine(_ handle: Int64, in state: OSAllocatedUnfairLock<State>) throws -> any BridgeEngine {
+        try held(handle, in: state).engine
+    }
+
+    /// Shuts `engine` down, gives `end` what the parent answered, and answers it.
+    private static func ended(_ engine: any BridgeEngine, _ end: EngineEnd) async -> Result<Void, any Error> {
+        let answered: Result<Void, any Error>
+        do {
+            try await engine.shutDown()
+            answered = .success(())
+        } catch {
+            answered = .failure(error)
+        }
+        end.ended(answered)
+        return answered
+    }
+
+    private static func held(_ handle: Int64, in state: OSAllocatedUnfairLock<State>) throws -> Held {
         guard let held = state.withLock({ $0.engines[handle] }) else { throw notStarted(handle) }
-        return held.engine
+        return held
     }
 }
 

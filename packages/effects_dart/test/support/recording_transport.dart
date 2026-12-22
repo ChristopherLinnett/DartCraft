@@ -39,8 +39,9 @@ final class HeldRequest {
 /// A stand-in transport that records every request and line it is given, and answers each with
 /// [reply] (or what [answerRequest] makes of the request, or [mcpReply], or what [answerLine]
 /// makes of the line), or fails with [failure] when one is set. With [holdLines] or
-/// [holdRequests], a line or a request is answered only when a test says so.
-base class RecordingTransport implements EngineTransport {
+/// [holdRequests], a line or a request is answered only when a test says so. Its engine tells of
+/// its background tasks only what a test [tell]s.
+base class RecordingTransport implements EngineTransport, TaskTellingTransport {
   /// A transport that answers every request with [reply] and every line with [mcpReply].
   RecordingTransport({
     this.reply,
@@ -194,6 +195,23 @@ base class RecordingTransport implements EngineTransport {
 
   @override
   Future<void> shutDown() => answerShutDown(life, failure: failure);
+
+  /// The words of the engine's background tasks, which a test says.
+  final StreamController<TaskEvent> _told =
+      StreamController<TaskEvent>.broadcast(sync: true);
+
+  @override
+  Stream<TaskEvent> get tasks => _told.stream;
+
+  /// Tells whoever listens to [tasks] [word] at once, as the engine tells a task that lands.
+  void tell(TaskEvent word) => _told.add(word);
+
+  /// Tells whoever listens to [tasks] [failure] at once, as a landing whose record could not be
+  /// read is told.
+  void tellUnread(CraftException failure) => _told.addError(failure);
+
+  /// Whether anything listens to [tasks].
+  bool get isTellingHeard => _told.hasListener;
 }
 
 /// The parameters of each command [transport] was sent, in order: what an `exec` carries under

@@ -10,7 +10,8 @@ import os
 ///
 /// A member this protocol gains after its first four has an implementation of its own, in the extension below,
 /// which refuses the call as the `unsupported` kind. So a plugin written before the member existed still builds
-/// against a newer core, and Dart is told, by a typed error, what that plugin's engine does not do.
+/// against a newer core, and Dart is told, by a typed error, what that plugin's engine does not do. `listenForTasks`
+/// is no call of Dart's but the bridge's own as an engine starts, so its own listens to nothing and refuses nothing.
 public protocol BridgeEngine: Sendable {
     /// Runs `method` with `params`, both the engine's JSON text, and answers its JSON text.
     func request(_ method: String, params: String) async throws -> String
@@ -38,6 +39,11 @@ public protocol BridgeEngine: Sendable {
     /// Renders one frame as `format`; `params` is the frame's request as the engine's JSON text. The bridge asks for
     /// premultiplied BGRA, for straight RGBA or for a PNG, and refuses an answer that is anything else.
     func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame
+
+    /// Hands `handler` each word of the engine's background tasks from now on, in place of the handler handed so far,
+    /// as the parent's `listenForTasks` does: each task that lands, with its record, and the word that tasks may have
+    /// landed untold. `handler` is told on the engine's own thread, between two calls, so it returns at once.
+    func listenForTasks(_ handler: TaskHandler?) async throws
 }
 
 extension BridgeEngine {
@@ -50,6 +56,10 @@ extension BridgeEngine {
     public func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame {
         throw notOffered("frames")
     }
+
+    /// What an engine whose plugin gave it no background tasks does: it tells of none. The bridge calls this once, as
+    /// the engine starts, and Dart never does, so it refuses nothing, and the start goes on.
+    public func listenForTasks(_ handler: TaskHandler?) async throws {}
 }
 
 /// What a frame is rendered as: the parent's own formats, which the core's module cannot name.

@@ -754,18 +754,19 @@ void main() {
     });
 
     test(
-      'the status carries its state and the typed failure behind it',
+      'the status carries its state, the typed failure behind it and the feed '
+      'that drew the last frame shown',
       () async {
         final controller = await created();
         await host.reportPreview(
           const PreviewReport(
             preview: 1,
-            status: PreviewStatus(PreviewState.ready),
+            status: PreviewStatus(PreviewState.ready, feed: PreviewFeed.frame),
           ),
         );
         expect(
           controller.handle.status.value,
-          const PreviewStatus(PreviewState.ready),
+          const PreviewStatus(PreviewState.ready, feed: PreviewFeed.frame),
         );
         await host.reportPreview(
           PreviewReport(
@@ -1400,15 +1401,38 @@ void main() {
   });
 
   group('dispose', () {
-    test('ends the preview natively, says so in the status, and every later '
-        'call is a typed failure that asks nothing', () async {
+    test('a listener that disposes as it hears the disposed status joins the '
+        'dispose that told it, and the native side is asked once', () async {
       final controller = await created();
+      host.onPreviewEnd((_) {});
+      Future<void>? joined;
+      controller.handle.status.addListener(() {
+        if (controller.handle.status.value.state == PreviewState.disposed) {
+          joined ??= controller.dispose();
+        }
+      });
+      final Future<void> disposing = controller.dispose();
+      expect(identical(joined, disposing), isTrue);
+      await disposing;
+      expect(host.previewEnds, [1]);
+    });
+
+    test('ends the preview natively, says so in the status with the feed that '
+        'drew its last frame, and every later call is a typed failure that '
+        'asks nothing', () async {
+      final controller = await created();
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready, feed: PreviewFeed.gpu),
+        ),
+      );
       host.onPreviewEnd((_) {});
       await controller.dispose();
       expect(host.previewEnds, [1]);
       expect(
         controller.handle.status.value,
-        const PreviewStatus(PreviewState.disposed),
+        const PreviewStatus(PreviewState.disposed, feed: PreviewFeed.gpu),
       );
       host.calls.clear();
       const words = 'disposed: the preview has been disposed';
@@ -1442,6 +1466,31 @@ void main() {
       await controller.dispose();
       expect(host.previewEnds, hasLength(1));
     });
+
+    test(
+      'a dispose the native side refused fails with its refusal once, '
+      'and a later dispose finds the preview disposed and asks nothing',
+      () async {
+        final controller = await created();
+        const words = 'the engine could not let its preview go';
+        host.onPreviewEnd(
+          (_) => throw const GpuException(words, message: words),
+        );
+        await expectLater(controller.dispose(), refusedAs<GpuException>(words));
+        expect(
+          controller.handle.status.value,
+          const PreviewStatus(PreviewState.disposed),
+        );
+        await expectLater(
+          controller.show(source, seconds: 1),
+          refusedAs<InternalErrorException>(
+            'disposed: the preview has been disposed',
+          ),
+        );
+        await controller.dispose();
+        expect(host.previewEnds, [1]);
+      },
+    );
 
     test('a request the dispose overtook answers null, whatever the native '
         'side made of it', () async {

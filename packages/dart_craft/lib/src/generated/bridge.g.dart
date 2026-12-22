@@ -1081,16 +1081,19 @@ class PreviewFailureMessage {
   }
 }
 
-/// A preview's state, and the failure that caused it when one did.
+/// A preview's state, the failure that caused it when one did, and the feed that drew its last frame shown, null
+/// until one is.
 class PreviewStatusMessage {
-  PreviewStatusMessage({required this.state, this.failure});
+  PreviewStatusMessage({required this.state, this.failure, this.feed});
 
   PreviewStateMessage state;
 
   PreviewFailureMessage? failure;
 
+  PreviewFeedMessage? feed;
+
   List<Object?> _toList() {
-    return <Object?>[state, failure];
+    return <Object?>[state, failure, feed];
   }
 
   Object encode() {
@@ -1102,6 +1105,7 @@ class PreviewStatusMessage {
     return PreviewStatusMessage(
       state: result[0]! as PreviewStateMessage,
       failure: result[1] as PreviewFailureMessage?,
+      feed: result[2] as PreviewFeedMessage?,
     );
   }
 
@@ -1115,7 +1119,8 @@ class PreviewStatusMessage {
       return true;
     }
     return _deepEquals(state, other.state) &&
-        _deepEquals(failure, other.failure);
+        _deepEquals(failure, other.failure) &&
+        _deepEquals(feed, other.feed);
   }
 
   @override
@@ -1124,7 +1129,7 @@ class PreviewStatusMessage {
 
   @override
   String toString() {
-    return 'PreviewStatusMessage(state: $state, failure: $failure)';
+    return 'PreviewStatusMessage(state: $state, failure: $failure, feed: $feed)';
   }
 }
 
@@ -1251,6 +1256,54 @@ class PreviewEventMessage {
   @override
   String toString() {
     return 'PreviewEventMessage(preview: $preview, status: $status, shown: $shown, stats: $stats, size: $size)';
+  }
+}
+
+/// One word an engine said of its background tasks, naming the engine by its handle: a task that landed, with the
+/// record the engine keeps of it as UTF-8 JSON, or, with no record, that tasks may have landed untold.
+class TaskEventMessage {
+  TaskEventMessage({required this.handle, this.landed});
+
+  int handle;
+
+  Uint8List? landed;
+
+  List<Object?> _toList() {
+    return <Object?>[handle, landed];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static TaskEventMessage decode(Object result) {
+    result as List<Object?>;
+    return TaskEventMessage(
+      handle: result[0]! as int,
+      landed: result[1] as Uint8List?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! TaskEventMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(handle, other.handle) &&
+        _deepEquals(landed, other.landed);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'TaskEventMessage(handle: $handle, landed: $landed)';
   }
 }
 
@@ -1394,8 +1447,11 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PreviewEventMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is BlockSessionMessage) {
+    } else if (value is TaskEventMessage) {
       buffer.putUint8(152);
+      writeValue(buffer, value.encode());
+    } else if (value is BlockSessionMessage) {
+      buffer.putUint8(153);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1456,6 +1512,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 151:
         return PreviewEventMessage.decode(readValue(buffer)!);
       case 152:
+        return TaskEventMessage.decode(readValue(buffer)!);
+      case 153:
         return BlockSessionMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1507,6 +1565,27 @@ Stream<PreviewEventMessage> previewEvents({String instanceName = ''}) {
   );
   return previewEventsChannel.receiveBroadcastStream().map((dynamic event) {
     return event as PreviewEventMessage;
+  });
+}
+
+/// Every word of every engine's background tasks, in the order each engine said them, each naming its engine.
+///
+/// Returns a broadcast [Stream] of events from the `taskEvents` event channel.
+///
+/// Each call to this method creates a new [EventChannel], so it should
+/// not be called multiple times for the same `instanceName`. To deliver
+/// events to multiple listeners, call this method once and listen to the
+/// returned broadcast stream multiple times instead.
+Stream<TaskEventMessage> taskEvents({String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel taskEventsChannel = EventChannel(
+    'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.taskEvents$instanceName',
+    pigeonMethodCodec,
+  );
+  return taskEventsChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as TaskEventMessage;
   });
 }
 
@@ -1585,6 +1664,28 @@ class CraftBridgeApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as int;
+  }
+
+  /// Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+  /// sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+  /// listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+  Future<void> boundTaskWords(int words, int bytes) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.boundTaskWords$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[words, bytes],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
   }
 
   /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.

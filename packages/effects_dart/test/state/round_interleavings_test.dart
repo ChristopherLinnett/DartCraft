@@ -1,5 +1,5 @@
 // The orders of events a document can meet: calls made and answered, rounds answered, listeners
-// that come and go, the jobs read alone, bursts, and dispose. First the ones worth naming, each
+// that come and go, background tasks the engine tells landed, bursts, and dispose. First the ones worth naming, each
 // answered by hand, and then a long walk through orders nobody thought to name.
 
 import 'dart:async';
@@ -7,7 +7,6 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/state/document_jobs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';
@@ -56,8 +55,8 @@ final class WalkedEngine {
 
   final bool Function() _writesAnew;
 
-  /// How many changes the engine has made: one for each edit it answered and each finished task it
-  /// applied.
+  /// How many changes the engine has made: one for each edit it answered and each background task
+  /// that landed.
   int version = 0;
 
   /// What the engine writes into the field no slice reads of each tool's reply. Each tool has a
@@ -66,11 +65,17 @@ final class WalkedEngine {
   /// new are then met at every turn of a walk, also across a time in which the tool was not read.
   final Map<String, int> _serials = <String, int>{};
 
-  /// The tasks that have finished in the background, which the next read of the jobs applies.
-  int finishedUnapplied = 0;
-
-  /// The ids of the tasks a read of the jobs has applied.
+  /// The ids of the tasks that have landed.
   final List<String> applied = <String>[];
+
+  /// Applies a background task that has ended, as the engine does by itself with no call, and
+  /// answers the record it tells the document of it with.
+  Object? land() {
+    version++;
+    final String id = 'task:${applied.length + 1}';
+    applied.add(id);
+    return <String, Object?>{'id': id, 'status': 'done'};
+  }
 
   static final String _state = asBridgeAnswers(
     'get_state',
@@ -145,7 +150,7 @@ final class WalkedEngine {
   String _answerTo(Object? call) {
     if (call case {'id': final int id, 'params': {'name': final String tool}}) {
       final String reply = switch (tool) {
-        'command_run' => _applyingFinishedTasks(),
+        'command_run' => _jobs,
         'get_state' => _state,
         'history' => _history,
         'get_project' => _project,
@@ -163,17 +168,6 @@ final class WalkedEngine {
           .replaceFirst('$serialMarker', '$serial');
     }
     throw TestFailure('the stand-in was sent what is no tool call: $call');
-  }
-
-  /// The reply of the jobs, which applies the finished tasks as EffectCraft's command line, where
-  /// the sessions were recorded, does: each changes the state for every read after it.
-  String _applyingFinishedTasks() {
-    while (finishedUnapplied > 0) {
-      finishedUnapplied--;
-      version++;
-      applied.add('task:${applied.length + 1}');
-    }
-    return _jobs;
   }
 }
 
@@ -197,9 +191,6 @@ enum Sent {
   /// An app's own line.
   edit,
 
-  /// A read of the jobs alone.
-  jobsAlone,
-
   /// The first line of a round.
   round,
 
@@ -214,13 +205,7 @@ Sent kindOf(String line) => _kinds[line] ??= () {
   if (!line.startsWith('[')) {
     return Sent.edit;
   }
-  final List<String> calls = callsOf(line);
-  if (calls.contains(eagerReads[1])) {
-    return Sent.round;
-  }
-  return calls.length == 1 && calls.single == eagerReads.first
-      ? Sent.jobsAlone
-      : Sent.heavy;
+  return callsOf(line).contains(eagerReads[1]) ? Sent.round : Sent.heavy;
 }();
 
 /// One listener of the walk, which checks as it is told that it is told of a change.
@@ -382,8 +367,7 @@ final class DocumentWalk {
         ),
       );
     },
-    'a task finishes': () => engine.finishedUnapplied++,
-    'jobs alone': () => unawaited(DocumentJobs.readAlone(document)),
+    'a task lands': () => transport.tell(TaskLanded(engine.land())),
     if (burst == null)
       'burst begins': () {
         final Completer<void> ends = burst = Completer<void>();
@@ -500,7 +484,7 @@ final class DocumentWalk {
           ? callsOf(line)
           : const <String>[];
       switch (kindOf(line)) {
-        case Sent.edit || Sent.jobsAlone:
+        case Sent.edit:
           break;
         case Sent.round:
           must(
@@ -535,17 +519,6 @@ final class DocumentWalk {
               .length <=
           1,
       'two rounds were in flight at once',
-    );
-    must(
-      !transport.held.any(
-            (HeldLine held) => kindOf(held.line) == Sent.jobsAlone,
-          ) ||
-          !transport.held.any(
-            (HeldLine held) =>
-                kindOf(held.line) == Sent.round ||
-                kindOf(held.line) == Sent.heavy,
-          ),
-      'a read of the jobs alone and a line of a round were in flight at once',
     );
     for (final Listening listener in everyListener) {
       must(listener.wrongly.isEmpty, listener.wrongly.join('; '));
@@ -660,8 +633,6 @@ void main() {
       expect(sent[Sent.round], greaterThan(5000));
       expect(sent[Sent.heavy], greaterThan(500));
       expect(sent[Sent.edit], greaterThan(1500));
-      // A read alone asked for while a round runs or is about to is that round's, and is not sent.
-      expect(sent[Sent.jobsAlone], greaterThan(500));
       expect(refreshed[RefreshOutcome.readEverything], greaterThan(1500));
       expect(refreshed[RefreshOutcome.leftForBurst], insideABurst);
       expect(insideABurst, greaterThan(200));
@@ -884,69 +855,5 @@ void main() {
         expect(layers.value!.layers, hasLength(8));
       },
     );
-  });
-
-  group('a read of the jobs alone', () {
-    late Harness h;
-    final String oneFinished = entryOf(
-      recorded('jobline.line_first.2.batch'),
-      0,
-    );
-
-    setUp(() => h = Harness());
-
-    test(
-      'asked for while a round is in flight is that round\'s: it is not '
-      'sent, and the round\'s own read of the jobs applies the task',
-      () async {
-        final Calls project = Calls(h.document.project);
-        await settle();
-        h.transport.holdLines = true;
-        unawaited(h.document.refresh());
-        await settle();
-        unawaited(DocumentJobs.readAlone(h.document));
-        await settle();
-        expect(h.transport.held, hasLength(1), reason: 'the round alone');
-        // The engine finished the task before it answered the round, whose jobs read applies it for
-        // every read after it in the line.
-        h.engine
-          ..jobs(oneFinished)
-          ..project(recorded('facts2.ids_reuse.2.get_project'));
-        h.transport.answerHeld();
-        await settle();
-        expect(h.transport.held, isEmpty);
-        expect(h.rounds, hasLength(2));
-        expect(DocumentJobs.last(h.document)!.finishedIds, <String>['task:1']);
-        expect(h.document.project.value!.items.first.layerCount, 8);
-        expect(project.count, 2);
-      },
-    );
-
-    test('in flight as a round is asked for keeps the round\'s line back until '
-        'it was answered, and one that shows a finished task is followed by '
-        'one round more, queued behind that one', () async {
-      Calls(h.document.project);
-      await settle();
-      h.transport.holdLines = true;
-      unawaited(DocumentJobs.readAlone(h.document));
-      await settle();
-      unawaited(h.document.refresh());
-      await settle();
-      expect(h.transport.held.map((HeldLine held) => held.line), <String>[
-        jobsAloneLine,
-      ], reason: 'the round waits for the read alone');
-      h.engine.jobs(oneFinished);
-      h.transport.answerHeld();
-      await settle();
-      expect(h.transport.held, hasLength(1), reason: 'the round is in flight');
-      expect(h.rounds.last, <String>[...eagerReads, readProject]);
-      h.transport.answerHeld();
-      await settle();
-      expect(h.transport.held, hasLength(1), reason: 'the one it asked for');
-      h.transport.answerHeld();
-      await settle();
-      expect(h.transport.held, isEmpty);
-      expect(DocumentJobs.last(h.document)!.finishedIds, <String>['task:1']);
-    });
   });
 }

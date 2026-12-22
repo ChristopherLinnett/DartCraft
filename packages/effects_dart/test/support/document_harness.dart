@@ -88,11 +88,6 @@ final class Harness {
   }
 }
 
-/// The line a read of the jobs alone is, as the document sends it: a batch of the one call.
-const String jobsAloneLine =
-    '[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"command_run",'
-    '"arguments":{"id":"jobs.list","params":{}}}}]';
-
 /// The calls [line] makes, each as the tool's name and its arguments.
 List<String> callsOf(String line) {
   final Object? message = jsonDecode(line);

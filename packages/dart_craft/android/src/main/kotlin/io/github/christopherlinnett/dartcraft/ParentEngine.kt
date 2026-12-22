@@ -4,6 +4,7 @@ import android.view.Surface
 import com.sun.jna.Pointer
 import io.github.christopherlinnett.craftbridge.core.Engine
 import io.github.christopherlinnett.craftbridge.core.ProgressHandler
+import io.github.christopherlinnett.craftbridge.core.TaskHandler
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.NativeReply
 import io.github.christopherlinnett.craftbridge.ffi.core.Presented
@@ -63,6 +64,8 @@ private open class ParentEngine(
     ): FrameBytes = engine.frame(params, format)
 
     override val gpuPreview = EnginePreview(ParentGpuCalls(engine))
+
+    override suspend fun listenForTasks(handler: TaskHandler?) = engine.listenForTasks(handler)
 }
 
 /** The parent's preview calls, always with the composition's alpha carried premultiplied. */
