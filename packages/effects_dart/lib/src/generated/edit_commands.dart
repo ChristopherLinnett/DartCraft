@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 import 'edit_history_commands.dart';
@@ -26,7 +27,7 @@ final class EditCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> clear({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.clear', <String, Object?>{
     EditClearKeys.layers: layers,
@@ -40,7 +41,7 @@ final class EditCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep clearStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.clear', <String, Object?>{
     EditClearKeys.layers: layers,
@@ -55,7 +56,7 @@ final class EditCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> copy({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.copy', <String, Object?>{
     EditCopyKeys.layers: layers,
@@ -69,7 +70,7 @@ final class EditCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep copyStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.copy', <String, Object?>{
     EditCopyKeys.layers: layers,
@@ -114,7 +115,7 @@ final class EditCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> copyWithPropertyLinks({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -131,7 +132,7 @@ final class EditCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep copyWithPropertyLinksStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'edit.copyWithPropertyLinks',
@@ -148,7 +149,7 @@ final class EditCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> copyWithRelativePropertyLinks({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -165,7 +166,7 @@ final class EditCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep copyWithRelativePropertyLinksStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'edit.copyWithRelativePropertyLinks',
@@ -182,7 +183,7 @@ final class EditCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> cut({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.cut', <String, Object?>{
     EditCutKeys.layers: layers,
@@ -196,7 +197,7 @@ final class EditCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep cutStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.cut', <String, Object?>{
     EditCutKeys.layers: layers,
@@ -242,7 +243,7 @@ final class EditCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> duplicate({
-    Object? layers,
+    List<ItemReference>? layers,
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -264,7 +265,7 @@ final class EditCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep duplicateStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.duplicate', <String, Object?>{
@@ -281,7 +282,7 @@ final class EditCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> extractWorkArea({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -298,7 +299,7 @@ final class EditCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep extractWorkAreaStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.extractWorkArea', <String, Object?>{
     EditExtractWorkAreaKeys.layers: layers,
@@ -337,7 +338,7 @@ final class EditCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> label({
     required Object label,
-    Object? layers,
+    List<ItemReference>? layers,
     Object? keys,
     Object? target,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -360,7 +361,7 @@ final class EditCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep labelStep({
     required Object label,
-    Object? layers,
+    List<ItemReference>? layers,
     Object? keys,
     Object? target,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -380,7 +381,7 @@ final class EditCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> liftWorkArea({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -397,7 +398,7 @@ final class EditCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep liftWorkAreaStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.liftWorkArea', <String, Object?>{
     EditLiftWorkAreaKeys.layers: layers,
@@ -762,7 +763,7 @@ final class EditCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> splitLayer({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -779,7 +780,7 @@ final class EditCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep splitLayerStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.splitLayer', <String, Object?>{
     EditSplitLayerKeys.layers: layers,

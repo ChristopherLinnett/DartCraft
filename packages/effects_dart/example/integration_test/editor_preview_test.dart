@@ -156,7 +156,7 @@ void main() {
         (((walkerReply! as Map<String, Object?>)['layer'])! as num).toInt();
     await answered(
       engine.prop.addKey(
-        layer: walker,
+        layer: ItemReference.id(walker),
         path: positionPath,
         time: 0,
         value: <double>[-120, height / 2],
@@ -165,7 +165,7 @@ void main() {
     );
     await answered(
       engine.prop.addKey(
-        layer: walker,
+        layer: ItemReference.id(walker),
         path: positionPath,
         time: lastFrame,
         value: <double>[width + 120, height / 2],

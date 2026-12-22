@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.0
+
+- Built against CraftBridge `339724981905`, moved from `7a83ac3e56cd`. The API surface changed: 0 added, 0 removed, 328 changed, 324 breaking; the next release is a major version.
+- A key the engine resolves as a layer or a composition is typed as a reference, as the facade model now types it: 322 keys of 307 commands, `layer` and `comp` an `ItemReference` and `layers` a `List<ItemReference>` (and alike `camera` of `camera.linkFocusToLayer` and `camera.setFocusToLayer`, `item` of `footage.overlayEdit` and `footage.rippleInsertEdit`, and `items` of `project.setComment` and `project.setLabel`), in each call and its step, where each took an `Object`. A call that passed an id passes `ItemReference.id(id)`, and one that passed a list of ids a list of those, which sends the same JSON. The controllers take their layers and compositions by id as before.
+
 ## 0.16.0
 
 - Built against CraftBridge `7a83ac3e56cd`, moved from `dd4529de7209`. The API surface changed: 50 added, 2 removed, 60 changed, 13 breaking; the next release is a major version.

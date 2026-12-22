@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 import 'mask_feather_point_commands.dart';
@@ -241,7 +242,7 @@ final class MaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> interpolate({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Object? times,
     Object? keyframeRate,
@@ -296,7 +297,7 @@ final class MaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep interpolateStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Object? times,
     Object? keyframeRate,
@@ -475,7 +476,7 @@ final class MaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> new_({
-    Object? layer,
+    ItemReference? layer,
     required Object vertices,
     Object? inTangents,
     Object? outTangents,
@@ -504,7 +505,7 @@ final class MaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep newStep({
-    Object? layer,
+    ItemReference? layer,
     required Object vertices,
     Object? inTangents,
     Object? outTangents,
@@ -530,7 +531,7 @@ final class MaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> remove({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'mask.remove', <String, Object?>{
@@ -547,7 +548,7 @@ final class MaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeStep({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.remove', <String, Object?>{
@@ -564,7 +565,7 @@ final class MaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removeAll({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -581,7 +582,7 @@ final class MaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeAllStep({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.removeAll', <String, Object?>{
     MaskRemoveAllKeys.layer: layer,
@@ -644,7 +645,7 @@ final class MaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setClosed({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Object? closed,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -669,7 +670,7 @@ final class MaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setClosedStep({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Object? closed,
     Map<String, Object?> extra = const <String, Object?>{},

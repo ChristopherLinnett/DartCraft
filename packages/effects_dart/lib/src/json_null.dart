@@ -27,7 +27,7 @@ final class JsonNull implements JsonRepresentable {
 /// // Point a Set Matte effect at no layer. The engine refuses the same call with no `value` at
 /// // all as missing `value`, and an undo gives the layer back.
 /// await engine.prop.set_(
-///   layer: 28,
+///   layer: const ItemReference.id(28),
 ///   path: 'effects/#1/takeMatteFromLayer',
 ///   value: jsonNull,
 /// );

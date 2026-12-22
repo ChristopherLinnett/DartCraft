@@ -185,8 +185,8 @@ final class FootageCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> overlayEdit({
-    Object? item,
-    Object? comp,
+    ItemReference? item,
+    ItemReference? comp,
     num? in_,
     num? out,
     Object? at,
@@ -216,8 +216,8 @@ final class FootageCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep overlayEditStep({
-    Object? item,
-    Object? comp,
+    ItemReference? item,
+    ItemReference? comp,
     num? in_,
     num? out,
     Object? at,
@@ -313,8 +313,8 @@ final class FootageCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> rippleInsertEdit({
-    Object? item,
-    Object? comp,
+    ItemReference? item,
+    ItemReference? comp,
     num? in_,
     num? out,
     Object? at,
@@ -344,8 +344,8 @@ final class FootageCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep rippleInsertEditStep({
-    Object? item,
-    Object? comp,
+    ItemReference? item,
+    ItemReference? comp,
     num? in_,
     num? out,
     Object? at,

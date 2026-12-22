@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -26,7 +27,7 @@ final class CompVrCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> createEnvironment({
-    Object? comp,
+    ItemReference? comp,
     Object? size,
     Vec3? position,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -51,7 +52,7 @@ final class CompVrCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep createEnvironmentStep({
-    Object? comp,
+    ItemReference? comp,
     Object? size,
     Vec3? position,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -102,7 +103,7 @@ final class CompVrCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> extractCubemap({
-    Object? comp,
+    ItemReference? comp,
     Object? faceSize,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -124,7 +125,7 @@ final class CompVrCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep extractCubemapStep({
-    Object? comp,
+    ItemReference? comp,
     Object? faceSize,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.vr.extractCubemap', <String, Object?>{

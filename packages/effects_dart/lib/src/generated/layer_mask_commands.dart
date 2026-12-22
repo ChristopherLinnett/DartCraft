@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -26,7 +27,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> featherFalloff({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     required LayerMaskFeatherFalloffMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -51,7 +52,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep featherFalloffStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     required LayerMaskFeatherFalloffMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -105,7 +106,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> invert({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -130,7 +131,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep invertStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -151,7 +152,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> lock({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -176,7 +177,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep lockStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -196,7 +197,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> lockOthers({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -218,7 +219,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep lockOthersStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.lockOthers', <String, Object?>{
@@ -237,7 +238,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> mode({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     required LayerMaskModeMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -262,7 +263,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep modeStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     required LayerMaskModeMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -283,7 +284,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> motionBlur({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     required LayerMaskMotionBlurMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -308,7 +309,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep motionBlurStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     required LayerMaskMotionBlurMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -328,7 +329,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> remove({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -350,7 +351,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.remove', <String, Object?>{
@@ -367,7 +368,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removeAll({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -384,7 +385,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeAllStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.removeAll', <String, Object?>{
     LayerMaskRemoveAllKeys.layers: layers,
@@ -400,7 +401,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> reset({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -422,7 +423,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep resetStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.reset', <String, Object?>{
@@ -439,7 +440,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> selectNext({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -456,7 +457,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep selectNextStep({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.selectNext', <String, Object?>{
     LayerMaskSelectNextKeys.layer: layer,
@@ -471,7 +472,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> selectPrevious({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -488,7 +489,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep selectPreviousStep({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'layer.mask.selectPrevious',
@@ -609,7 +610,7 @@ final class LayerMaskCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> unlockAll({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -626,7 +627,7 @@ final class LayerMaskCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep unlockAllStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.unlockAll', <String, Object?>{
     LayerMaskUnlockAllKeys.layers: layers,

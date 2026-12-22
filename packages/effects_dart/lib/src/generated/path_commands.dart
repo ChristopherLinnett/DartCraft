@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -27,8 +28,8 @@ final class PathCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> convertToBezier({
-    Object? layer,
-    Object? layers,
+    ItemReference? layer,
+    List<ItemReference>? layers,
     Object? mask,
     Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -55,8 +56,8 @@ final class PathCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep convertToBezierStep({
-    Object? layer,
-    Object? layers,
+    ItemReference? layer,
+    List<ItemReference>? layers,
     Object? mask,
     Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -188,7 +189,7 @@ final class PathCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> rotoBezier({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -213,7 +214,7 @@ final class PathCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep rotoBezierStep({
-    Object? layer,
+    ItemReference? layer,
     Object? mask,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},

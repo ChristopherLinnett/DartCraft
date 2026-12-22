@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -25,7 +26,7 @@ final class MarkersCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> convert({
-    Object? layer,
+    ItemReference? layer,
     Object? index,
     Object? at,
     Object? toLayer,
@@ -53,7 +54,7 @@ final class MarkersCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep convertStep({
-    Object? layer,
+    ItemReference? layer,
     Object? index,
     Object? at,
     Object? toLayer,
@@ -76,7 +77,7 @@ final class MarkersCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> delete({
-    Object? layer,
+    ItemReference? layer,
     Object? index,
     Object? at,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -101,7 +102,7 @@ final class MarkersCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep deleteStep({
-    Object? layer,
+    ItemReference? layer,
     Object? index,
     Object? at,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -120,7 +121,7 @@ final class MarkersCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> list({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -137,7 +138,7 @@ final class MarkersCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep listStep({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('markers.list', <String, Object?>{
     MarkersListKeys.layer: layer,
@@ -154,7 +155,7 @@ final class MarkersCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> nested({
     required Object layer,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -176,7 +177,7 @@ final class MarkersCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep nestedStep({
     required Object layer,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('markers.nested', <String, Object?>{
     MarkersNestedKeys.layer: layer,
@@ -204,7 +205,7 @@ final class MarkersCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> set_({
-    Object? layer,
+    ItemReference? layer,
     Object? index,
     Object? at,
     Object? new_,
@@ -254,7 +255,7 @@ final class MarkersCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setStep({
-    Object? layer,
+    ItemReference? layer,
     Object? index,
     Object? at,
     Object? new_,

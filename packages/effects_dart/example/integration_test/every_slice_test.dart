@@ -91,7 +91,9 @@ void main() {
     await agreeing(slices, core, 'both depths held');
 
     await answered(
-      document.engine.edit.clear(layers: <int>[layer]),
+      document.engine.edit.clear(
+        layers: <ItemReference>[ItemReference.id(layer)],
+      ),
       'the layer, deleted',
     );
     final EngineAnswers gone = await agreeing(

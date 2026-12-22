@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -25,7 +26,7 @@ final class PathsCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> nullsFollowPoints({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? pins,
@@ -53,7 +54,7 @@ final class PathsCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep nullsFollowPointsStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? pins,
@@ -77,7 +78,7 @@ final class PathsCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> pointsFollowNulls({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? pins,
@@ -105,7 +106,7 @@ final class PathsCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep pointsFollowNullsStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? pins,
@@ -129,7 +130,7 @@ final class PathsCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> tracePath({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     bool? loop,
@@ -157,7 +158,7 @@ final class PathsCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep tracePathStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     bool? loop,

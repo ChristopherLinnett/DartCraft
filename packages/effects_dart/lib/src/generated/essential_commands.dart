@@ -25,7 +25,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addComment({
-    Object? comp,
+    ItemReference? comp,
     Object? text,
     Object? group,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -50,7 +50,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addCommentStep({
-    Object? comp,
+    ItemReference? comp,
     Object? text,
     Object? group,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -71,7 +71,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addGroup({
-    Object? comp,
+    ItemReference? comp,
     Object? name,
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -96,7 +96,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addGroupStep({
-    Object? comp,
+    ItemReference? comp,
     Object? name,
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -117,7 +117,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addMedia({
-    required Object layer,
+    required ItemReference layer,
     Object? name,
     Object? group,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -142,7 +142,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addMediaStep({
-    required Object layer,
+    required ItemReference layer,
     Object? name,
     Object? group,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -165,7 +165,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addMirror({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Object? name,
     Object? group,
@@ -196,7 +196,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addMirrorStep({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Object? name,
     Object? group,
@@ -227,8 +227,8 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addProperty({
-    Object? comp,
-    Object? layer,
+    ItemReference? comp,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? name,
@@ -270,8 +270,8 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addPropertyStep({
-    Object? comp,
-    Object? layer,
+    ItemReference? comp,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? name,
@@ -304,7 +304,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> canAdd({
-    required Object layer,
+    required ItemReference layer,
     Object? path,
     Object? prop,
     Object? as_,
@@ -332,7 +332,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep canAddStep({
-    required Object layer,
+    required ItemReference layer,
     Object? path,
     Object? prop,
     Object? as_,
@@ -491,7 +491,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> linkProperty({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Object? layer,
     Object? path,
@@ -522,7 +522,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep linkPropertyStep({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Object? layer,
     Object? path,
@@ -546,7 +546,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> list({
-    Object? comp,
+    ItemReference? comp,
     bool? supported,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -568,7 +568,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep listStep({
-    Object? comp,
+    ItemReference? comp,
     bool? supported,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.list', <String, Object?>{
@@ -588,7 +588,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> move({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Object? group,
     Object? index,
@@ -616,7 +616,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep moveStep({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Object? group,
     Object? index,
@@ -684,7 +684,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> remove({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -706,7 +706,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeStep({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.remove', <String, Object?>{
@@ -725,7 +725,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> rename({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -750,7 +750,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep renameStep({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -870,7 +870,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setName({
-    Object? comp,
+    ItemReference? comp,
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -892,7 +892,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setNameStep({
-    Object? comp,
+    ItemReference? comp,
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.setName', <String, Object?>{
@@ -909,7 +909,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setPrimary({
-    required Object comp,
+    required ItemReference comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -926,7 +926,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setPrimaryStep({
-    required Object comp,
+    required ItemReference comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.setPrimary', <String, Object?>{
     EssentialSetPrimaryKeys.comp: comp,
@@ -1009,7 +1009,7 @@ final class EssentialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> unlinkProperty({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Object? layer,
     Object? path,
@@ -1040,7 +1040,7 @@ final class EssentialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep unlinkPropertyStep({
-    Object? comp,
+    ItemReference? comp,
     required Object control,
     Object? layer,
     Object? path,

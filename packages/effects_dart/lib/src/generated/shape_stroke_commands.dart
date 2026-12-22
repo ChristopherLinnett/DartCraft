@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -32,7 +33,7 @@ final class ShapeStrokeCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> taper({
-    Object? layer,
+    ItemReference? layer,
     Object? prop,
     ShapeStrokeTaperUnits? units,
     Object? startLength,
@@ -75,7 +76,7 @@ final class ShapeStrokeCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep taperStep({
-    Object? layer,
+    ItemReference? layer,
     Object? prop,
     ShapeStrokeTaperUnits? units,
     Object? startLength,
@@ -112,7 +113,7 @@ final class ShapeStrokeCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> wave({
-    Object? layer,
+    ItemReference? layer,
     Object? prop,
     num? amount,
     ShapeStrokeWaveUnits? units,
@@ -149,7 +150,7 @@ final class ShapeStrokeCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep waveStep({
-    Object? layer,
+    ItemReference? layer,
     Object? prop,
     num? amount,
     ShapeStrokeWaveUnits? units,

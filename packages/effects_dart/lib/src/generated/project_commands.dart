@@ -280,7 +280,7 @@ final class ProjectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setComment({
-    Object? items,
+    List<ItemReference>? items,
     required Object comment,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -302,7 +302,7 @@ final class ProjectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setCommentStep({
-    Object? items,
+    List<ItemReference>? items,
     required Object comment,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.setComment', <String, Object?>{
@@ -320,7 +320,7 @@ final class ProjectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setLabel({
-    Object? items,
+    List<ItemReference>? items,
     required ItemReference label,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -342,7 +342,7 @@ final class ProjectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setLabelStep({
-    Object? items,
+    List<ItemReference>? items,
     required ItemReference label,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.setLabel', <String, Object?>{

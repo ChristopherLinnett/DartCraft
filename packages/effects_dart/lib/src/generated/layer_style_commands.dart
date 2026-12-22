@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -75,7 +76,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> bevelEmboss({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -97,7 +98,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep bevelEmbossStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.bevelEmboss', <String, Object?>{
@@ -115,7 +116,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> colorOverlay({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -137,7 +138,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep colorOverlayStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
@@ -190,7 +191,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> dropShadow({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -212,7 +213,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep dropShadowStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.dropShadow', <String, Object?>{
@@ -232,7 +233,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> globalLight({
-    Object? comp,
+    ItemReference? comp,
     num? angle,
     Object? altitude,
     num? time,
@@ -260,7 +261,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep globalLightStep({
-    Object? comp,
+    ItemReference? comp,
     num? angle,
     Object? altitude,
     num? time,
@@ -282,7 +283,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> gradientOverlay({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -304,7 +305,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep gradientOverlayStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
@@ -326,7 +327,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> innerGlow({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -348,7 +349,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep innerGlowStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.innerGlow', <String, Object?>{
@@ -366,7 +367,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> innerShadow({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -388,7 +389,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep innerShadowStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.innerShadow', <String, Object?>{
@@ -405,7 +406,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> list({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -422,7 +423,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep listStep({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.list', <String, Object?>{
     LayerStyleListKeys.layer: layer,
@@ -478,7 +479,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> outerGlow({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -500,7 +501,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep outerGlowStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.outerGlow', <String, Object?>{
@@ -518,7 +519,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> remove({
-    Object? layer,
+    ItemReference? layer,
     required Object style,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -540,7 +541,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeStep({
-    Object? layer,
+    ItemReference? layer,
     required Object style,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.remove', <String, Object?>{
@@ -557,7 +558,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removeAll({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -574,7 +575,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeAllStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.removeAll', <String, Object?>{
     LayerStyleRemoveAllKeys.layers: layers,
@@ -590,7 +591,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> satin({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -612,7 +613,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep satinStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.satin', <String, Object?>{
@@ -630,7 +631,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> showAll({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -652,7 +653,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep showAllStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.showAll', <String, Object?>{
@@ -670,7 +671,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stroke({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -692,7 +693,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep strokeStep({
-    Object? layers,
+    List<ItemReference>? layers,
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.stroke', <String, Object?>{
@@ -711,7 +712,7 @@ final class LayerStyleCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> toggle({
-    Object? layer,
+    ItemReference? layer,
     required Object style,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -736,7 +737,7 @@ final class LayerStyleCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep toggleStep({
-    Object? layer,
+    ItemReference? layer,
     required Object style,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},

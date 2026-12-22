@@ -299,7 +299,10 @@ void main() {
     // The layer's own time is not the composition's, so a keyframe is at one time on each.
     const double layerStart = 0.5;
     await answered(
-      engine.layer.timing(layers: <int>[inspected.layer], start: layerStart),
+      engine.layer.timing(
+        layers: <ItemReference>[ItemReference.id(inspected.layer)],
+        start: layerStart,
+      ),
       'the timing set',
     );
     final Finder cell = inspected.inView(opacityPath, find.byType(NumberCell));
@@ -356,7 +359,7 @@ void main() {
       try {
         await answered(
           engine.prop.set_(
-            layer: inspected.layer,
+            layer: ItemReference.id(inspected.layer),
             path: opacityPath,
             value: text,
             extra: <String, Object?>{
@@ -463,7 +466,7 @@ void main() {
     // Dragged over the other, it stays before it and goes on as it did, at an ease of its own.
     await answered(
       engine.keys.setEase(
-        layer: inspected.layer,
+        layer: ItemReference.id(inspected.layer),
         path: opacityPath,
         time: moved.first - layerStart,
         side: KeysSetEaseSide.out,
@@ -736,7 +739,7 @@ void main() {
       const String rotation = 'transform/rotation';
       await answered(
         engine.prop.setExpression(
-          layer: inspected.layer,
+          layer: ItemReference.id(inspected.layer),
           path: rotation,
           expression: 'value + 45',
         ),
@@ -753,7 +756,7 @@ void main() {
       expect(await inspected.valueOf(rotation), 5);
       await answered(
         engine.prop.setExpression(
-          layer: inspected.layer,
+          layer: ItemReference.id(inspected.layer),
           path: rotation,
           expression: 'nothing(',
         ),

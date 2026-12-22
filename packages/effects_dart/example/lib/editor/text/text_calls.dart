@@ -130,7 +130,7 @@ Future<String?> writeText(
   if (row.error.value case final CraftException failure) throw failure;
   if (row.value == null) throw const Gone('its layer is not there any more');
   await document.engine.layer.setText(
-    layer: layer,
+    layer: ItemReference.id(layer),
     text: text,
     extra: <String, Object?>{
       EffectsEngine.compositionKey: ItemReference.id(comp),

@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -30,7 +31,7 @@ final class MaskFeatherPointCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> add({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Object? segment,
     Object? t,
@@ -67,7 +68,7 @@ final class MaskFeatherPointCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addStep({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Object? segment,
     Object? t,
@@ -95,7 +96,7 @@ final class MaskFeatherPointCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> list({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -117,7 +118,7 @@ final class MaskFeatherPointCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep listStep({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.featherPoint.list', <String, Object?>{
@@ -137,7 +138,7 @@ final class MaskFeatherPointCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> remove({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Object? index,
     Object? all,
@@ -165,7 +166,7 @@ final class MaskFeatherPointCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeStep({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     Object? index,
     Object? all,
@@ -196,7 +197,7 @@ final class MaskFeatherPointCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> set_({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     required Object index,
     Object? segment,
@@ -242,7 +243,7 @@ final class MaskFeatherPointCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setStep({
-    Object? layer,
+    ItemReference? layer,
     required Object mask,
     required Object index,
     Object? segment,

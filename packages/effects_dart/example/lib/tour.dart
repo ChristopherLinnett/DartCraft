@@ -14,24 +14,28 @@ Future<void> tour(EffectsEngine engine, void Function(String line) say) async {
   // duration and the colour are here, and any JSON value where it does not.
   // `new` is a word Dart keeps to itself, so that method is spelled `new_`.
   //
-  // Each of these two commands answers the id of what it made, and the id is
-  // how to name it from then on. A name is not: the engine gives a new layer
-  // another name when the one asked for is taken.
-  final int comp = valueIn<int>(
-    await engine.comp.new_(
-      name: 'Title card',
-      width: 1920,
-      height: 1080,
-      duration: 10,
+  // Each of these two commands answers the id of what it made, and a reference
+  // by that id is how to name it from then on. A name is not: the engine gives
+  // a new layer another name when the one asked for is taken.
+  final ItemReference comp = ItemReference.id(
+    valueIn<int>(
+      await engine.comp.new_(
+        name: 'Title card',
+        width: 1920,
+        height: 1080,
+        duration: 10,
+      ),
+      'comp',
     ),
-    'comp',
   );
-  final int layer = valueIn<int>(
-    await engine.layer.newSolid(
-      name: 'Backdrop',
-      color: const HexColor('#102030'),
+  final ItemReference layer = ItemReference.id(
+    valueIn<int>(
+      await engine.layer.newSolid(
+        name: 'Backdrop',
+        color: const HexColor('#102030'),
+      ),
+      'layer',
     ),
-    'layer',
   );
   final Object? made = await engine.comp.info(comp: comp);
   say(
@@ -66,12 +70,12 @@ Future<void> tour(EffectsEngine engine, void Function(String line) say) async {
 
   // A command that acts in the composition it is given takes it as `comp`, by
   // its id here, and acts in the active composition when it is left out.
-  await engine.layer.addMask(layer: layer, comp: ItemReference.id(comp));
+  await engine.layer.addMask(layer: layer, comp: comp);
   say('masked the layer again, naming its composition');
 
   // What the engine refuses reaches the caller as the exception of its kind.
   try {
-    await engine.layer.addMask(layer: absentLayer);
+    await engine.layer.addMask(layer: const ItemReference.id(absentLayer));
   } on NotFoundException catch (refusal) {
     say('make the layer first: ${refusal.message}');
   }

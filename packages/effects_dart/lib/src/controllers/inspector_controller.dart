@@ -100,7 +100,7 @@ final class InspectorController extends DocumentController {
     required Object? value,
   }) async => _valueSet(
     await engine.prop.set_(
-      layer: layer,
+      layer: ItemReference.id(layer),
       path: path,
       value: value ?? jsonNull,
       extra: inComposition(composition),
@@ -131,7 +131,7 @@ final class InspectorController extends DocumentController {
       from: from,
       send: (Object value) async {
         await engine.prop.set_(
-          layer: layer,
+          layer: ItemReference.id(layer),
           path: path,
           value: value,
           merge: undoStep,
@@ -165,7 +165,7 @@ final class InspectorController extends DocumentController {
     final ReplyValue reply = ReplyValue(
       EngineCommandIds.propAddKey,
       await engine.prop.addKey(
-        layer: layer,
+        layer: ItemReference.id(layer),
         path: path,
         time: time,
         // Always said: the engine answers where the keyframe is only to a call that names the
@@ -334,7 +334,7 @@ final class InspectorController extends DocumentController {
     required int index,
   }) async {
     await engine.effect.reorder(
-      layer: layer,
+      layer: ItemReference.id(layer),
       effect: effect,
       index: index,
       extra: inComposition(composition),
@@ -372,7 +372,7 @@ final class InspectorController extends DocumentController {
     required String expression,
   }) async => _expressionAnswer(
     await engine.prop.setExpression(
-      layer: layer,
+      layer: ItemReference.id(layer),
       path: path,
       expression: expression,
       comp: ItemReference.id(composition),
@@ -395,7 +395,7 @@ final class InspectorController extends DocumentController {
     required bool enabled,
   }) async => _expressionAnswer(
     await engine.prop.setExpression(
-      layer: layer,
+      layer: ItemReference.id(layer),
       path: path,
       enabled: enabled,
       comp: ItemReference.id(composition),
@@ -420,7 +420,7 @@ final class InspectorController extends DocumentController {
     ReplyValue(
       EngineCommandIds.keysSet,
       await engine.keys.set_(
-        layer: layer,
+        layer: ItemReference.id(layer),
         path: path,
         time: from,
         newTime: to,

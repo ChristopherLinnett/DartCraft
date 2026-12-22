@@ -67,7 +67,7 @@ final class TimelineController extends DocumentController {
   }) async {
     requireExactlyOne('move', <String, Object?>{'by': by, 'to': to});
     await engine.layer.timing(
-      layers: layers,
+      layers: _byId(layers),
       delta: by,
       start: to,
       comp: ItemReference.id(composition),
@@ -99,7 +99,7 @@ final class TimelineController extends DocumentController {
       'outBy': outBy,
     });
     await engine.layer.timing(
-      layers: layers,
+      layers: _byId(layers),
       in_: inPoint,
       out: outPoint,
       inDelta: inBy,
@@ -129,7 +129,7 @@ final class TimelineController extends DocumentController {
     final Object? reply = await engine.engine.batch(
       steps: <RunStep>[
         CompCommands.openStep(comp: ItemReference.id(composition)),
-        EditCommands.splitLayerStep(layers: layers),
+        EditCommands.splitLayerStep(layers: _byId(layers)),
       ],
       label: splitStepName,
     );
@@ -159,7 +159,7 @@ final class TimelineController extends DocumentController {
       'to': to,
     });
     await engine.layer.arrange(
-      layers: layers,
+      layers: _byId(layers),
       // The generated call takes a direction always, and the engine reads it only when it is
       // given neither a place nor a layer to go above.
       to: to ?? LayerArrangeTo.front,
@@ -199,7 +199,7 @@ final class TimelineController extends DocumentController {
       String undoStep,
     ) async {
       await engine.layer.timing(
-        layers: layers,
+        layers: _byId(layers),
         delta: (frames - taken) / frameRate,
         merge: undoStep,
         comp: ItemReference.id(composition),
@@ -330,7 +330,7 @@ final class TimelineController extends DocumentController {
         // or its step: the two take the same keys, so both are given them here, once.
         R moved<R>(
           R Function({
-            Object? layers,
+            List<ItemReference>? layers,
             Object? inDelta,
             Object? outDelta,
             Object? merge,
@@ -340,7 +340,7 @@ final class TimelineController extends DocumentController {
           List<int> ids,
           double seconds,
         ) => command(
-          layers: ids,
+          layers: _byId(ids),
           inDelta: inPoints ? seconds : null,
           outDelta: inPoints ? null : seconds,
           merge: undoStep,
@@ -385,4 +385,8 @@ final class TimelineController extends DocumentController {
   /// times.
   static int _frames(double seconds, double frameRate) =>
       (seconds * frameRate).round();
+
+  /// The layers of [ids], each named by its id, as the engine's keys of layers take them.
+  static List<ItemReference> _byId(List<int> ids) =>
+      ids.map(ItemReference.id).toList();
 }

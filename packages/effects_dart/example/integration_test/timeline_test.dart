@@ -452,11 +452,17 @@ void main() {
             'the blur applied to the layer Keys',
           );
           await answered(
-            engine.layer.timing(layers: <int>[id('Early')], delta: -1),
+            engine.layer.timing(
+              layers: <ItemReference>[ItemReference.id(id('Early'))],
+              delta: -1,
+            ),
             'the layer Early moved a second earlier',
           );
           await answered(
-            engine.layer.timing(layers: <int>[id('Late')], in_: 7),
+            engine.layer.timing(
+              layers: <ItemReference>[ItemReference.id(id('Late'))],
+              in_: 7,
+            ),
             'the layer Late begun at 7 s',
           );
           for (final (String name, LayerSetSwitchSwitch on)
@@ -466,7 +472,7 @@ void main() {
               ]) {
             await answered(
               engine.layer.setSwitch(
-                layers: <int>[id(name)],
+                layers: <ItemReference>[ItemReference.id(id(name))],
                 switch_: on,
                 value: true,
               ),
@@ -475,7 +481,7 @@ void main() {
           }
           await answered(
             engine.layer.precompose(
-              layers: <int>[id('Nested')],
+              layers: <ItemReference>[ItemReference.id(id('Nested'))],
               name: 'Nested',
             ),
             'the layer Nested precomposed',
@@ -640,7 +646,9 @@ void main() {
           );
           await answered(
             document.engine.layer.timing(
-              layers: <int>[layers.layers.single.id],
+              layers: <ItemReference>[
+                ItemReference.id(layers.layers.single.id),
+              ],
               in_: 2,
               out: 8,
             ),
@@ -742,7 +750,7 @@ void main() {
           );
           await answered(
             document.engine.layer.timing(
-              layers: <int>[layers.layers.first.id],
+              layers: <ItemReference>[ItemReference.id(layers.layers.first.id)],
               in_: 4,
               out: 6,
             ),

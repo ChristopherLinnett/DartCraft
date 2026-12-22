@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 import 'roto_model_commands.dart';
@@ -62,7 +63,7 @@ final class RotoCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> clearStrokes({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? frame,
     Object? kind,
@@ -93,7 +94,7 @@ final class RotoCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep clearStrokesStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? frame,
     Object? kind,
@@ -118,7 +119,7 @@ final class RotoCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> freeze({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -138,7 +139,7 @@ final class RotoCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep freezeStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -263,7 +264,7 @@ final class RotoCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> propagate({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     RotoPropagateDirection? direction,
     Object? to,
@@ -294,7 +295,7 @@ final class RotoCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep propagateStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     RotoPropagateDirection? direction,
     Object? to,
@@ -320,7 +321,7 @@ final class RotoCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> span({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? start,
     Object? end,
@@ -343,7 +344,7 @@ final class RotoCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep spanStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? start,
     Object? end,
@@ -429,7 +430,7 @@ final class RotoCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stroke({
-    Object? layer,
+    ItemReference? layer,
     RotoStrokeKind? kind,
     required Object points,
     Object? frame,
@@ -461,7 +462,7 @@ final class RotoCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep strokeStep({
-    Object? layer,
+    ItemReference? layer,
     RotoStrokeKind? kind,
     required Object points,
     Object? frame,
@@ -489,7 +490,7 @@ final class RotoCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> unfreeze({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
@@ -507,7 +508,7 @@ final class RotoCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep unfreezeStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.unfreeze', <String, Object?>{

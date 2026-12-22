@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -26,7 +27,7 @@ final class MotionCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> sketch({
-    Object? layer,
+    ItemReference? layer,
     required Object points,
     Object? start,
     Object? captureSpeed,
@@ -53,7 +54,7 @@ final class MotionCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep sketchStep({
-    Object? layer,
+    ItemReference? layer,
     required Object points,
     Object? start,
     Object? captureSpeed,

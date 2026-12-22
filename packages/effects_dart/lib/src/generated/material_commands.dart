@@ -25,7 +25,7 @@ final class MaterialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> duplicateAssign({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -42,7 +42,7 @@ final class MaterialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep duplicateAssignStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'material.duplicateAssign',
@@ -60,7 +60,7 @@ final class MaterialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> reset({
-    Object? layers,
+    List<ItemReference>? layers,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -82,7 +82,7 @@ final class MaterialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep resetStep({
-    Object? layers,
+    List<ItemReference>? layers,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('material.reset', <String, Object?>{
@@ -99,7 +99,7 @@ final class MaterialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> revealSource({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -116,7 +116,7 @@ final class MaterialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep revealSourceStep({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('material.revealSource', <String, Object?>{
     MaterialRevealSourceKeys.layer: layer,
@@ -146,7 +146,7 @@ final class MaterialCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> set_({
-    Object? layers,
+    List<ItemReference>? layers,
     Object? time,
     MaterialSetCastsShadows? castsShadows,
     MaterialSetAcceptsShadows? acceptsShadows,
@@ -206,7 +206,7 @@ final class MaterialCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Object? time,
     MaterialSetCastsShadows? castsShadows,
     MaterialSetAcceptsShadows? acceptsShadows,
