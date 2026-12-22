@@ -846,6 +846,7 @@ void main() {
     );
 
     test('each is refused after a dispose, with nothing asked', () async {
+      final int lines = rig.host.mcpLines.length;
       c
         ..dispose()
         ..dispose();
@@ -868,7 +869,7 @@ void main() {
         );
       }
       expect(rig.asked, isEmpty);
-      expect(rig.host.mcpLines, isEmpty);
+      expect(rig.host.mcpLines, hasLength(lines));
     });
   });
 
@@ -1114,12 +1115,13 @@ void main() {
     test(
       'asks for one read of its own, and for one round to follow it by',
       () async {
+        final int before = rig.host.mcpLines.length;
         rig.round = Completer<void>();
         final List<List<String>> lines = <List<String>>[];
         await c.play();
         rig.round!.complete();
         await pumpEventQueue();
-        for (final McpCall call in rig.host.mcpLines) {
+        for (final McpCall call in rig.host.mcpLines.skip(before)) {
           lines.add(<String>[
             for (final Object? one in jsonDecode(call.line) as List<Object?>)
               ((one! as Map<String, Object?>)['params']!
@@ -1270,6 +1272,9 @@ final class Rig {
       ..onPreviewEnd((_) {});
     craft = await CraftEngine.start('effects');
     document = EffectsDocument(CoreTransport(craft));
+    // A document's first word of its engine's tasks, `TasksMissed` as it listens, asks for a round:
+    // it is read here, so that each test begins with the document quiet.
+    await document.refresh();
     preview = await PreviewController.create(
       craft,
       pixelSize: const Size(640, 480),

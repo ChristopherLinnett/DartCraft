@@ -1208,6 +1208,49 @@ struct PreviewEventMessage: Hashable, CustomStringConvertible {
   }
 }
 
+/// One word an engine said of its background tasks, naming the engine by its handle: a task that landed, with the
+/// record the engine keeps of it as UTF-8 JSON, or, with no record, that tasks may have landed untold.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct TaskEventMessage: Hashable, CustomStringConvertible {
+  var handle: Int64
+  var landed: FlutterStandardTypedData? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> TaskEventMessage? {
+    let handle = pigeonVar_list[0] as! Int64
+    let landed: FlutterStandardTypedData? = nilOrValue(pigeonVar_list[1])
+
+    return TaskEventMessage(
+      handle: handle,
+      landed: landed
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      handle,
+      landed,
+    ]
+  }
+  static func == (lhs: TaskEventMessage, rhs: TaskEventMessage) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return BridgePigeonInternal.deepEquals(lhs.handle, rhs.handle) && BridgePigeonInternal.deepEquals(lhs.landed, rhs.landed)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("TaskEventMessage")
+    BridgePigeonInternal.deepHash(value: handle, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: landed, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "TaskEventMessage(handle: \(String(describing: handle)), landed: \(String(describing: landed)))"
+  }
+}
+
 /// A Dart isolate as the native side knows it: the number every call of it that can be answered with native memory
 /// names, and where the two C functions are that say what became of that memory.
 ///
@@ -1330,6 +1373,8 @@ private class BridgePigeonCodecReader: FlutterStandardReader {
     case 151:
       return PreviewEventMessage.fromList(self.readValue() as! [Any?])
     case 152:
+      return TaskEventMessage.fromList(self.readValue() as! [Any?])
+    case 153:
       return BlockSessionMessage.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1408,8 +1453,11 @@ private class BridgePigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PreviewEventMessage {
       super.writeByte(151)
       super.writeValue(value.toList())
-    } else if let value = value as? BlockSessionMessage {
+    } else if let value = value as? TaskEventMessage {
       super.writeByte(152)
+      super.writeValue(value.toList())
+    } else if let value = value as? BlockSessionMessage {
+      super.writeByte(153)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1561,6 +1609,44 @@ class PreviewEventsStreamHandler: PigeonEventChannelWrapper<PreviewEventMessage>
   }
 }
       
+/// A typed channel for communicating with the Flutter application using asynchronous event streams.
+class TaskEventsEventChannel {
+  private let channel: FlutterEventChannel
+
+  init(messenger: FlutterBinaryMessenger, instanceName: String = "") {
+    var channelName = "dev.flutter.pigeon.dart_craft.CraftBridgeEvents.taskEvents"
+    if !instanceName.isEmpty {
+      channelName += ".\(instanceName)"
+    }
+    channel = FlutterEventChannel(name: channelName, binaryMessenger: messenger, codec: bridgePigeonMethodCodec)
+  }
+
+  /// Sets the stream handler for this channel, replacing any previous handler.
+  /// 
+  /// Pass `nil` to remove the event channel registration.
+  func setStreamHandler(_ streamHandler: TaskEventsStreamHandler?) {
+    let internalHandler = streamHandler.map({ PigeonStreamHandler<TaskEventMessage>(wrapper: $0) })
+    channel.setStreamHandler(internalHandler)
+  }
+}
+
+class TaskEventsStreamHandler: PigeonEventChannelWrapper<TaskEventMessage> {
+  /// Creates and returns a new event channel that calls the provided stream handler.
+  /// 
+  /// The returned channel can be stored to allow changing or removing the stream handler.
+  /// If the handler will not be changed for the lifetime of the engine associated with the messenger,
+  /// the return value can be ignored.
+  @discardableResult static func register(
+    with messenger: FlutterBinaryMessenger,
+    instanceName: String = "",
+    streamHandler: TaskEventsStreamHandler
+  ) -> TaskEventsEventChannel {
+    let channel = TaskEventsEventChannel(messenger: messenger, instanceName: instanceName)
+    channel.setStreamHandler(streamHandler)
+    return channel
+  }
+}
+      
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol CraftBridgeApi {
   /// Begins the session of the Dart isolate that asks, which its other calls name.
@@ -1570,6 +1656,10 @@ protocol CraftBridgeApi {
   func appDefaultFolders() async throws -> FoldersMessage
   /// Starts the engine of the Craft app registered under [noun] and answers the handle it is held under.
   func startEngine(noun: String, options: StartMessage) async throws -> Int64
+  /// Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+  /// sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+  /// listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+  func boundTaskWords(words: Int64, bytes: Int64) async throws
   /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
   func runningEngines() async throws -> [RunningEngineMessage]
   /// Runs [method] on the engine under [handle] for the Dart isolate of [session]; [params] and the answer are UTF-8
@@ -1697,6 +1787,29 @@ class CraftBridgeApiSetup {
       }
     } else {
       startEngineChannel.setMessageHandler(nil)
+    }
+    /// Gives the most words, and the most bytes of records, of one engine's background tasks that wait natively to be
+    /// sent; past either, what waits is told as one word that tasks may have landed untold. Dart gives it before it
+    /// listens to the task words, which refuse a listener until it is given: Dart holds the one definition of the bound.
+    let boundTaskWordsChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.boundTaskWords\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.boundTaskWords\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      boundTaskWordsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let wordsArg = args[0] as! Int64
+        let bytesArg = args[1] as! Int64
+        Task {
+          do {
+            try await api.boundTaskWords(words: wordsArg, bytes: bytesArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      boundTaskWordsChannel.setMessageHandler(nil)
     }
     /// The engines this Flutter engine started that are still running, so a Dart that restarted finds them again.
     let runningEnginesChannel = taskQueue == nil

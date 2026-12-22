@@ -1916,7 +1916,7 @@ class PreviewTest : HostTesting() {
         assertEquals(0, untouched.get())
         // The seam cannot ask it either: the bridge's engine has no call that finds a device.
         assertEquals(
-            setOf("request", "mcp", "recovery", "shutDown", "job", "frame", "getGpuPreview"),
+            setOf("request", "mcp", "recovery", "shutDown", "job", "frame", "getGpuPreview", "listenForTasks"),
             // What the compiler adds to an interface member that has a body is no member of the engine.
             BridgeEngine::class.java.declaredMethods.map { it.name }.filterNot { '$' in it }.toSet(),
         )

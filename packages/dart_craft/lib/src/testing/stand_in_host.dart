@@ -24,10 +24,12 @@ import '../generated/bridge.g.dart';
 import '../gpu_choice.dart';
 import '../jobs.dart';
 import '../json_decoding.dart';
+import '../json_values.dart';
 import '../native_blocks.dart';
 import '../preview.dart';
 import '../progress.dart';
 import '../recovery.dart';
+import '../tasks.dart';
 
 const _codec = CraftBridgeApi.pigeonChannelCodec;
 
@@ -41,11 +43,16 @@ const _jobEvents = 'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.jobEvents';
 const _previewEvents =
     'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.previewEvents';
 
+/// The channel the native side tells every engine's background tasks on.
+const _taskEvents =
+    'dev.flutter.pigeon.dart_craft.CraftBridgeEvents.taskEvents';
+
 /// Every host method of the bridge, in the order its definition writes them.
 const hostMethods = [
   'beginSession',
   'appDefaultFolders',
   'startEngine',
+  'boundTaskWords',
   'runningEngines',
   'request',
   'mcp',
@@ -468,10 +475,25 @@ final class StandInHost {
   StandInHost() {
     // What Dart asks of its own accord is no call of a test's, and no test scripts it.
     _on('beginSession', (_) => begun);
+    _on('boundTaskWords', (arguments) {
+      _taskBound = (words: arguments[0]! as int, bytes: arguments[1]! as int);
+      return null;
+    });
   }
+
+  /// The bound of the task words Dart gave last, or `null` before it gave one.
+  ({int words, int bytes})? _taskBound;
+
+  /// The bound of the task words that stood each time Dart began to listen to them, `null` where it had given none: a
+  /// real host refuses a listener then.
+  ///
+  /// @nodoc
+  @internal
+  final List<({int words, int bytes})?> taskListens = [];
 
   int _lastJob = 0;
   bool _isListenedTo = false;
+  bool _tasksHeard = false;
   bool _previewsHeard = false;
   int _previewListens = 0;
   int _previewsMade = 0;
@@ -573,6 +595,16 @@ final class StandInHost {
           pigeonMethodCodec.decodeMethodCall(message).method == 'listen';
       return pigeonMethodCodec.encodeSuccessEnvelope(null);
     });
+    setMockMessageHandler(_taskEvents, (message) async {
+      // Dart asks to hear the words of the engines' tasks when an engine's are first listened to, and to hear no more
+      // when nothing listens.
+      _tasksHeard =
+          pigeonMethodCodec.decodeMethodCall(message).method == 'listen';
+      if (_tasksHeard) {
+        taskListens.add(_taskBound);
+      }
+      return pigeonMethodCodec.encodeSuccessEnvelope(null);
+    });
     setMockMessageHandler(_previewEvents, (message) async {
       // Dart asks to hear a preview's reports when it makes its first preview, and to hear no more when nothing
       // listens.
@@ -596,6 +628,7 @@ final class StandInHost {
     }
     _installed = null;
     _isListenedTo = false;
+    _tasksHeard = false;
     _previewsHeard = false;
     // A session begun here is no other native side's, as a device's own, which would refuse each block made for it.
     startBridgeAnew();
@@ -603,6 +636,7 @@ final class StandInHost {
       installed.setHandler('$channelPrefix$method', null);
     }
     installed.setHandler(_jobEvents, null);
+    installed.setHandler(_taskEvents, null);
     installed.setHandler(_previewEvents, null);
   }
 
@@ -994,6 +1028,37 @@ final class StandInHost {
       ),
       'no job heard the report: reports are heard in the zone the first job over this host was started in. Install '
       'a host in setUp and not in setUpAll, so each test has its own, and report where that job was started.',
+    );
+  }
+
+  /// Tells the engine under [handle] [event], as the native side tells a word of an engine's background tasks unasked,
+  /// and completes once Dart has heard it. A landing's record crosses as the JSON [encodeJson] writes of it.
+  ///
+  /// A real host tells only what its engine said, in the order it said it, and tells every engine it holds
+  /// [TasksMissed] first when Dart begins to listen, and in place of a backlog past [maxTaskBacklogWords] or
+  /// [maxTaskBacklogBytes] (`CraftEngine.tasks`); and it refuses a listener before Dart gave that bound. Here the test
+  /// says every word, those among them, a word told while nothing listens to the engines' words is dropped, as a real
+  /// host drops one, and the bound is taken and kept, never held to.
+  ///
+  /// Throws a [StateError] when nothing that runs now can hear it: an engine's words were first listened to in an
+  /// earlier test ([install]), or in a `runAsync` this call is outside of.
+  Future<void> reportTask(int handle, TaskEvent event) async {
+    if (!_tasksHeard) {
+      return;
+    }
+    await _heard(
+      _taskEvents,
+      pigeonMethodCodec.encodeSuccessEnvelope(
+        TaskEventMessage(
+          handle: handle,
+          landed: switch (event) {
+            TaskLanded(:final record) => encodeJson(record),
+            TasksMissed() => null,
+          },
+        ),
+      ),
+      'no engine heard the word: words are heard in the zone an engine\'s were first listened to in over this host. '
+      'Install a host in setUp and not in setUpAll, so each test has its own, and report where they were listened to.',
     );
   }
 
