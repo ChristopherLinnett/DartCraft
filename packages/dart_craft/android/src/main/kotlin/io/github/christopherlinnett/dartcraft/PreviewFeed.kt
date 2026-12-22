@@ -17,16 +17,13 @@ interface PreviewFeed {
     /** Which feed this is, as Dart is told. */
     val kind: PreviewFeedMessage
 
-    /**
-     * Runs [work] under the lock every new size and every write of this feed is made under. A GPU feed waits for the
-     * lock no longer than for an answer of the engine, and fails as [SurfaceLost] past that.
-     */
+    /** Runs [work] under the lock every new size and every write of this feed is made under. */
     fun <T> locked(work: () -> T): T
 
     /**
      * Waits for a write that is under way, for no longer than [millis], and answers whether it saw the surface
-     * free; a GPU feed also lets the engine's preview of this surface go, which runs off the calling thread, and
-     * answers false when it did not finish within [millis]. Called when the platform takes the surface, on the main
+     * free. A GPU feed then lets go of its slot of the engine's preview without waiting for the engine, and a draw
+     * it did not see end lets the slot go as it ends. Called when the platform takes the surface, on the main
      * thread, and when the preview ends.
      */
     fun settle(millis: Long): Boolean
@@ -56,7 +53,10 @@ class FrameWritten(
     val shown: Boolean,
 )
 
-/** A preview's surface could not be written, twice over: the platform took it without saying so. */
+/**
+ * A preview's surface could not be written: on the frame feed twice over, as the platform took it without saying so,
+ * and on the GPU feed as the engine refused the surface or its device, with the refusal that is the cause.
+ */
 class SurfaceLost(
     cause: Throwable,
 ) : Exception("the preview's surface could not be written: $cause", cause)

@@ -71,11 +71,11 @@ interface BridgeEngine {
     ): FrameBytes = throw notOffered("frames")
 
     /**
-     * This engine's own GPU preview, which gives its previews the GPU feed, or null for an engine that draws frames.
-     * It is a member of this interface so that a wrapper written with Kotlin's `by` forwards it with every other call:
-     * a plugin's wrapper keeps the GPU feed without naming it.
+     * This engine's own GPU preview, which gives each of its previews the GPU feed in a slot of its own, or null for
+     * an engine that draws frames. It is a member of this interface so that a wrapper written with Kotlin's `by`
+     * forwards it with every other call: a plugin's wrapper keeps the GPU feed without naming it.
      */
-    val gpuPreview: EnginePreview? get() = null
+    val gpuPreview: EngineGpuPreview? get() = null
 
     /**
      * Hands [handler] each word of the engine's background tasks from now on, in place of the handler handed so far,

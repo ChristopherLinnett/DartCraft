@@ -179,11 +179,11 @@ await preview.dispose();
 - **Lost and back:** when the platform takes the app off the screen the status is `lost` with no error, and a play ends.
   The native side then draws nothing, and keeps the last request: when the platform hands the surface back it draws that
   request again by itself, with no call from Dart, and the status returns to `ready`. A play is the app's to start
-  again, and the redraw never restarts it. A `gpu` feed whose surface or device goes without notice, or, on Android,
-  whose engine does not answer a frame within 30 seconds, is `lost` too, with a typed error, and the next frame drawn
-  clears it; a feed whose engine gave its GPU up stays `lost` until a device and a surface are back, and is never moved
-  to the frame feed by it: only an iOS preview's first present moves a preview to frames. What an app is told is the
-  newest of each kind and cannot reach Dart while the app is suspended, so on its return an app may hear `lost` and
+  again, and the redraw never restarts it. A `gpu` feed whose surface or device the engine refuses is `lost` too, with
+  the engine's typed refusal, whose words say why, and the next frame drawn clears it: the native side tries no other
+  surface first. A feed whose engine gave its GPU up stays `lost` until a device and a surface are back, and is never
+  moved to the frame feed by it: only an iOS preview's first present moves a preview to frames. What an app is told is
+  the newest of each kind and cannot reach Dart while the app is suspended, so on its return an app may hear `lost` and
   `ready` together. A request made while the app is off the screen waits, and is drawn and answered once it is back.
 - **Android** takes the surface when the activity stops, and nothing takes it again while the app is in the
   background: a memory trim reaches the app's own memory path and touches no surface, so a trip's surface is
@@ -198,9 +198,12 @@ await preview.dispose();
   five seconds after). Then no call of an app's, in either direction, makes progress; no library can prevent that. A
   call in flight when the process is frozen is answered once it is thawed, because nothing in the bridge gives up on it
   by a clock, and so the next call is. A preview is `lost` by then, since the platform took its surface as the app left
-  the screen, and it draws again on the app's return. The one bound that can lapse while the process is frozen is the
-  `gpu` feed's 30 seconds for the engine's answer: a frame asked across a freeze that long fails as the typed `lost`
-  error that bound names, and the next frame draws.
+  the screen, and it draws again on the app's return.
+- **During a long job** that reports its progress, such as an export, a frame waits behind the job as every call of the
+  engine does, but on Android's `gpu` feed: there the engine answers each of the preview's calls at the job's next
+  progress report with a `BusyException` naming the job, having run nothing, as CraftBridge's Android guide says
+  ("When a preview call waits"), and it fails as any refusal of the engine does. A `PreviewController.create` asked
+  then fails with it too, and may be asked again once the job has ended.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
   `handle.status` carries the typed error the engine refused with, keeping its state: `ready` on Android, and on iOS
   whatever the preview had, since only a frame shown makes it `ready`; the next frame shown clears it, and a
@@ -239,8 +242,9 @@ is the plugin author's choice:
 | answers no such method | `asBridgeEngine(previewRequests)`, with a `PreviewRequests` of the plugin's own: `previewParams`, which builds one frame's request from a source and a time and answers the content's pixel size |
 | is not to be previewed | `asBridgeEngine()`: a preview of it is refused by name |
 
-A previewed engine has the GPU feed: on Android with the engine itself, and a wrapper of it written with Kotlin's `by`
-keeps it; on iOS through the two preview calls the plugin hands its door. Nothing else is registered.
+A previewed engine has the GPU feed: on Android with the engine itself, each preview in a preview slot of its own, and
+a wrapper of it written with Kotlin's `by` keeps it; on iOS through the two preview calls the plugin hands its door.
+Nothing else is registered.
 
 **The example** is `example/`: the smallest app that starts an engine, calls it and shows a preview of it.
 `example/README.md` is where a developer starts from.

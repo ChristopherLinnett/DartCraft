@@ -1,15 +1,19 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
 import io.flutter.plugin.common.EventChannel
+import io.github.christopherlinnett.craftbridge.core.BusyException
 import io.github.christopherlinnett.craftbridge.core.GpuException
+import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
+import io.github.christopherlinnett.craftbridge.ffi.core.GpuRefusal
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import io.github.christopherlinnett.craftbridge.ffi.core.Presented
+import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 import io.github.christopherlinnett.dartcraft.BridgeEngine
-import io.github.christopherlinnett.dartcraft.EngineGpuCalls
+import io.github.christopherlinnett.dartcraft.EngineGpuPreview
 import io.github.christopherlinnett.dartcraft.EngineReply
-import io.github.christopherlinnett.dartcraft.EnginePreview
+import io.github.christopherlinnett.dartcraft.GpuSlot
 import io.github.christopherlinnett.dartcraft.MainThread
 import io.github.christopherlinnett.dartcraft.Pacer
 import io.github.christopherlinnett.dartcraft.Pacers
@@ -24,9 +28,8 @@ import io.github.christopherlinnett.dartcraft.PreviewTrace
 import io.github.christopherlinnett.dartcraft.PreviewWindow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
@@ -114,6 +117,33 @@ class Gate {
     }
 }
 
+/**
+ * A present the engine holds until the test lets it go. The present suspends on it, as a call of the parent's that has not
+ * answered does, so whatever would cancel such a call ends this wait too.
+ */
+class HeldPresent {
+    private val arrived = CompletableDeferred<Unit>()
+    private val going = CompletableDeferred<Unit>()
+
+    /** Called by the present under test: it has arrived, and goes on once the test lets it. */
+    suspend fun pass() {
+        arrived.complete(Unit)
+        going.await()
+    }
+
+    /** Waits for a present to arrive. */
+    fun awaitArrival() = check(runBlocking { withTimeoutOrNull(ARRIVAL_MILLIS) { arrived.await() } } != null) { "no present arrived" }
+
+    /** Lets the present that waits, and every later one, go on. */
+    fun open() {
+        going.complete(Unit)
+    }
+
+    private companion object {
+        const val ARRIVAL_MILLIS = 20_000L
+    }
+}
+
 /** What one write put into a stand-in surface: the surface's size, the frame's, and the time the frame says. */
 data class Posted(
     val size: PixelSize,
@@ -157,7 +187,7 @@ class FakeSurface(
     private var loaded: FrameBytes? = null
     private var held: PixelSize? = null
 
-    /** The window as the producer's is: the same one asked again and again, until a new size or a forcing replaces it. */
+    /** The window as the producer's is: the same one asked again and again, until a new size replaces it. */
     @Volatile private var window = StandInWindow("texture $textureId")
 
     /** The size the surface holds now: none until someone sizes it, as a fresh surface's buffers are no size. */
@@ -165,9 +195,6 @@ class FakeSurface(
         private set
 
     private val replaced = AtomicInteger()
-
-    /** How many windows were forced, which only a draw that ran out of other windows asks for. */
-    val forced = AtomicInteger()
 
     override fun setCallback(callback: PreviewSurface.Callback?) {
         mainCalls.add(Thread.currentThread().name)
@@ -208,11 +235,6 @@ class FakeSurface(
     override fun window(): PreviewWindow {
         if (released) windowsAskedAfterRelease.incrementAndGet()
         return window
-    }
-
-    override fun forcedWindow(): PreviewWindow {
-        if (released) windowsAskedAfterRelease.incrementAndGet()
-        return StandInWindow("forced ${forced.incrementAndGet()} of texture $textureId").also { window = it }
     }
 
     override fun release() {
@@ -408,32 +430,90 @@ class ScriptedEngine(
 }
 
 /**
- * A stand-in engine with a GPU preview: it holds the one window it previews at a time, counts its presents, and can be
- * made to refuse or to never answer. What it answers goes through the core's own [EnginePreview], as the parent's
- * does, so the rule of whose window a cleanup lets go of is the core's and not this double's. Frames count too, so a
- * test can see that a GPU preview never draws one.
+ * A stand-in engine with a GPU preview of slots, as the parent's is: each attach makes a slot of its own for its window,
+ * and refuses a window another open slot holds, as the parent does; each present lands in its own slot; and a slot that
+ * was closed, or let go by the engine as it gives its GPU up, holds nothing and refuses a present as an empty slot of
+ * the parent's does. A long job can be held running: meanwhile a call on [PreviewTurn.UNLESS_BUSY] is refused with
+ * [BusyException] at once, and one on [PreviewTurn.IN_ORDER] waits for the job's end, as the parent's turn does. Frames
+ * count too, so a test can see that a GPU preview never draws one.
  */
 class GpuStandIn(
     private val picture: suspend () -> FrameBytes = { FrameBytes(2u, 2u, PixelFormat.BGRA8_PREMULTIPLIED, ByteArray(BYTES_OF_TWO_BY_TWO)) },
 ) : BridgeEngine,
     PreviewRequests,
-    EngineGpuCalls {
-    override val gpuPreview = EnginePreview(this)
+    EngineGpuPreview {
+    override val gpuPreview: EngineGpuPreview get() = this
 
-    /** The windows this engine was attached to, in order. */
-    val attaches = CopyOnWriteArrayList<PreviewWindow>()
+    /** One slot of this engine: the window attached in it, numbered in the order of the attaches. */
+    inner class Slot(
+        val window: PreviewWindow,
+        val number: Int,
+    ) : GpuSlot {
+        /** The params of the presents drawn into this slot, in order. */
+        val presents = CopyOnWriteArrayList<String>()
 
-    /** The params of the presents this engine drew, in order. */
+        @Volatile var closed = false
+            private set
+
+        /** Set as the engine lets the slot go with its GPU. */
+        @Volatile var dropped = false
+
+        val open get() = !closed && !dropped
+
+        override suspend fun holds(turn: PreviewTurn): Boolean {
+            take(turn)
+            return open
+        }
+
+        override suspend fun present(
+            params: String,
+            turn: PreviewTurn,
+        ): Presented {
+            take(turn)
+            presentsBegun.incrementAndGet()
+            mostPresentsAtOnce.accumulateAndGet(presentsNow.incrementAndGet(), ::maxOf)
+            try {
+                duringPresent?.also { duringPresent = null }?.invoke()
+                if (!open) throw GpuException("slot $number holds no surface", "the preview slot holds no surface", GpuRefusal.NO_SURFACE)
+                presentFailures.poll()?.let { throw it }
+                presentBroken?.let { throw it }
+                presents.add(params)
+                this@GpuStandIn.presents.add(params)
+                taken.add("present $number")
+                return presentAnswers.poll() ?: Presented.SHOWN
+            } finally {
+                presentsNow.decrementAndGet()
+            }
+        }
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            closes.incrementAndGet()
+            taken.add("close $number")
+        }
+    }
+
+    /** Every slot this engine made, in order. */
+    val slots = CopyOnWriteArrayList<Slot>()
+
+    /** The slots that hold their surface now. */
+    val held get() = slots.filter { it.open }
+
+    /** The params of the presents this engine drew, into any slot, in order. */
     val presents = CopyOnWriteArrayList<String>()
 
     /** How many frames this engine was asked for, which a GPU preview never does. */
     val frames = AtomicInteger()
 
-    /** How many detaches came, each of a window this engine held or of none. */
-    val detaches = AtomicInteger()
+    /** How many slots were closed. */
+    val closes = AtomicInteger()
 
-    /** The name of the thread each detach was made on. */
-    val detachThreads = CopyOnWriteArrayList<String>()
+    /** The turn every preview call was asked on, in order. */
+    val turns = CopyOnWriteArrayList<PreviewTurn>()
+
+    /** Set while the engine runs a long job, and completed as the job ends. */
+    @Volatile var job: CompletableDeferred<Unit>? = null
 
     /** Set to make every attach refuse, as an engine with no device does. */
     @Volatile var refusesAttach: Exception? = null
@@ -451,28 +531,9 @@ class GpuStandIn(
     @Volatile var presentBroken: Exception? = null
 
     /** Run at the start of the next present, once, for a test that needs something to happen during one. */
-    @Volatile var duringPresent: (() -> Unit)? = null
+    @Volatile var duringPresent: (suspend () -> Unit)? = null
 
-    /** Set to make every attach, present or detach wait for ever, as a call stuck on the engine's thread does. */
-    @Volatile var attachNeverAnswers = false
-
-    @Volatile var presentNeverAnswers = false
-
-    @Volatile var detachNeverAnswers = false
-
-    /**
-     * Like the never-answering calls above, but a call that cannot be cancelled either, as one stuck in a native call is:
-     * it ends only when a test completes [deafRelease], which a test does in a `finally`.
-     */
-    @Volatile var presentDeaf = false
-
-    @Volatile var detachDeaf = false
-    val deafRelease = CompletableDeferred<Unit>()
-
-    /** Held at, when set: a detach the engine has begun and not answered, until the test lets it through. */
-    @Volatile var detachGate: Gate? = null
-
-    /** What the engine took, in its order: `attach <window>`, `present`, and a detach's `detach` and `detached`. */
+    /** What the engine took, in its order: `attach <slot>`, `present <slot>` and `close <slot>`. */
     val taken = CopyOnWriteArrayList<String>()
 
     /** The content's size every request answers, when set, in place of the size asked. */
@@ -483,52 +544,35 @@ class GpuStandIn(
     private val presentsNow = AtomicInteger()
     val mostPresentsAtOnce = AtomicInteger()
 
-    /** The window previewed now, as the one the last attach left. */
-    @Volatile var held: PreviewWindow? = null
-        private set
-
-    override suspend fun holds(window: PreviewWindow): Boolean = held === window
-
     /** How many attaches were asked, those the engine refused among them. */
     val attachAttempts = AtomicInteger()
 
-    override suspend fun attach(window: PreviewWindow) {
-        attachAttempts.incrementAndGet()
-        if (attachNeverAnswers) awaitCancellation()
-        refusesAttach?.let { throw it }
-        held = window
-        attaches.add(window)
-        taken.add("attach ${(window as StandInWindow).name}")
+    /** The turn a call took: a long job refuses one that does not wait for it, and holds one that does until it ends. */
+    private suspend fun take(turn: PreviewTurn) {
+        turns.add(turn)
+        val running = job ?: return
+        if (turn == PreviewTurn.UNLESS_BUSY) throw BusyException(JOB, "the engine is running $JOB")
+        running.await()
     }
 
-    override suspend fun present(params: String): Presented {
-        presentsBegun.incrementAndGet()
-        mostPresentsAtOnce.accumulateAndGet(presentsNow.incrementAndGet(), ::maxOf)
-        try {
-            duringPresent?.also { duringPresent = null }?.invoke()
-            if (presentNeverAnswers) awaitCancellation()
-            if (presentDeaf) withContext(NonCancellable) { deafRelease.await() }
-            if (held == null) throw GpuException("no preview surface is attached", "the engine previews no surface")
-            presentFailures.poll()?.let { throw it }
-            presentBroken?.let { throw it }
-            presents.add(params)
-            taken.add("present")
-            return presentAnswers.poll() ?: Presented.SHOWN
-        } finally {
-            presentsNow.decrementAndGet()
+    override suspend fun attach(
+        window: PreviewWindow,
+        turn: PreviewTurn,
+    ): GpuSlot {
+        take(turn)
+        attachAttempts.incrementAndGet()
+        refusesAttach?.let { throw it }
+        held.firstOrNull { it.window === window }?.let {
+            throw InvalidParamsException("slot ${it.number} holds the window", "the window is in another preview slot")
+        }
+        return Slot(window, slots.size + 1).also {
+            slots.add(it)
+            taken.add("attach ${it.number}")
         }
     }
 
-    override suspend fun detach() {
-        taken.add("detach")
-        detachThreads.add(Thread.currentThread().name)
-        if (detachNeverAnswers) awaitCancellation()
-        if (detachDeaf) withContext(NonCancellable) { deafRelease.await() }
-        detachGate?.pass()
-        detaches.incrementAndGet()
-        held = null
-        taken.add("detached")
-    }
+    /** Lets go of every slot, as the engine does when it gives its GPU up. */
+    fun dropSlots() = slots.forEach { it.dropped = true }
 
     override suspend fun request(
         method: String,
@@ -559,35 +603,8 @@ class GpuStandIn(
 
     private companion object {
         const val BYTES_OF_TWO_BY_TWO = 16
-    }
-}
 
-/**
- * A dispatcher with no worker free: what is dispatched to it waits until a test lets it run, on a thread of the test's
- * own, as work does when every worker of the pool it stands for is busy.
- */
-class HeldDispatcher : CoroutineDispatcher() {
-    private val held = CopyOnWriteArrayList<Runnable>()
-    private var open = false
-
-    /** How many pieces of work wait to run. */
-    val waiting get() = held.size
-
-    override fun dispatch(
-        context: CoroutineContext,
-        block: Runnable,
-    ) {
-        val now = synchronized(this) { open.also { if (!it) held.add(block) } }
-        if (now) Thread(block, "held-dispatcher-worker").apply { isDaemon = true }.start()
-    }
-
-    /** Lets the work that waits run, and everything dispatched later at once. */
-    fun release() {
-        val due =
-            synchronized(this) {
-                open = true
-                held.toList().also { held.clear() }
-            }
-        due.forEach { Thread(it, "held-dispatcher-worker").apply { isDaemon = true }.start() }
+        /** The long job the engine runs while [job] is set. */
+        const val JOB = "export"
     }
 }

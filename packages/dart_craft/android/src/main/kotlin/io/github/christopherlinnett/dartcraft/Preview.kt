@@ -745,10 +745,10 @@ internal class Preview(
     private companion object {
         /**
          * The longest the main thread waits for a write under way when the surface is taken or the preview ends. A
-         * write is a clear and one bitmap, and a GPU feed's detach is a few milliseconds when the engine is free; past this
-         * the surface is given up, and the write that still holds it fails or lands on a surface nobody shows. Android
-         * reports an app that does not answer after about five seconds of a blocked main thread, so nothing on that
-         * thread waits longer than this for the engine.
+         * write is a clear and one bitmap, and a GPU feed's present is a few milliseconds when the engine is free; past
+         * this the surface is given up, and the write that still holds it fails or lands on a surface nobody shows.
+         * Android reports an app that does not answer after about five seconds of a blocked main thread, so nothing on
+         * that thread waits longer than this for the engine.
          */
         const val SETTLE_MILLIS = 50L
         const val STATS_INTERVAL_MICROS = 1_000_000L

@@ -3,12 +3,14 @@ package io.github.christopherlinnett.dartcraft
 import android.view.Surface
 import com.sun.jna.Pointer
 import io.github.christopherlinnett.craftbridge.core.Engine
+import io.github.christopherlinnett.craftbridge.core.PreviewSlot
 import io.github.christopherlinnett.craftbridge.core.ProgressHandler
 import io.github.christopherlinnett.craftbridge.core.TaskHandler
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.NativeReply
 import io.github.christopherlinnett.craftbridge.ffi.core.Presented
 import io.github.christopherlinnett.craftbridge.ffi.core.PreviewAlpha
+import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 
@@ -63,23 +65,34 @@ private open class ParentEngine(
         format: PixelFormat,
     ): FrameBytes = engine.frame(params, format)
 
-    override val gpuPreview = EnginePreview(ParentGpuCalls(engine))
+    override val gpuPreview: EngineGpuPreview = ParentGpuPreview(engine)
 
     override suspend fun listenForTasks(handler: TaskHandler?) = engine.listenForTasks(handler)
 }
 
-/** The parent's preview calls, always with the composition's alpha carried premultiplied. */
-private class ParentGpuCalls(
+/** The parent's preview slots, each attached with the composition's alpha carried premultiplied. */
+private class ParentGpuPreview(
     private val engine: Engine,
-) : EngineGpuCalls {
-    override suspend fun holds(window: PreviewWindow): Boolean =
-        engine.holdsPreview(window.deviceSurface(), PreviewAlpha.PREMULTIPLIED)
+) : EngineGpuPreview {
+    override suspend fun attach(
+        window: PreviewWindow,
+        turn: PreviewTurn,
+    ): GpuSlot = ParentSlot(engine, engine.attachPreviewSlot(window.deviceSurface(), PreviewAlpha.PREMULTIPLIED, turn))
+}
 
-    override suspend fun attach(window: PreviewWindow) = engine.attachPreview(window.deviceSurface(), PreviewAlpha.PREMULTIPLIED)
+/** One slot of the parent's engine, through the handle the parent answered its attach with. */
+private class ParentSlot(
+    private val engine: Engine,
+    private val handle: PreviewSlot,
+) : GpuSlot {
+    override suspend fun holds(turn: PreviewTurn): Boolean = engine.holdsPreview(handle, turn)
 
-    override suspend fun present(params: String): Presented = engine.presentShown(params)
+    override suspend fun present(
+        params: String,
+        turn: PreviewTurn,
+    ): Presented = engine.presentShown(handle, params, turn)
 
-    override suspend fun detach() = engine.detachPreview()
+    override fun close() = handle.close()
 }
 
 /**
