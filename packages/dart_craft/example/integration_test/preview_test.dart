@@ -598,7 +598,10 @@ void main() {
         standsAt: () => status.value,
         every: const Duration(milliseconds: 50),
       );
-      expect(status.value, const PreviewStatus(PreviewState.ready));
+      expect(
+        status.value,
+        const PreviewStatus(PreviewState.ready, feed: PreviewFeed.frame),
+      );
     },
     timeout: testLimit,
   );

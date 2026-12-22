@@ -36,3 +36,6 @@ flutter:
     - assets/media/sample_audio.wav
     - assets/conformance/
     - assets/conformance/fixtures/
+    # The preview tests' scene and the reference they hold its readback to, one file that the
+    # integration tests and the iOS native acceptance case both read from the app.
+    - assets/preview_scene.json

@@ -1,6 +1,8 @@
 import CoreVideo
+import CraftBridge
 import Flutter
 import Foundation
+import IOSurface
 
 @testable import Runner
 @testable import dart_craft
@@ -148,8 +150,9 @@ final class HeldExecutor: TaskExecutor, @unchecked Sendable {
     private let ended = Shared(0)
     private let steps = HeldBack<UnownedJob>()
 
-    /// Whether no step of the task runs or waits here now: the task waits on something outside the executor.
-    var idle: Bool { waiting == 0 && begun.value == ended.value }
+    /// Whether the task has run a step, and no step of it runs or waits here now: the task waits on something outside
+    /// the executor.
+    var idle: Bool { ended.value > 0 && waiting == 0 && begun.value == ended.value }
 
     /// How many steps wait for the test to let them go.
     var waiting: Int { steps.waiting }
@@ -169,6 +172,34 @@ final class HeldExecutor: TaskExecutor, @unchecked Sendable {
             ended.change { $0 += 1 }
         }
     }
+}
+
+/// A call in a task of its own, which a test goes on from once the call waits: the call runs on a `HeldExecutor`, at
+/// once up to its first wait. A show or a stop waits only once the preview has taken it in, so it has reached the
+/// preview by then. Whatever wakes the call wakes it on that executor in the step that does so, so a call idle there
+/// and unfinished has been given no answer.
+@available(iOS 18, *)
+final class WaitingCall<Value: Sendable>: Sendable {
+    let task: Task<Value, any Error>
+    private let executor: HeldExecutor
+    private let finished: Shared<Bool>
+
+    init(_ call: @escaping @Sendable () async throws -> Value) {
+        let (executor, finished) = (HeldExecutor(), Shared(false))
+        self.executor = executor
+        self.finished = finished
+        task = Task(executorPreference: executor) {
+            defer { finished.value = true }
+            return try await call()
+        }
+    }
+
+    /// Whether the call has its answer.
+    var answered: Bool { finished.value }
+
+    /// Whether the call waits, with no answer given. The executor is read first: a step that ends between the two
+    /// readings has finished the call by the second.
+    var waits: Bool { executor.idle && !finished.value }
 }
 
 /// Pacers the test ticks by hand.
@@ -310,6 +341,12 @@ struct ScriptedEngine: BridgeEngine, PreviewRequests {
     var picture = EngineFrame(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16))
     /// Held at when set: a frame the engine has begun and not answered, until the test lets it through.
     var rendering: Gate?
+    /// What building a preview's request is refused with, when a test set it.
+    var refusal: CraftError?
+    /// Held at when set: a request the engine has built and not answered, until the test lets it through.
+    var building: Gate?
+    /// What a request is built as from now on, in place of `params`, when a test set it.
+    var sized: Shared<PreviewParams>?
 
     func request(_ method: String, params: String) async throws -> String { "{}" }
     func mcp(_ line: String) async throws -> String? { nil }
@@ -319,7 +356,11 @@ struct ScriptedEngine: BridgeEngine, PreviewRequests {
         await rendering?.pass()
         return picture
     }
-    func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams { params }
+    func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams {
+        if let refusal { throw refusal }
+        await building?.pass()
+        return sized?.value ?? params
+    }
 }
 
 /// An engine as a plugin with no preview wrote it.
@@ -355,5 +396,101 @@ struct Pixels {
     func seconds(x: Int, y: Int) -> Double {
         let pixel = self[x, y]
         return Double((Int(pixel[1]) << 8) | Int(pixel[2])) / 1000
+    }
+}
+
+/// The parent's preview into a pixel buffer as a test stands in for it, through the two calls a door is handed, with
+/// the parent's one preview target: a present attaches its buffer, waits at `holding` where a test set a gate, and is
+/// refused as the parent refuses one when the target was let go meanwhile; an end lets the target go. It paints
+/// `colour` into a buffer it draws, answers each present as the test queued in `answers` and each end as queued in
+/// `endFailures`, drawing and succeeding when nothing is queued, and writes what happened, in order, into `events`.
+final class StandInBufferPreview: @unchecked Sendable {
+    /// What a drawn buffer holds in every pixel, as blue, green, red and alpha.
+    static let colour: [UInt8] = [0x10, 0x20, 0x30, 0xff]
+
+    /// Each present's request and the surface it drew into, holding no buffer, so the pool can hand each out again.
+    let presents = Shared<[(params: String, surface: IOSurfaceID?)]>([])
+    let ends = Shared(0)
+    let answers = Shared<[Result<Presented, CraftError>]>([])
+    let endFailures = Shared<[CraftError]>([])
+    let holding = Shared<Gate?>(nil)
+    /// Where an end waits, once it has been asked and before it lets the target go, when a test set a gate.
+    let endHolding = Shared<Gate?>(nil)
+    /// Where a frame the engine renders waits, once asked, when a test set a gate.
+    let frameHolding = Shared<Gate?>(nil)
+    /// The turn each present and end was asked in, in order.
+    let turns = Shared<[PreviewTurn]>([])
+    /// What the engine's own end is refused with, when a test set it.
+    let shutDownFailure = Shared<CraftError?>(nil)
+    /// Where the engine's own end waits, once it has been asked, when a test set a gate.
+    let shutDownHolding = Shared<Gate?>(nil)
+    let events = Shared<[String]>([])
+    private let target = Shared<CVPixelBuffer?>(nil)
+
+    var present: ParentEngineDoor.BufferPreviewCall {
+        { [self] params, buffer, turn in
+            turns.change { $0.append(turn) }
+            presents.change { $0.append((params, Self.surface(of: buffer))) }
+            target.value = buffer
+            events.change { $0.append("attach") }
+            await holding.value?.pass()
+            guard let held = target.value, held === buffer else {
+                events.change { $0.append("refused") }
+                throw CraftError.Gpu(detail: "no surface")
+            }
+            let answer: Result<Presented, CraftError> = answers.change {
+                $0.isEmpty ? .success(.shown) : $0.removeFirst()
+            }
+            if case .success(.shown) = answer { Self.paint(buffer) }
+            events.change { $0.append("presented") }
+            return try answer.get()
+        }
+    }
+
+    var end: ParentEngineDoor.EndPreviewCall {
+        { [self] turn in
+            turns.change { $0.append(turn) }
+            ends.change { $0 += 1 }
+            await endHolding.value?.pass()
+            events.change { $0.append("end") }
+            if let failure = endFailures.change({ $0.isEmpty ? nil : $0.removeFirst() }) { throw failure }
+            target.value = nil
+        }
+    }
+
+    /// An engine whose door is handed this preview's calls, as `previewInto` and `endPreview` say, whose frame is two
+    /// by two transparent pixels, and whose preview's requests `requests` answers.
+    func engine(requests: any PreviewRequests, previewInto: Bool = true, endPreview: Bool = true) -> any BridgeEngine {
+        let unexpected = CraftError.Internal(detail: "a call the test did not expect")
+        return ParentEngineDoor(
+            request: { _, _ in throw unexpected }, mcp: { _ in throw unexpected },
+            frame: { [frameHolding] _, _ in
+                await frameHolding.value?.pass()
+                return FrameBytes(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16))
+            },
+            job: { _, _, _ in throw unexpected }, recovery: { throw unexpected },
+            shutDown: { [shutDownFailure, shutDownHolding] in
+                await shutDownHolding.value?.pass()
+                if let failure = shutDownFailure.value { throw failure }
+            },
+            previewInto: previewInto ? present : nil, endPreview: endPreview ? end : nil
+        ).asBridgeEngine(previewRequests: requests)
+    }
+
+    /// The id of the IOSurface under `buffer`, if it has one.
+    static func surface(of buffer: CVPixelBuffer) -> IOSurfaceID? {
+        CVPixelBufferGetIOSurface(buffer).map { IOSurfaceGetID($0.takeUnretainedValue()) }
+    }
+
+    private static func paint(_ buffer: CVPixelBuffer) {
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        for row in 0..<CVPixelBufferGetHeight(buffer) {
+            for column in 0..<CVPixelBufferGetWidth(buffer) {
+                (base + row * stride + column * 4).copyMemory(from: colour, byteCount: 4)
+            }
+        }
     }
 }

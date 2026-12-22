@@ -783,10 +783,7 @@ final class StandInHost {
     return PreviewMessage(
       preview: preview,
       textureId: made.textureId,
-      feed: switch (made.feed) {
-        PreviewFeed.frame => PreviewFeedMessage.frame,
-        PreviewFeed.gpu => PreviewFeedMessage.gpu,
-      },
+      feed: _feedMessage(made.feed),
       size: PreviewSizeMessage(width: made.width, height: made.height),
     );
   });
@@ -959,8 +956,14 @@ final class StandInHost {
     height: size.height.round(),
   );
 
+  PreviewFeedMessage _feedMessage(PreviewFeed feed) => switch (feed) {
+    PreviewFeed.frame => PreviewFeedMessage.frame,
+    PreviewFeed.gpu => PreviewFeedMessage.gpu,
+  };
+
   PreviewStatusMessage _statusMessage(PreviewStatus status) {
     final error = status.error;
+    final feed = status.feed;
     final report = error == null ? null : reportOf(error);
     return PreviewStatusMessage(
       state: switch (status.state) {
@@ -981,6 +984,7 @@ final class StandInHost {
               command: report.details['command'] as String?,
               step: report.details['step'] as int?,
             ),
+      feed: feed == null ? null : _feedMessage(feed),
     );
   }
 

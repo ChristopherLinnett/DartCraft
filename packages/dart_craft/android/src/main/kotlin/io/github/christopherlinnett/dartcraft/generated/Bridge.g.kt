@@ -1118,26 +1118,30 @@ data class PreviewFailureMessage (
 }
 
 /**
- * A preview's state, and the failure that caused it when one did.
+ * A preview's state, the failure that caused it when one did, and the feed that drew its last frame shown, null
+ * until one is.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class PreviewStatusMessage (
   val state: PreviewStateMessage,
-  val failure: PreviewFailureMessage? = null
+  val failure: PreviewFailureMessage? = null,
+  val feed: PreviewFeedMessage? = null
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): PreviewStatusMessage {
       val state = pigeonVar_list[0] as PreviewStateMessage
       val failure = pigeonVar_list[1] as PreviewFailureMessage?
-      return PreviewStatusMessage(state, failure)
+      val feed = pigeonVar_list[2] as PreviewFeedMessage?
+      return PreviewStatusMessage(state, failure, feed)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       state,
       failure,
+      feed,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1148,17 +1152,18 @@ data class PreviewStatusMessage (
       return true
     }
     val other = other as PreviewStatusMessage
-    return BridgePigeonUtils.deepEquals(this.state, other.state) && BridgePigeonUtils.deepEquals(this.failure, other.failure)
+    return BridgePigeonUtils.deepEquals(this.state, other.state) && BridgePigeonUtils.deepEquals(this.failure, other.failure) && BridgePigeonUtils.deepEquals(this.feed, other.feed)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + BridgePigeonUtils.deepHash(this.state)
     result = 31 * result + BridgePigeonUtils.deepHash(this.failure)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.feed)
     return result
   }
   override fun toString(): String {
-    return "PreviewStatusMessage(state=$state, failure=$failure)"
+    return "PreviewStatusMessage(state=$state, failure=$failure, feed=$feed)"
   }
 }
 

@@ -34,7 +34,7 @@ import Testing
         return String(bare[..<cut])
     }
 
-    @Test func theCompiledPluginCallsTheCoreForItsRegistryAndItsAdapterAndTheParentForItsStartAndItsDoor() throws {
+    @Test func theCompiledPluginCallsTheCoreForItsRegistryAndItsAdapterAndTheParentForItsStartAndItsNineCalls() throws {
         #expect(
             try referencesOfThePlugin() == [
                 // The core: where an engine is registered, how a started one is handed to the bridge.
@@ -42,7 +42,8 @@ import Testing
                 "dart_craft.EngineGpu.parentChoice.getter",
                 "dart_craft.ParentEngineDoor.init",
                 "dart_craft.ParentEngineDoor.asPreviewingBridgeEngine",
-                // The parent: its start, and the seven calls its door is made of.
+                // The parent: its start, the six calls of its generic door, the two of its preview into a buffer and
+                // the one that hands a listener the words of its background tasks.
                 "CraftBridgeEffects.EffectsEngine.start",
                 "CraftBridgeEffects.EffectsEngine.requestJSON",
                 "CraftBridgeEffects.EffectsEngine.mcp",
@@ -50,6 +51,8 @@ import Testing
                 "CraftBridgeEffects.EffectsEngine.jobJSON",
                 "CraftBridgeEffects.EffectsEngine.recovery",
                 "CraftBridgeEffects.EffectsEngine.shutDown",
+                "CraftBridgeEffects.EffectsEngine.previewShownJSON",
+                "CraftBridgeEffects.EffectsEngine.endPreview",
                 "CraftBridgeEffects.EffectsEngine.listenForTasks",
                 // What the start's own default arguments and the engine's type need.
                 "CraftBridge.BackgroundPolicy.default.unsafeMutableAddressor",
@@ -91,9 +94,11 @@ import Testing
     @Test func theCompiledPluginHoldsNoCodeButItsRegistrationAndTheMethodsItHandsOver() throws {
         // A person's closure is `closure #n`, and a method handed over by its name is an `implicit closure` Swift
         // writes; so a wrapper of a door's call, which could name a method of the engine in a string no symbol shows,
-        // and a helper of any kind, are code this list does not hold.
+        // and a helper of any kind, are code this list does not hold. A method of the main actor's handed over, as the
+        // buffer preview and its end are, is reached through the accessor Swift writes for the main actor's executor.
         let made = [
             "implicit closure #", "outlined ", "merged ", "ltmp", "default argument 2 of static CraftBridgeEffects",
+            "lazy protocol witness table accessor for type Swift.MainActor and conformance Swift.MainActor : Swift.Actor",
         ]
         let own = [
             Self.starter,

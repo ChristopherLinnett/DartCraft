@@ -7,9 +7,14 @@ import Flutter
 public final class DartCraftPlugin: NSObject, FlutterPlugin {
     private let jobSender: JobEventSender
     private let taskSender: TaskEventSender
-    private let previewSender: PreviewEventSender
+    /// What every preview of the host reports through, to Dart's one stream of preview events. Internal, not
+    /// private, so the GPU acceptance case the plugin example holds natively can attach its own sink and hear what
+    /// the previews report, as Dart hears it.
+    let previewSender: PreviewEventSender
     private let previews: PreviewHost
-    private let host: CraftBridgeHost
+    /// What answers the bridge's calls, as Pigeon hands them over. Internal, not private, for that same case: it
+    /// drives the plugin's own host, as Pigeon drives it.
+    let host: CraftBridgeHost
 
     /// The channel whose handler lives exactly as long as the Flutter engine's context. Nothing is ever sent on it.
     private static let contextChannel = "dart_craft/flutter_engine_context"

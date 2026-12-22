@@ -299,12 +299,18 @@ class PreviewFailureMessage {
   int? step;
 }
 
-/// A preview's state, and the failure that caused it when one did.
+/// A preview's state, the failure that caused it when one did, and the feed that drew its last frame shown, null
+/// until one is.
 class PreviewStatusMessage {
-  PreviewStatusMessage({required this.state, required this.failure});
+  PreviewStatusMessage({
+    required this.state,
+    required this.failure,
+    required this.feed,
+  });
 
   PreviewStateMessage state;
   PreviewFailureMessage? failure;
+  PreviewFeedMessage? feed;
 }
 
 /// What a preview's feed managed, counted since the preview was made.

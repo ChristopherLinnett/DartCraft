@@ -1050,45 +1050,51 @@ struct PreviewFailureMessage: Hashable, CustomStringConvertible {
   }
 }
 
-/// A preview's state, and the failure that caused it when one did.
+/// A preview's state, the failure that caused it when one did, and the feed that drew its last frame shown, null
+/// until one is.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
 struct PreviewStatusMessage: Hashable, CustomStringConvertible {
   var state: PreviewStateMessage
   var failure: PreviewFailureMessage? = nil
+  var feed: PreviewFeedMessage? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
   static func fromList(_ pigeonVar_list: [Any?]) -> PreviewStatusMessage? {
     let state = pigeonVar_list[0] as! PreviewStateMessage
     let failure: PreviewFailureMessage? = nilOrValue(pigeonVar_list[1])
+    let feed: PreviewFeedMessage? = nilOrValue(pigeonVar_list[2])
 
     return PreviewStatusMessage(
       state: state,
-      failure: failure
+      failure: failure,
+      feed: feed
     )
   }
   func toList() -> [Any?] {
     return [
       state,
       failure,
+      feed,
     ]
   }
   static func == (lhs: PreviewStatusMessage, rhs: PreviewStatusMessage) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return BridgePigeonInternal.deepEquals(lhs.state, rhs.state) && BridgePigeonInternal.deepEquals(lhs.failure, rhs.failure)
+    return BridgePigeonInternal.deepEquals(lhs.state, rhs.state) && BridgePigeonInternal.deepEquals(lhs.failure, rhs.failure) && BridgePigeonInternal.deepEquals(lhs.feed, rhs.feed)
   }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine("PreviewStatusMessage")
     BridgePigeonInternal.deepHash(value: state, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: failure, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: feed, hasher: &hasher)
   }
 
   public var description: String {
-    return "PreviewStatusMessage(state: \(String(describing: state)), failure: \(String(describing: failure)))"
+    return "PreviewStatusMessage(state: \(String(describing: state)), failure: \(String(describing: failure)), feed: \(String(describing: feed)))"
   }
 }
 

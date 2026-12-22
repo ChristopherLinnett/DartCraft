@@ -1,6 +1,8 @@
 import CoreVideo
+import CraftBridge
 import Flutter
 import Foundation
+import IOSurface
 import Testing
 import UIKit
 
@@ -18,6 +20,8 @@ import UIKit
     private let pools = WatchedPools()
     private let main = HeldMain()
     private let clock = Shared<Int64>(1_000_000)
+    /// Run each time a preview reads the clock, where a test set it.
+    private let onNow = Shared<(@Sendable () -> Void)?>(nil)
     private let notes = Shared<[String]>([])
     private let told = Shared<[PreviewEventMessage]>([])
     /// Where a test weighs the order across what Dart's side hears: the sink writes `event` as each one arrives,
@@ -38,8 +42,8 @@ import UIKit
     private static let t0: Int64 = 5_000_000
 
     init() async throws {
-        let (clock, notes, told, heard, weighing, sendsOffMain, engine, draws) =
-            (clock, notes, told, heard, weighing, sendsOffMain, engine, draws)
+        let (clock, notes, told, heard, weighing, sendsOffMain, engine, draws, onNow) =
+            (clock, notes, told, heard, weighing, sendsOffMain, engine, draws, onNow)
         sender = PreviewEventSender(main: main.post)
         sender.onListen(
             withArguments: nil,
@@ -51,17 +55,23 @@ import UIKit
                 }
             }))
         previews = PreviewHost(
-            textures: textures, events: sender, main: main.post, pacers: pacers, now: { clock.value },
+            textures: textures, events: sender, main: main.post, pacers: pacers,
+            now: {
+                onNow.value?()
+                return clock.value
+            },
             trace: { _, what in notes.change { $0.append(what) } }, draws: draws.begin, pools: pools.pools)
         host = CraftBridgeHost(previews: previews)
         handle = try await Self.started(engine, on: host)
     }
 
-    private static func started(_ engine: any BridgeEngine, on host: CraftBridgeHost) async throws -> Int64 {
+    private static func started(
+        _ engine: any BridgeEngine, on host: CraftBridgeHost, gpu: GpuChoiceMessage = .preferred
+    ) async throws -> Int64 {
         // The registry keeps what it is given, so each engine a test makes has a noun of its own.
         let noun = "preview-\(UUID().uuidString)"
         EngineRegistry.register(noun) { _, _ in engine }
-        return try await host.startEngine(noun: noun, options: StartMessage(folders: nil, gpu: .preferred))
+        return try await host.startEngine(noun: noun, options: StartMessage(folders: nil, gpu: gpu))
     }
 
     private func created(_ width: Int64 = 540, _ height: Int64 = 960, of engine: Int64? = nil, session: Int64 = session)
@@ -110,6 +120,33 @@ import UIKit
     {
         let token = nextToken()
         return Task { try await show(preview, seconds, token: token, source: source) }
+    }
+
+    /// The same show, once it has reached the preview and waits there for its answer: see `WaitingCall`.
+    @available(iOS 18, *)
+    private func waitingShow(_ preview: PreviewMessage, _ seconds: Double) async throws
+        -> WaitingCall<PreviewShownMessage?>
+    {
+        let token = nextToken()
+        return try await waiting("the show waits for its answer") { try await show(preview, seconds, token: token) }
+    }
+
+    /// A stop, once it has reached the preview and waits there for the frame being drawn: see `WaitingCall`.
+    @available(iOS 18, *)
+    private func waitingStop(_ preview: PreviewMessage) async throws -> WaitingCall<PreviewShownMessage?> {
+        let token = nextToken()
+        return try await waiting("the stop waits for the frame being drawn") {
+            try await host.stopPreview(preview: preview.preview, token: token).shown
+        }
+    }
+
+    @available(iOS 18, *)
+    private func waiting<Value: Sendable>(_ what: String, _ call: @escaping @Sendable () async throws -> Value)
+        async throws -> WaitingCall<Value>
+    {
+        let started = WaitingCall(call)
+        try await eventually(what) { started.waits }
+        return started
     }
 
     private func play(
@@ -551,8 +588,7 @@ import UIKit
     private func unservable(of engine: Int64) async throws -> PreviewMessage {
         let width = Int(Int32.max)
         _ = try #require(throws: PreviewBufferFailure.self) {
-            var buffers = PreviewBuffers()
-            _ = try buffers.take(PixelSize(width: width, height: 1))
+            _ = try PreviewBuffers().take(PixelSize(width: width, height: 1))
         }
         pools.make(PixelSize(width: 7, height: 1), as: PixelSize(width: width, height: 1))
         return try await created(7, 1, of: engine)
@@ -723,6 +759,7 @@ import UIKit
 
     // MARK: the generation
 
+    @available(iOS 18, *)
     @Test func leavingTheScreenOvertakesARenderWhichIsDrawnWhenTheAppIsBack() async throws {
         let preview = try await created()
         let rendering = Gate()
@@ -734,16 +771,16 @@ import UIKit
         engine.gate.value = nil
         rendering.open()
         // A request made while the app is off the screen waits with it, and the newest of them is the one drawn.
-        let later = showing(preview, 2)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(textures.buffer(preview.textureId) == nil && drawnCount() == 0)
+        let later = try await waitingShow(preview, 2)
+        try await noDrawsInFlight("the overtaken render has ended")
+        #expect(later.waits && textures.buffer(preview.textureId) == nil && drawnCount() == 0)
         let refused = await failure {
             _ = try await host.playPreview(preview: preview.preview, token: 50, source: source(), play: play())
         }
         #expect(refused?.code == "preview-lost")
         #expect(refused?.message == "the preview has no surface to play on until the app is back on the screen")
         await MainActor.run { previews.backOnScreen() }
-        #expect(try await later.value?.seconds == 2)
+        #expect(try await later.task.value?.seconds == 2)
         #expect(try await asked.value == nil)
         #expect(pixels(preview)?.seconds(x: 100, y: 5) == 2)
         #expect(await states() == [.lost, .ready])
@@ -1102,6 +1139,7 @@ import UIKit
         #expect(try await vsync(Self.t0 + 1_000_000, drawsFrame: false))
     }
 
+    @available(iOS 18, *)
     @Test func stopEndsThePacerAnswersTheLastFrameDrawnAndIsFinal() async throws {
         let preview = try await created()
         _ = try await played(preview, play(reportShown: false))
@@ -1110,17 +1148,11 @@ import UIKit
         engine.gate.value = rendering
         pacers.vsync(Self.t0 + 100_000)
         await rendering.arrival()
-        let stopped = Shared(false)
-        let stopping = Task {
-            defer { stopped.value = true }
-            return try await host.stopPreview(preview: preview.preview, token: nextToken()).shown
-        }
-        try await Task.sleep(for: .milliseconds(100))
         // The stop waits for the frame of the play that is being drawn, so that its answer is final.
-        #expect(!stopped.value)
+        let stopping = try await waitingStop(preview)
         engine.gate.value = nil
         rendering.open()
-        let last = try await stopping.value
+        let last = try await stopping.task.value
         #expect(last?.seconds == 0.1)
         #expect(pacers.started.value[0].stopped.value)
         // A vsync that was already on its way finds the play over, and a play that tells no frames told none.
@@ -1216,6 +1248,7 @@ import UIKit
         #expect(answer.shown?.token == 1 && answer.released == [])
     }
 
+    @available(iOS 18, *)
     @Test func aStopAnswersWhenTheAppLeavesFromUnderTheFrameItWaitsFor() async throws {
         let preview = try await created()
         _ = try await played(preview, play(reportShown: false))
@@ -1224,18 +1257,13 @@ import UIKit
         engine.gate.value = rendering
         pacers.vsync(Self.t0 + 100_000)
         await rendering.arrival()
-        let stopped = Shared(false)
-        let stopping = Task {
-            defer { stopped.value = true }
-            return try await host.stopPreview(preview: preview.preview, token: nextToken()).shown
-        }
-        try await Task.sleep(for: .milliseconds(100))
+        let stopping = try await waitingStop(preview)
         await MainActor.run { previews.leftScreen() }
         engine.gate.value = nil
         rendering.open()
         // With the app away for good the stop still answers, with the last frame that was drawn.
-        try await eventually("the stop answers") { stopped.value }
-        #expect(try await stopping.value?.seconds == 0)
+        try await eventually("the stop answers") { stopping.answered }
+        #expect(try await stopping.task.value?.seconds == 0)
         await MainActor.run { previews.backOnScreen() }
         try await eventually("the last frame is drawn again") { self.drawnCount() == 2 }
     }
@@ -1874,10 +1902,11 @@ import UIKit
         await MainActor.run { previews.leftScreen() }
         await MainActor.run { previews.backOnScreen() }
         try await eventually("the picture is asked for again") { self.engine.frames.value == 2 }
-        // Nobody asked for the picture, so its refusal is the status's error, on a texture that is there to draw into.
+        // Nobody asked for the picture, so its refusal is the status's error, on the state the trip left: only a frame
+        // shown makes the preview ready.
         try await eventually("the refusal is told") { self.told.value.compactMap(\.status).last?.failure != nil }
         let told = await events().compactMap(\.status).last
-        #expect(told?.state == .ready && told?.failure?.kind == "gpu")
+        #expect(told?.state == .lost && told?.failure?.kind == "gpu")
         // Refused, it is not asked for again at once: only another change of the surface asks again.
         try await Task.sleep(for: .milliseconds(300))
         #expect(engine.frames.value == 2)
@@ -1943,6 +1972,756 @@ import UIKit
         _ = try await show(preview, 1)
         #expect(onMain.value == [false, false])
     }
+
+    // MARK: the GPU feed
+
+    /// A preview of an engine whose door was handed the parent's buffer preview, made against `standIn`, whose requests
+    /// answer a frame request of their own, `request`, so a present of it is told from the first present's.
+    private func gpuPreview(
+        _ standIn: StandInBufferPreview, gpu: GpuChoiceMessage = .preferred, previewInto: Bool = true,
+        endPreview: Bool = true
+    ) async throws -> PreviewMessage {
+        try await created(
+            of: try await gpuEngine(standIn, gpu: gpu, previewInto: previewInto, endPreview: endPreview))
+    }
+
+    /// The engine `gpuPreview` makes its preview of, started on `host`, for a test that makes several previews of it.
+    private func gpuEngine(
+        _ standIn: StandInBufferPreview, gpu: GpuChoiceMessage = .preferred, previewInto: Bool = true,
+        endPreview: Bool = true
+    ) async throws -> Int64 {
+        var requests = ScriptedEngine()
+        requests.params = PreviewParams(params: Self.request, contentWidth: 2, contentHeight: 2)
+        let engine = standIn.engine(requests: requests, previewInto: previewInto, endPreview: endPreview)
+        return try await Self.started(engine, on: host, gpu: gpu)
+    }
+
+    private static let request = #"{"asked":"one frame"}"#
+
+    /// How the note begins that says a preview draws frames because its GPU feed could not be set up.
+    private static let setUpFailed = "the GPU preview could not be set up"
+
+    @Test(arguments: FeedCase.all)
+    func aPreviewIsMadeOnItsFeedWithNoGpuWorkAndItsFirstPresentDecidesOnceWhetherItStaysOnTheGpu(_ feedCase: FeedCase)
+        async throws
+    {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(
+            standIn, gpu: feedCase.cpuOnly ? .cpuOnly : .preferred, previewInto: feedCase.previewInto,
+            endPreview: feedCase.endPreview)
+        // Making the preview asked nothing of the engine.
+        #expect(made.feed == feedCase.feed && standIn.presents.value.isEmpty)
+        if let first = feedCase.first { standIn.answers.value = [first.answer] }
+        var firstShown: PreviewShownMessage?
+        let refused = await failure { firstShown = try await show(made, 1) }
+        switch feedCase.firstShow {
+        case .shown: #expect(firstShown?.seconds == 1 && refused == nil)
+        case .nothing: #expect(firstShown == nil && refused == nil)
+        case .refused(let kind): #expect(refused?.code == kind)
+        }
+        // The feed the first present decided draws the next frame: a present on the GPU feed, the engine's frame else.
+        #expect(try await show(made, 2)?.seconds == 2)
+        #expect(standIn.presents.value.count == feedCase.presents)
+        #expect(textures.buffer(made.textureId) != nil)
+        #expect(notes.value.filter { $0.hasPrefix(Self.setUpFailed) }.count == (feedCase.moves ? 1 : 0))
+        // The status names the feed that drew the frame shown, which a move to frames changes and `feed` does not.
+        #expect(await events().compactMap(\.status).last?.feed == feedCase.drawnBy)
+    }
+
+    @Test func aPreviewIsMadeWhileItsEnginesPresentNeverAnswers() async throws {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let first = try await created(of: engine)
+        let gate = Gate()
+        standIn.holding.value = gate
+        let drawing = showing(first, 1)
+        await gate.arrival()
+        let answered = Shared(false)
+        let making = Task {
+            defer { answered.value = true }
+            return try await created(of: engine)
+        }
+        let unheld = try await answeredWithin(answered)
+        // A create held behind the present is let through, so the test fails by name and does not hang.
+        if !unheld { gate.open() }
+        #expect(unheld)
+        #expect(try await making.value.feed == .gpu)
+        gate.open()
+        _ = try? await drawing.value
+    }
+
+    @Test func aFirstDrawAndAnEndAskedAtOnceBothSettleWhileAnEarlierEndOfTheEnginesPreviewIsHeld() async throws {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let old = try await created(of: engine)
+        let gate = Gate()
+        standIn.endHolding.value = gate
+        let oldEnd = Task { try await host.endPreview(preview: old.preview) }
+        await gate.arrival()
+        standIn.endHolding.value = nil
+        let new = try await created(of: engine)
+        let drawing = showing(new, 1)
+        let ending = Task { try await host.endPreview(preview: new.preview) }
+        let settled = Shared(false)
+        Task {
+            _ = try? await drawing.value
+            _ = try? await ending.value
+            settled.value = true
+        }
+        let both = try await answeredWithin(settled)
+        // A pair held behind the earlier end is let through, so the test fails by name and does not hang.
+        if !both { gate.open() }
+        #expect(both)
+        gate.open()
+        try await oldEnd.value
+        try await ending.value
+    }
+
+    @Test func aDrawWhosePreviewEndedBeforeItsPresentAsksNothingOfTheEngine() async throws {
+        let standIn = StandInBufferPreview()
+        let building = Gate()
+        var requests = ScriptedEngine()
+        requests.building = building
+        let made = try await created(of: try await Self.started(standIn.engine(requests: requests), on: host))
+        let drawing = showing(made, 1)
+        await building.arrival()
+        let free = try await holdMain()
+        building.open()
+        var ending: Task<Void, any Error>?
+        do {
+            // The draw has its buffer and waits for the main actor, where the parent's present is; only then is the
+            // end asked, and it has closed the preview once it waits for the main thread too.
+            try await eventually("the draw has its buffer") { self.notes.value.contains { $0.hasPrefix("buffer 1") } }
+            let posted = main.posted.value
+            ending = Task { try await host.endPreview(preview: made.preview) }
+            try await eventually("the end waits for the main thread") { self.main.posted.value > posted }
+        } catch {
+            free.signal()
+            throw error
+        }
+        free.signal()
+        try await ending?.value
+        #expect(try await drawing.value == nil)
+        #expect(standIn.presents.value.isEmpty && standIn.ends.value == 1)
+    }
+
+    @Test func aDrawThatResumesAfterItsEngineEndedAsksNothingOfItAndIsRefusedAsNotStarted() async throws {
+        let standIn = StandInBufferPreview()
+        let building = Gate()
+        var requests = ScriptedEngine()
+        requests.building = building
+        let engine = try await Self.started(standIn.engine(requests: requests), on: host)
+        let drawing = showing(try await created(of: engine), 1)
+        await building.arrival()
+        try await host.shutDown(handle: engine)
+        building.open()
+        let refused = await failure { _ = try await drawing.value }
+        #expect(refused?.code == "not-started" && standIn.presents.value.isEmpty)
+    }
+
+    @Test func aPresentThatShowedNothingAtASizeNoLongerAskedIsAskedForAgainAtTheNewSize() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
+        let gate = Gate()
+        standIn.holding.value = gate
+        standIn.answers.value = [.success(.skipped)]
+        let drawing = showing(made, 2)
+        await gate.arrival()
+        standIn.holding.value = nil
+        let size = try await host.sizePreview(preview: made.preview, size: PreviewSizeMessage(width: 960, height: 540))
+        gate.open()
+        #expect(try await drawing.value?.seconds == 2)
+        #expect(size != made.size && standIn.presents.value.count == 3)
+    }
+
+    @Test func aStatusToldAsAFrameGoesIntoTheTextureNamesTheFeedThatDrewIt() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let (previews, textures, onNow) = (previews, textures, onNow)
+        // The app leaves the screen just after the first frame went into the texture, before its draw has settled.
+        onNow.value = {
+            guard textures.buffer(made.textureId) != nil else { return }
+            onNow.value = nil
+            previews.leftScreen()
+        }
+        _ = try await show(made, 1)
+        let told = await events().compactMap(\.status).last
+        #expect(told?.state == .lost && told?.feed == .gpu)
+    }
+
+    @available(iOS 18, *)
+    @Test func aPreviewMadeWhileTheAppIsOffTheScreenAsksNothingOfTheEngineUntilItIsBack() async throws {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        await MainActor.run { previews.leftScreen() }
+        let drawing = try await waitingShow(try await created(of: engine), 1)
+        try await noDrawsInFlight("the show has waited or drawn")
+        #expect(drawing.waits && standIn.presents.value.isEmpty)
+        await MainActor.run { previews.backOnScreen() }
+        #expect(try await drawing.task.value?.seconds == 1 && standIn.presents.value.count == 1)
+    }
+
+    @Test func aPictureRefusedAsItIsDrawnAgainAtANewContentSizeIsNotAskedForAgainAtOnce() async throws {
+        let standIn = StandInBufferPreview()
+        let sized = Shared(PreviewParams(params: Self.request, contentWidth: 2, contentHeight: 2))
+        var requests = ScriptedEngine()
+        requests.sized = sized
+        let made = try await created(of: try await Self.started(standIn.engine(requests: requests), on: host))
+        _ = try await show(made, 1)
+        // The composition's size changes while the app is away, so the picture drawn on its return is fitted anew.
+        sized.value = PreviewParams(params: Self.request, contentWidth: 4, contentHeight: 4)
+        standIn.answers.value = [.failure(.NotFound(detail: "no composition is active"))]
+        await MainActor.run { previews.leftScreen() }
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the picture is asked for again") { standIn.presents.value.count >= 2 }
+        try await noDrawsInFlight("the picture drawn again has ended")
+        #expect(standIn.presents.value.count == 2)
+    }
+
+    @Test func aPreviewThatMovesToFramesLeavesItsEnginesGpuPreviewsAndTheLastOneOnTheGpuLetsTheEnginesGo() async throws
+    {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let onGpu = try await created(of: engine)
+        _ = try await show(onGpu, 1)
+        let moving = try await created(of: engine)
+        standIn.answers.value = [.failure(.Internal(detail: "the surface could not be made"))]
+        #expect(try await show(moving, 1)?.seconds == 1)
+        #expect(standIn.ends.value == 0)
+        try await host.endPreview(preview: onGpu.preview)
+        #expect(standIn.ends.value == 1)
+    }
+
+    @Test func aRequestThatCannotBeBuiltFailsItsShowAndNeverLosesTheGpuPreview() async throws {
+        let standIn = StandInBufferPreview()
+        var requests = ScriptedEngine()
+        requests.refusal = .Gpu(detail: "the request was built for no device")
+        let made = try await created(of: try await Self.started(standIn.engine(requests: requests), on: host))
+        let refused = await failure { _ = try await show(made, 1) }
+        #expect(refused?.code == "gpu" && standIn.presents.value.isEmpty)
+        #expect(await events().compactMap(\.status).allSatisfy { $0.state != .lost })
+    }
+
+    @Test func anEngineThatEndsWhileAPreviewOfItIsMadeLeavesNoPreviewBehind() async throws {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let posted = main.posted.value
+        let free = try await holdMain()
+        let making = Task { try await created(of: engine) }
+        do {
+            try await eventually("the preview waits for the main thread") { self.main.posted.value > posted }
+            try await host.shutDown(handle: engine)
+        } catch {
+            free.signal()
+            throw error
+        }
+        free.signal()
+        let refusal = await failure { _ = try await making.value }
+        #expect(refusal?.code == "not-started")
+        #expect(textures.registered.value.isEmpty && standIn.presents.value.isEmpty)
+    }
+
+    @Test func aPlaysRefusalAfterAFirstFrameThatShowedNothingIsToldWhileThePreviewIsStillStarting() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        standIn.answers.value = [.success(.skipped), .failure(.NotFound(detail: "no composition is active"))]
+        let started = try await played(made)
+        _ = pacers.vsync(Self.t0)
+        _ = try await started.value
+        _ = pacers.vsync(Self.t0 + 33_334)
+        try await eventually("the play's refusal is told") { self.told.value.compactMap(\.status).last?.failure != nil }
+        let told = await events().compactMap(\.status).last
+        #expect(told?.state == .starting && told?.failure?.kind == "notFound")
+    }
+
+    @Test func aGpuFeedsFrameIsTheEnginesPresentOfItsRequestIntoABufferOfThePoolThatTheTextureThenHolds()
+        async throws
+    {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let shown = try await show(made, 1)
+        #expect(shown?.seconds == 1 && shown?.drawn == 1)
+        let present = try #require(standIn.presents.value.last)
+        // The request crossed as the text the requests answered, and the texture holds the buffer the engine drew.
+        #expect(present.params == Self.request)
+        let held = try #require(textures.buffer(made.textureId))
+        #expect(StandInBufferPreview.surface(of: held) == present.surface)
+        #expect(CVPixelBufferGetIOSurface(held) != nil)
+        let drawn = Pixels(held)
+        #expect(drawn[0, 0] == StandInBufferPreview.colour && drawn[drawn.width - 1, drawn.height - 1] == drawn[0, 0])
+        #expect(drawnCount() == 1)
+    }
+
+    @Test func aPresentTheEngineDrewNothingOfPutsNothingIntoTheTextureAndIsCountedAsReplaced() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
+        let first = try #require(textures.buffer(made.textureId))
+        standIn.answers.value = [.success(.skipped)]
+        let answer = try await show(made, 2)
+        // Nothing of the frame is in the texture: the picture shown before stands, and the frame is no report.
+        #expect(answer == nil)
+        #expect(ObjectIdentifier(try #require(textures.buffer(made.textureId))) == ObjectIdentifier(first))
+        #expect(drawnCount() == 1)
+        #expect(try await host.shownPreview(preview: made.preview).shown?.seconds == 1)
+        await main.advance(2000)
+        let stats = await events().compactMap(\.stats).last
+        #expect(stats?.drawn == 1 && stats?.replaced == 1)
+    }
+
+    @Test func aRefusalOfTheGpuLosesTheGpuFeedsPreviewWithItAndTheNextFrameDrawnClearsIt() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        // The first present keeps the GPU feed; the refusal comes after it.
+        _ = try await show(made, 1)
+        let first = try #require(textures.buffer(made.textureId))
+        standIn.answers.value = [.failure(CraftError.Gpu(detail: "no device to preview on"))]
+        let error = await failure { _ = try await show(made, 2) }
+        #expect(error?.code == "gpu")
+        #expect(ObjectIdentifier(try #require(textures.buffer(made.textureId))) == ObjectIdentifier(first))
+        let told = await events().compactMap(\.status).last
+        #expect(told?.state == .lost && told?.failure?.kind == "gpu")
+        _ = try await show(made, 3)
+        let after = await events().compactMap(\.status).last
+        #expect(after?.state == .ready && after?.failure == nil)
+        #expect(standIn.presents.value.count == 3)
+    }
+
+    @Test func endingAGpuFeedsPreviewLetsTheEnginesPreviewGoOnceBeforeItAnswersAndAFrameFeedsAsksNothing()
+        async throws
+    {
+        let standIn = StandInBufferPreview()
+        let gpu = try await gpuPreview(standIn)
+        let frames = try await gpuPreview(standIn, gpu: .cpuOnly)
+        #expect(gpu.feed == .gpu && frames.feed == .frame)
+        _ = try await show(gpu, 1)
+        try await host.endPreview(preview: frames.preview)
+        #expect(standIn.ends.value == 0)
+        // The end answers once the engine has let its preview go: nothing of it is left to happen after.
+        try await host.endPreview(preview: gpu.preview)
+        #expect(standIn.ends.value == 1)
+        // The present and the end each wait their turn behind a long job, as the frame feed's frame does.
+        #expect(standIn.turns.value == [.inOrder, .inOrder])
+    }
+
+    @Test func aPresentThatDrawsNothingAfterARefusalKeepsTheFailureAndOnlyAShownFrameClearsIt() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
+        standIn.answers.value = [.failure(.Gpu(detail: "the device is gone")), .success(.skipped)]
+        _ = await failure { _ = try await show(made, 2) }
+        #expect(await events().compactMap(\.status).last?.state == .lost)
+        #expect(try await show(made, 3) == nil)
+        // The engine answered and drew nothing: the texture is as it was, and so is what Dart is told of it.
+        let kept = await events().compactMap(\.status).last
+        #expect(kept?.state == .lost && kept?.failure?.kind == "gpu")
+        _ = try await show(made, 4)
+        let shown = await events().compactMap(\.status).last
+        #expect(shown?.state == .ready && shown?.failure == nil)
+    }
+
+    @Test func endingOneOfTwoGpuPreviewsOfAnEngineLeavesTheOthersPlayDrawingAndTheLastLetsTheEnginesPreviewGo()
+        async throws
+    {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let first = try await created(of: engine)
+        let second = try await created(of: engine)
+        #expect(first.feed == .gpu && second.feed == .gpu)
+        // The second's play has its first frame's buffer attached, and its draw held, as the first ends.
+        let gate = Gate()
+        standIn.holding.value = gate
+        let started = try await played(second)
+        _ = pacers.vsync(Self.t0)
+        await gate.arrival()
+        standIn.holding.value = nil
+        try await host.endPreview(preview: first.preview)
+        gate.open()
+        #expect(try await started.value.startMicros == Self.t0)
+        #expect(standIn.ends.value == 0 && !standIn.events.value.contains("refused"))
+        // The play draws on.
+        #expect(try await vsync(Self.t0 + 33_334))
+        #expect(try await taken() == 2)
+        try await host.endPreview(preview: second.preview)
+        #expect(standIn.ends.value == 1)
+    }
+
+    @Test func aPresentUnderWayAsAGpuPreviewEndsReachesTheEngineBeforeTheEnginesPreviewIsLetGo() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let gate = Gate()
+        standIn.holding.value = gate
+        let drawing = showing(made, 1)
+        await gate.arrival()
+        standIn.holding.value = nil
+        standIn.events.value = []
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        try await eventually("the preview's texture is let go") {
+            textures.calls.value.contains("unregister \(made.textureId)")
+        }
+        // A hop to the main actor, the parent's, lets whatever was asked of it before come first.
+        await MainActor.run {}
+        gate.open()
+        try await ending.value
+        _ = try? await drawing.value
+        #expect(standIn.events.value == ["presented", "end"])
+    }
+
+    @Test func anEndOfAGpuPreviewWaitsForItsEnginesEndThoughTheBridgeNoLongerRemembersThatEngine() async throws {
+        let standIn = StandInBufferPreview()
+        standIn.shutDownFailure.value = .Internal(detail: "the session did not end cleanly")
+        let held = Gate()
+        standIn.shutDownHolding.value = held
+        let engine = try await gpuEngine(standIn)
+        let made = try await created(of: engine)
+        let shuttingDown = Task { try await host.shutDown(handle: engine) }
+        await held.arrival()
+        // As many later engines end as the bridge remembers ended engines, so it lets this one go from that memory.
+        try await opening(held) {
+            for _ in 0..<EndedEngines.defaultLimit {
+                try await host.shutDown(handle: try await Self.started(ScriptedEngine(), on: host))
+            }
+        }
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        try await expectEndAnswersOnly(after: held, ending)
+        // The engine's end answers it, its refusal included.
+        let refused = await failure { try await ending.value }
+        #expect(refused?.code == "internal" && refused?.message?.contains("did not end cleanly") == true)
+        #expect(await failure { try await shuttingDown.value }?.code == "internal")
+    }
+
+    @Test func anEndOfAPreviewThatMovedToFramesAsItsEngineWasTakenOutAnswersAsTheEnginesEnd() async throws {
+        let standIn = StandInBufferPreview()
+        standIn.shutDownFailure.value = .Internal(detail: "the session did not end cleanly")
+        let shutDown = Gate()
+        standIn.shutDownHolding.value = shutDown
+        let engine = try await gpuEngine(standIn)
+        let made = try await created(of: engine)
+        let present = Gate()
+        standIn.holding.value = present
+        standIn.answers.value = [.failure(.Internal(detail: "the surface could not be made"))]
+        let drawing = showing(made, 1)
+        await present.arrival()
+        let shuttingDown = Task { try await host.shutDown(handle: engine) }
+        await shutDown.arrival()
+        // The first present fails as the engine is taken out, so the preview moves to frames.
+        present.open()
+        _ = try? await drawing.value
+        try await opening(shutDown) { try await noDrawsInFlight("the moved draw has ended") }
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        try await expectEndAnswersOnly(after: shutDown, ending)
+        let refused = await failure { try await ending.value }
+        #expect(refused?.code == "internal" && refused?.message?.contains("did not end cleanly") == true)
+        _ = await failure { try await shuttingDown.value }
+    }
+
+    @Test func anEndUnderWayAsItsPreviewMovesToFramesAnswersAsTheReleaseTheMoveAsked() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let present = Gate()
+        standIn.holding.value = present
+        standIn.answers.value = [.failure(.Internal(detail: "the surface could not be made"))]
+        let release = Gate()
+        standIn.endHolding.value = release
+        standIn.endFailures.value = [.Internal(detail: "the engine could not let its preview go")]
+        let drawing = showing(made, 1)
+        await present.arrival()
+        // The end is asked while the first present is in flight, and has let the texture go, so it waits for that draw;
+        // the present then fails, and the move to frames, the last preview on the GPU feed, asks the parent to let the
+        // engine's preview go.
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        try await opening(present, release) {
+            try await eventually("the end has let the preview's texture go") {
+                textures.calls.value.contains("unregister \(made.textureId)")
+            }
+        }
+        present.open()
+        await release.arrival()
+        try await expectEndAnswersOnly(after: release, ending)
+        let refused = await failure { try await ending.value }
+        #expect(refused?.code == "internal" && refused?.message?.contains("could not let its preview go") == true)
+        _ = try? await drawing.value
+        #expect(standIn.ends.value == 1)
+    }
+
+    /// Requires `ending` to give no answer while `gate` holds what it depends on, then opens the gate, whatever came.
+    private func expectEndAnswersOnly(after gate: Gate, _ ending: Task<Void, any Error>) async throws {
+        defer { gate.open() }
+        let answered = Shared(false)
+        Task {
+            _ = try? await ending.value
+            answered.value = true
+        }
+        #expect(try await !answeredWithin(answered), "the end answered before what it depends on did")
+    }
+
+    /// Runs `body`, opening `gates` where it fails, so nothing a gate held is left waiting.
+    private func opening(_ gates: Gate..., body: () async throws -> Void) async throws {
+        do {
+            try await body()
+        } catch {
+            for gate in gates { gate.open() }
+            throw error
+        }
+    }
+
+    @Test func anEndHeldAtTheParentAsTheHostDetachesAnswersAsThatParentEnd() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await created(of: try await gpuEngine(standIn))
+        standIn.endFailures.value = [.Internal(detail: "engine is closed")]
+        let release = Gate()
+        standIn.endHolding.value = release
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        await release.arrival()
+        await MainActor.run { _ = host.detach() }
+        try await expectEndAnswersOnly(after: release, ending)
+        let refused = await failure { try await ending.value }
+        #expect(refused?.message?.contains("engine is closed") == true)
+    }
+
+    @Test func anEndWaitingForItsDrawAsTheHostDetachesAnswersAsTheEnginesEnd() async throws {
+        let standIn = StandInBufferPreview()
+        standIn.shutDownFailure.value = .Internal(detail: "the session did not end cleanly")
+        let made = try await gpuPreview(standIn)
+        let present = Gate()
+        standIn.holding.value = present
+        let drawing = showing(made, 1)
+        await present.arrival()
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        try await opening(present) {
+            try await eventually("the end has let the preview's texture go") {
+                textures.calls.value.contains("unregister \(made.textureId)")
+            }
+        }
+        await MainActor.run { _ = host.detach() }
+        present.open()
+        _ = try? await drawing.value
+        // Its draw ended after the engine was taken out, and no parent end was asked for it: the engine's end answers.
+        let refused = await failure { try await ending.value }
+        #expect(refused?.message?.contains("did not end cleanly") == true && standIn.ends.value == 0)
+    }
+
+    @Test func anEndWaitsForItsPreviewsPresentInFlightBeforeTheEnginesPreviewIsLetGo() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let present = Gate()
+        standIn.holding.value = present
+        let drawing = showing(made, 1)
+        await present.arrival()
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        // The present can still reach the target, so the end waits for it, and asks the engine nothing meanwhile.
+        try await expectEndAnswersOnly(after: present, ending)
+        try await ending.value
+        _ = try? await drawing.value
+        #expect(standIn.ends.value == 1)
+    }
+
+    @Test func anEndWaitsForNoFrameRenderOfAPreviewThatMovedToFrames() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let render = Gate()
+        standIn.frameHolding.value = render
+        standIn.answers.value = [.failure(.Internal(detail: "the surface could not be made"))]
+        // The first present fails, so the preview moves to frames, and its frame of the same request is held.
+        let drawing = showing(made, 1)
+        await render.arrival()
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        let answered = Shared(false)
+        Task {
+            _ = try? await ending.value
+            answered.value = true
+        }
+        let unheld = try await answeredWithin(answered)
+        render.open()
+        #expect(unheld, "the end waited for a frame render that holds nothing of the target's")
+        // It answers as the parent's end the move asked, which let the target go.
+        try await ending.value
+        _ = try? await drawing.value
+        #expect(standIn.ends.value == 1)
+    }
+
+    @Test func aRefusedEndOfTheEnginesPreviewFailsThePreviewsEndOnceAndNothingKeepsIt() async throws {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let made = try await created(of: engine)
+        standIn.endFailures.value = [.Internal(detail: "the engine could not let its preview go")]
+        let refused = await failure { try await host.endPreview(preview: made.preview) }
+        #expect(refused?.code == "internal" && refused?.message?.contains("could not let its preview go") == true)
+        #expect(standIn.ends.value == 1)
+        // The preview is ended: a second end is of a preview the host holds no more, and asks the engine nothing, before
+        // its engine ends and after.
+        let again = await failure { try await host.endPreview(preview: made.preview) }
+        #expect(again?.code == "unknown-preview" && standIn.ends.value == 1)
+        try await host.shutDown(handle: engine)
+        let afterTheEnd = await failure { try await host.endPreview(preview: made.preview) }
+        #expect(afterTheEnd?.code == "unknown-preview" && standIn.ends.value == 1)
+    }
+
+    @Test(arguments: [nil, CraftError.Internal(detail: "engine is closed")])
+    func anEndWhoseParentEndWasAskedBeforeItsEngineWasTakenOutAnswersAsThatParentEnd(_ parentEnd: CraftError?)
+        async throws
+    {
+        let standIn = StandInBufferPreview()
+        // The engine's end answers the other way, so the test tells the two apart.
+        standIn.shutDownFailure.value = parentEnd == nil ? .Internal(detail: "the session did not end cleanly") : nil
+        standIn.endFailures.value = parentEnd.map { [$0] } ?? []
+        let engine = try await gpuEngine(standIn)
+        let made = try await created(of: engine)
+        let release = Gate()
+        standIn.endHolding.value = release
+        let ending = Task { try await host.endPreview(preview: made.preview) }
+        await release.arrival()
+        let ended = await failure { try await host.shutDown(handle: engine) }
+        try await expectEndAnswersOnly(after: release, ending)
+        let answered = await failure { try await ending.value }
+        #expect((answered == nil) == (parentEnd == nil) && (ended == nil) == (parentEnd != nil))
+        #expect(answered.map { $0.message?.contains("engine is closed") == true } ?? true)
+    }
+
+    @Test func aNewSessionsPreviewOfAnotherEngineWaitsForNoDrawOfTheOldOnesAndTheirTexturesGoAtOnce() async throws {
+        let standIn = StandInBufferPreview()
+        let old = try await gpuPreview(standIn)
+        let gate = Gate()
+        standIn.holding.value = gate
+        let drawing = showing(old, 1)
+        await gate.arrival()
+        standIn.holding.value = nil
+        // A Dart that restarted makes a preview of another engine while the old preview's present is held.
+        let answered = Shared(false)
+        let other = try await Self.started(ScriptedEngine(), on: host)
+        let making = Task {
+            defer { answered.value = true }
+            return try await created(of: other, session: Self.session + 1)
+        }
+        let unheld = try await answeredWithin(answered)
+        // A create held behind the old draw is let through, so the test fails by name and does not hang.
+        if !unheld { gate.open() }
+        #expect(unheld)
+        #expect(try await making.value.feed == .frame)
+        #expect(textures.calls.value.contains("unregister \(old.textureId)"))
+        // The old preview's end follows its own present, which is still held.
+        #expect(standIn.ends.value == 0)
+        gate.open()
+        _ = try? await drawing.value
+        try await eventually("the old engine's preview is let go") { standIn.events.value.contains("end") }
+        #expect(standIn.events.value.suffix(2) == ["presented", "end"])
+    }
+
+    @Test func anOldSessionsHeldDrawHoldsBackNoFirstDrawOfANewSessionsPreviewOfTheSameEngine() async throws {
+        let standIn = StandInBufferPreview()
+        let engine = try await gpuEngine(standIn)
+        let old = try await created(of: engine)
+        let gate = Gate()
+        standIn.holding.value = gate
+        let drawing = showing(old, 1)
+        await gate.arrival()
+        standIn.holding.value = nil
+        let answered = Shared(false)
+        let making = Task {
+            defer { answered.value = true }
+            return try await show(try await created(of: engine, session: Self.session + 1), 2)
+        }
+        let unheld = try await answeredWithin(answered)
+        // A first draw held behind the old one is let through, so the test fails by name and does not hang.
+        if !unheld { gate.open() }
+        #expect(unheld)
+        #expect(try await making.value?.seconds == 2)
+        gate.open()
+        _ = try? await drawing.value
+    }
+
+    @Test func aRefusalOfAPictureDrawnAgainKeepsALostPreviewLost() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
+        standIn.answers.value = [.failure(.Gpu(detail: "the device is gone")), .failure(.NotFound(detail: "no comp"))]
+        _ = await failure { _ = try await show(made, 2) }
+        #expect(await events().compactMap(\.status).last?.state == .lost)
+        // A new size draws the texture's picture again, which the engine refuses for the picture's own sake.
+        _ = try await host.sizePreview(preview: made.preview, size: PreviewSizeMessage(width: 960, height: 540))
+        try await eventually("the picture is asked for again") { standIn.answers.value.isEmpty }
+        try await noDrawsInFlight("the picture drawn again has ended")
+        let told = await events().compactMap(\.status).last
+        #expect(told?.state == .lost && told?.failure?.kind == "notFound")
+    }
+
+    @Test func aGpuFeedNotesEachBufferItsPoolMakesTheFirstTimeItIsHandedOut() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        for second in 1...6 { #expect(try await show(made, Double(second))?.seconds == Double(second)) }
+        let drawnInto = standIn.presents.value.map(\.surface)
+        let surfaces = Set(drawnInto)
+        // The pool handed a buffer out again, which is noted no second time.
+        #expect(drawnInto.count == 6 && surfaces.count < drawnInto.count)
+        let noted = notes.value.filter { $0.contains("of the pool made for") }
+        #expect(noted.count == surfaces.count)
+    }
+}
+
+/// What decides a preview's feed: how its engine was started, which of the two calls of the parent's preview into a
+/// buffer its door was handed, and what the engine answers the first present with.
+struct FeedCase: Sendable, CustomTestStringConvertible {
+    /// What the first present answers: drawn and shown when the case says nothing.
+    enum First: Sendable {
+        case skipped
+        case refused(kind: String)
+
+        var answer: Result<Presented, CraftError> {
+            switch self {
+            case .skipped: .success(.skipped)
+            case .refused(kind: "gpu"): .failure(.Gpu(detail: "no device to preview on"))
+            case .refused(kind: "invalidParams"): .failure(.InvalidParams(detail: "the buffer is no 32-bit BGRA"))
+            case .refused(kind: "internal"): .failure(.Internal(detail: "the surface could not be made"))
+            case .refused: .failure(.NotFound(detail: "no composition is active"))
+            }
+        }
+    }
+
+    /// What the first show comes to.
+    enum Show: Sendable {
+        case shown
+        case nothing
+        case refused(String)
+    }
+
+    var what: String
+    var cpuOnly = false
+    var previewInto = true
+    var endPreview = true
+    var first: First?
+    var feed: PreviewFeedMessage
+    var firstShow = Show.shown
+    /// The presents the engine is asked for over two shows.
+    var presents: Int
+    /// Whether the first present moves the preview to the frame feed.
+    var moves = false
+    /// The feed that draws the frames shown.
+    var drawnBy: PreviewFeedMessage { moves ? .frame : feed }
+
+    var testDescription: String { what }
+
+    static let all = [
+        FeedCase(what: "an engine on the GPU that draws its first present", feed: .gpu, presents: 2),
+        FeedCase(
+            what: "one whose first present draws nothing", first: .skipped, feed: .gpu, firstShow: .nothing, presents: 2
+        ),
+        FeedCase(
+            what: "one that refuses the first present's frame", first: .refused(kind: "notFound"), feed: .gpu,
+            firstShow: .refused("notFound"), presents: 2),
+        FeedCase(
+            what: "one with no device for its first present", first: .refused(kind: "gpu"), feed: .gpu, presents: 1,
+            moves: true),
+        FeedCase(
+            what: "one that refuses the first present's buffer", first: .refused(kind: "invalidParams"), feed: .gpu,
+            presents: 1, moves: true),
+        FeedCase(
+            what: "one that fails its first present within", first: .refused(kind: "internal"), feed: .gpu, presents: 1,
+            moves: true),
+        FeedCase(what: "an engine started on the CPU", cpuOnly: true, feed: .frame, presents: 0),
+        FeedCase(what: "a door with no buffer preview", previewInto: false, feed: .frame, presents: 0),
+        FeedCase(what: "a door with no end to its buffer preview", endPreview: false, feed: .frame, presents: 0),
+    ]
 }
 
 /// An engine that says which thread each of a draw's two calls of it began on.
