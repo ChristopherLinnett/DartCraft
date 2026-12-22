@@ -143,19 +143,22 @@ Map<String, Object?> documentOf(CraftException error) => <String, Object?>{
   'kind': refusalKind(error),
 };
 
-/// An index into an array as RFC 6901 writes one: decimal digits with no leading zero, where Dart's
+/// An index into an array as RFC 6901 writes one: ASCII digits with no leading zero, where Dart's
 /// own reading of a number also takes a sign, spaces and a `0x`.
 final RegExp _index = RegExp(r'^(0|[1-9][0-9]*)$');
 
-/// The value at [pointer] (RFC 6901) in [document], with [found] false when it holds none.
+/// The value at [pointer] (RFC 6901) in [document], with [found] false when it holds none: the one
+/// resolver of a pointer here, over the tokens [pointerTokens] reads. A pointer RFC 6901 refuses
+/// holds nothing; the corpus's reader has refused every such pointer of the corpus before it runs.
 ({bool found, Object? value}) valueAt(Object? document, String pointer) {
-  if (pointer.isNotEmpty && !pointer.startsWith('/')) {
+  final List<String> tokens;
+  try {
+    tokens = pointerTokens(pointer);
+  } on CorpusRefusal {
     return (found: false, value: null);
   }
   Object? value = document;
-  for (final String token
-      in pointer.isEmpty ? const <String>[] : pointer.substring(1).split('/')) {
-    final String key = token.replaceAll('~1', '/').replaceAll('~0', '~');
+  for (final String key in tokens) {
     switch (value) {
       case final Map<Object?, Object?> fields when fields.containsKey(key):
         value = fields[key];
@@ -170,6 +173,73 @@ final RegExp _index = RegExp(r'^(0|[1-9][0-9]*)$');
     }
   }
   return (found: true, value: value);
+}
+
+/// The largest reference a call takes from an answer, 2^53 - 1, as the parent's runners hold it: its
+/// Swift and Kotlin read every number of JSON as a double, and this is the last whole number whose
+/// double no other whole number is read as.
+const int largestReference = 9007199254740991;
+
+/// [value] as a reference: a whole number from 0 to [largestReference], however the answer wrote it
+/// (`7`, `7.0`, `-0`, `1e3`), or null for any other value. A number written with a fraction is read
+/// as its nearest double, which is whole past 2^52, as the parent's runners read it.
+int? referenceOf(Object? value) => switch (value) {
+  final int whole when whole >= 0 && whole <= largestReference => whole,
+  final double real
+      when real.isFinite &&
+          real == real.truncateToDouble() &&
+          real >= 0 &&
+          real <= largestReference =>
+    real.toInt(),
+  _ => null,
+};
+
+/// Writes into [sent], the parameters of the request [call], the reference at each pointer of its
+/// `from_answer` in [before], the answer of the request just before it in its step, under that
+/// pointer's name: a whole number, sent as an integer, in place of a parameter written under that
+/// name, so a call names an item that request answered with no number copied into the corpus. The
+/// call's parameters must be an object before any pointer is read, and the names are taken in the
+/// order of their scalars, as the parent's corpus says (`from_answer`, its header and the file of its
+/// cases beside it).
+///
+/// Throws a [RunnerFailure], in the parent's runners' words, for parameters that are no object, for
+/// no answer before the call, and for an answer that holds nothing at a pointer, or no reference: the
+/// corpus then names a value the plug-in did not answer, which is no failure of the plug-in's.
+void takeFromAnswer(
+  RequestCall call,
+  Map<String, Object?> sent,
+  ({Object? value})? before,
+) {
+  if (call.fromAnswer.isEmpty) return;
+  if (call.params is! Map<Object?, Object?>) {
+    throw RunnerFailure(
+      '`${call.method}`: parameters that take from an answer must be a table',
+    );
+  }
+  for (final MapEntry<String, String> taken
+      in call.fromAnswer.entries.toList()..sort(
+        (MapEntry<String, String> one, MapEntry<String, String> other) =>
+            compareScalars(one.key, other.key),
+      )) {
+    final String written = literal(taken.value);
+    if (before == null) {
+      throw RunnerFailure(
+        'there is no answer before the call to take $written from',
+      );
+    }
+    final (:bool found, :Object? value) = valueAt(before.value, taken.value);
+    if (!found) {
+      throw RunnerFailure(
+        'the answer before the call holds nothing at $written',
+      );
+    }
+    sent[taken.key] =
+        referenceOf(value) ??
+        (throw RunnerFailure(
+          'the answer before the call holds no reference at $written: '
+          'a reference is a whole number from 0 to $largestReference',
+        ));
+  }
 }
 
 /// Whether two JSON values are the same: numbers by value, so `90` is `90.0`.
@@ -394,8 +464,11 @@ final class ScenarioRunner {
         rendersOn = valueAt(info, '/gpu').value;
       }
       List<Object?> documents = const <Object?>[];
+      // The answer of the call just before, when it was a request: what the next call may take from.
+      ({Object? value})? before;
       for (final Call call in step.calls) {
-        documents = await _make(call, engine, container, step.stdin);
+        documents = await _make(call, engine, container, step.stdin, before);
+        before = call is RequestCall ? (value: documents.single) : null;
       }
       printed = (documents: documents, failed: null, rendersOn: rendersOn);
     } on CraftException catch (error) {
@@ -453,16 +526,18 @@ final class ScenarioRunner {
     }
   }
 
-  /// One call's answer as the documents its step prints.
+  /// One call's answer as the documents its step prints, made after the request that answered
+  /// [before], when the call just before it was one.
   Future<List<Object?>> _make(
     Call call,
     EffectsEngine engine,
     String container,
     List<String> input,
+    ({Object? value})? before,
   ) async {
     switch (call) {
       case RequestCall(:final String method, :final Stop? progress):
-        final Map<String, Object?> sent = _parameters(call, container);
+        final Map<String, Object?> sent = _parameters(call, container, before);
         if (progress == null) {
           return <Object?>[
             await answered(engine.request(method, sent), 'the request reply'),
@@ -636,10 +711,15 @@ final class ScenarioRunner {
       };
 
   /// The parameters [call] is sent with from the scenario's folder [container]: its `params` with
-  /// the folder's path written wherever they say `<container>`, and under each key of its `files`
-  /// the text of the file that key names. A file that does not read fails the call as the plug-in's
+  /// the folder's path written wherever they say `<container>`, under each key of its `files` the
+  /// text of the file that key names, and under each name of its `from_answer` the reference
+  /// [takeFromAnswer] takes from [before]. A file that does not read fails the call as the plug-in's
   /// own refusal of one would, as it does in the parent's runners.
-  Map<String, Object?> _parameters(RequestCall call, String container) {
+  Map<String, Object?> _parameters(
+    RequestCall call,
+    String container,
+    ({Object? value})? before,
+  ) {
     final Map<String, Object?> sent = _fields(call.params, container);
     for (final MapEntry<String, String> file in call.files.entries) {
       try {
@@ -649,6 +729,7 @@ final class ScenarioRunner {
         throw IoException(detail, message: detail);
       }
     }
+    takeFromAnswer(call, sent, before);
     return sent;
   }
 

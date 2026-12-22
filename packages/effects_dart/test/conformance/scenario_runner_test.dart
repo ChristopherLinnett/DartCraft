@@ -1365,6 +1365,330 @@ reference = "frame.png"'''),
     );
   });
 
+  group('a request that takes from the answer of the request before it', () {
+    /// The call of a step's second request, which takes [fromAnswer], an inline table, with
+    /// [params], after a request of `info`.
+    RequestCall taking(String fromAnswer, {String params = '{}'}) =>
+        Corpus.parse(
+              scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+[[scenario.step.call]]
+kind = "request"
+method = "exec"
+params = $params
+from_answer = $fromAnswer
+'''),
+            ).scenarios.single.steps.single.calls.last
+            as RequestCall;
+
+    /// What [call] is sent with when the answer before it printed [printed], or the words the
+    /// runner fails with.
+    Object? sentAfter(RequestCall call, String printed) {
+      final Map<String, Object?> sent = <String, Object?>{
+        if (call.params case final Map<String, Object?> written) ...written,
+      };
+      try {
+        takeFromAnswer(call, sent, (value: jsonDecode(printed)));
+      } on RunnerFailure catch (failure) {
+        return failure.message;
+      }
+      return sent;
+    }
+
+    const String noReference =
+        'a reference is a whole number from 0 to 9007199254740991';
+
+    test('sends the reference its pointer names, as an integer, in place of the parameter '
+        'written under its name', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) =>
+            method == 'template.open'
+            ? <String, Object?>{'comp': 52, 'instance': 53.0}
+            : <String, Object?>{'set': true},
+      );
+      final Outcome outcome = await rig.run(
+        scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "template.open"
+[[scenario.step.call]]
+kind = "request"
+method = "template.setMedia"
+params = { comp = 1, control = "Photo", path = "<container>/sam.png" }
+from_answer = { comp = "/comp", layer = "/instance" }
+[[scenario.expect]]
+step = 0
+pointer = "/set"
+equals = true
+'''),
+      );
+      expect(outcome.failures, isEmpty);
+      final String container = Directory('${rig.root.path}/T1')
+          .resolveSymbolicLinksSync();
+      final Sent setting = rig.transports.single.requests.last;
+      expect(setting.method, 'template.setMedia');
+      expect(
+        setting.json,
+        jsonEncode(<String, Object?>{
+          'comp': 52,
+          'control': 'Photo',
+          'path': '$container/sam.png',
+          'layer': 53,
+        }),
+      );
+    });
+
+    test('fails the scenario, naming the step, when the answer holds nothing there, and sends '
+        'nothing', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) =>
+            <String, Object?>{'x': 1},
+      );
+      final Outcome outcome = await rig.run(
+        scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+[[scenario.step.call]]
+kind = "request"
+method = "exec"
+from_answer = { at = "/gone" }
+'''),
+      );
+      expect(outcome.failures, <String>[
+        'step 0: the answer before the call holds nothing at "/gone"',
+      ]);
+      expect(
+        rig.transports.single.requests.map((Sent sent) => sent.method),
+        <String>['info'],
+      );
+    });
+
+    // The cases of the parent's own carry, each with what the call is sent or the runner's words.
+    for (final (String what, String fromAnswer, String printed, Object? outcome)
+        in <(String, String, String, Object?)>[
+          (
+            'the empty pointer names the whole answer',
+            '{ at = "" }',
+            '7',
+            <String, Object?>{'at': 7},
+          ),
+          (
+            'a key names a member of an object, and an index an item of an array',
+            '{ at = "/a/b/1/c" }',
+            '{"a": {"b": [1, {"c": 7}]}}',
+            <String, Object?>{'at': 7},
+          ),
+          (
+            '0 is an index',
+            '{ at = "/list/0" }',
+            '{"list": [10, 11]}',
+            <String, Object?>{'at': 10},
+          ),
+          (
+            'digits with no leading zero are an index',
+            '{ at = "/list/10" }',
+            '{"list": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}',
+            <String, Object?>{'at': 10},
+          ),
+          for (final String token in <String>[
+            '01',
+            '00',
+            '+1',
+            '-0',
+            '１',
+            '-',
+            '2',
+          ])
+            (
+              '$token names no item of an array',
+              '{ at = "/list/$token" }',
+              '{"list": [10, 11]}',
+              'the answer before the call holds nothing at "/list/$token"',
+            ),
+          (
+            'digits with a leading zero are a key of an object',
+            '{ at = "/00", other = "/0" }',
+            '{"00": 100, "0": 0}',
+            <String, Object?>{'at': 100, 'other': 0},
+          ),
+          (
+            '~1 is a slash in a key, and ~0 a tilde',
+            '{ slash = "/k~1l", tilde = "/m~0n" }',
+            '{"k/l": 1, "m~n": 2}',
+            <String, Object?>{'slash': 1, 'tilde': 2},
+          ),
+          (
+            '~01 is the key ~1, since ~1 is read before ~0',
+            '{ at = "/~01" }',
+            '{"~1": 6, "/": 7}',
+            <String, Object?>{'at': 6},
+          ),
+          (
+            'an empty key is a key',
+            '{ at = "/" }',
+            '{"": 3}',
+            <String, Object?>{'at': 3},
+          ),
+          (
+            'RFC 6901\'s own examples (its §5), each naming what the RFC says it names',
+            '{ empty = "/", slash = "/a~1b", percent = "/c%d", caret = "/e^f", bar = "/g|h", '
+                'backslash = "/i\\\\j", quote = "/k\\"l", space = "/ ", tilde = "/m~0n" }',
+            '{"foo": ["bar", "baz"], "": 0, "a/b": 1, "c%d": 2, "e^f": 3, "g|h": 4, '
+                '"i\\\\j": 5, "k\\"l": 6, " ": 7, "m~n": 8}',
+            <String, Object?>{
+              'empty': 0,
+              'slash': 1,
+              'percent': 2,
+              'caret': 3,
+              'bar': 4,
+              'backslash': 5,
+              'quote': 6,
+              'space': 7,
+              'tilde': 8,
+            },
+          ),
+          (
+            'a key outside ASCII is named by a token of its own scalars',
+            '{ at = "/\\u00E9" }',
+            '{"\\u00E9": 1}',
+            <String, Object?>{'at': 1},
+          ),
+          (
+            'a decomposed accent names no key spelt with the composed one',
+            '{ at = "/e\\u0301" }',
+            '{"é": 1}',
+            'the answer before the call holds nothing at "/é"',
+          ),
+          (
+            'a slash before a combining mark starts the pointer and parts its keys',
+            '{ at = "/\\u0301/\\u0301" }',
+            '{"́": {"́": 4}}',
+            <String, Object?>{'at': 4},
+          ),
+          (
+            '~1 before a combining mark is a slash',
+            '{ at = "/~1\\u0301" }',
+            '{"/\\u0301": 5}',
+            <String, Object?>{'at': 5},
+          ),
+          (
+            'nothing is inside a value that is neither a table nor an array',
+            '{ at = "/a/0" }',
+            '{"a": 1}',
+            'the answer before the call holds nothing at "/a/0"',
+          ),
+          for (final (String written, int reference) in <(String, int)>[
+            ('7.0', 7),
+            ('-0', 0),
+            ('-0.0', 0),
+            ('1e3', 1000),
+            ('9007199254740991', 9007199254740991),
+            ('4503599627370496.5', 4503599627370496),
+          ])
+            (
+              '$written is the reference $reference',
+              '{ at = "/at" }',
+              '{"at": $written}',
+              <String, Object?>{'at': reference},
+            ),
+          for (final String written in <String>[
+            '9007199254740992',
+            '9007199254740993',
+            '1e300',
+            '7.5',
+            '-1',
+            'null',
+            '"7"',
+            'true',
+            '[7]',
+            '{"at": 7}',
+          ])
+            (
+              '$written is no reference',
+              '{ at = "/at" }',
+              '{"at": $written}',
+              'the answer before the call holds no reference at "/at": $noReference',
+            ),
+          (
+            'the names are taken in their order, and the first that finds nothing fails',
+            '{ b = "/nope", a = "/gone" }',
+            '{"x": 1}',
+            'the answer before the call holds nothing at "/gone"',
+          ),
+          (
+            'a failure writes the pointer as a JSON string literal',
+            '{ at = "/a\\"b\\\\c\\nd\\te\\u0001f/é" }',
+            '{"x": 1}',
+            'the answer before the call holds nothing at "/a\\"b\\\\c\\nd\\te\\u0001f/é"',
+          ),
+        ]) {
+      test(what, () {
+        expect(sentAfter(taking(fromAnswer), printed), outcome);
+      });
+    }
+
+    test('a value outside ASCII is no name, and is sent as written', () {
+      expect(
+        sentAfter(
+          taking('{ at = "/x" }', params: '{ name = "\u00E9" }'),
+          '{"x": 1}',
+        ),
+        <String, Object?>{'name': '\u00E9', 'at': 1},
+      );
+    });
+
+    test('a value taken replaces the parameter written under its name, and the rest are sent as '
+        'written', () {
+      expect(
+        sentAfter(
+          taking(
+            '{ layer = "/instance" }',
+            params: '{ layer = 1, keep = true }',
+          ),
+          '{"instance": 53}',
+        ),
+        <String, Object?>{'layer': 53, 'keep': true},
+      );
+    });
+
+    test(
+      'parameters that are no object are refused before any pointer is read',
+      () {
+        expect(
+          sentAfter(
+            taking('{ params = "/missing" }', params: '[1]'),
+            '{"x": 1}',
+          ),
+          '`exec`: parameters that take from an answer must be a table',
+        );
+      },
+    );
+
+    test('a call with no answer before it is refused, and one that takes nothing is sent as '
+        'written', () {
+      expect(
+        () =>
+            takeFromAnswer(taking('{ at = "/x" }'), <String, Object?>{}, null),
+        throwsA(
+          isA<RunnerFailure>().having(
+            (RunnerFailure failure) => failure.message,
+            'message',
+            'there is no answer before the call to take "/x" from',
+          ),
+        ),
+      );
+      final Map<String, Object?> written = <String, Object?>{'a': 1};
+      takeFromAnswer(taking('{}'), written, null);
+      expect(written, <String, Object?>{'a': 1});
+    });
+  });
+
   group('the words of the corpus\'s own rules', () {
     test('a pointer reads RFC 6901: the whole document, escaped keys, and an '
         'index that is a number inside the array', () {

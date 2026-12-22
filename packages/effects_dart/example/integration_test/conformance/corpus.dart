@@ -6,6 +6,8 @@
 // imports no Flutter library, so the host's tests and the integration tests on a device read the
 // corpus with one reader.
 
+import 'dart:convert';
+
 import 'package:toml/toml.dart';
 
 /// The corpus is not one this runner can read, or holds what it would otherwise ignore.
@@ -153,6 +155,63 @@ String? _outside(String path) =>
         .any((String part) => part.isEmpty || part == '.' || part == '..')
     ? '"$path"'
     : null;
+
+/// [text] as a JSON string literal: the one way a pointer or a name is written in a refusal or a
+/// failure, as the parent's runners write it, which is as its desktop runner's `serde_json` writes one
+/// and `jsonEncode` writes too, a slash and every scalar past ASCII left as they are.
+String literal(String text) => jsonEncode(text);
+
+/// The order of [one] and [other] by their Unicode scalars, the order the parent's runners take names
+/// in. Dart's own order of text is that of UTF-16 code units, which puts a scalar past U+FFFF before
+/// U+E000.
+int compareScalars(String one, String other) {
+  final List<int> these = one.runes.toList();
+  final List<int> those = other.runes.toList();
+  for (int place = 0; place < these.length && place < those.length; place++) {
+    if (these[place] != those[place]) return these[place] - those[place];
+  }
+  return these.length - those.length;
+}
+
+/// A `~` in a token that neither `0` nor `1` follows, which RFC 6901 allows nowhere.
+final RegExp _strayTilde = RegExp('~(?![01])');
+
+/// The reference tokens [pointer] names (RFC 6901), in order, each with its escapes read: the one
+/// parser of a pointer here, which the corpus is refused by and the runner reads an answer with. The
+/// empty pointer names the whole document and has none; any other starts with a slash, and each
+/// slash begins a token. In a token a `~` stands only in `~0`, a tilde, and `~1`, a slash, and `~1` is
+/// read first, as RFC 6901 §4 orders it, so `~01` is `~1`. A slash and a tilde are ASCII, never half
+/// of a UTF-16 pair, so the text parts at them where its scalars do: a slash a combining mark follows
+/// still begins a token.
+///
+/// Throws a [CorpusRefusal] naming the pointer and why RFC 6901 refuses it, in the parent's runners'
+/// words.
+List<String> pointerTokens(String pointer) {
+  if (pointer.isEmpty) return const <String>[];
+  CorpusRefusal refused(String why) =>
+      CorpusRefusal('${literal(pointer)} is no RFC 6901 pointer: $why');
+  if (!pointer.startsWith('/')) {
+    throw refused('it neither is empty nor starts with a slash');
+  }
+  final List<String> tokens = <String>[];
+  for (final String token in pointer.substring(1).split('/')) {
+    if (_strayTilde.hasMatch(token)) {
+      throw refused('a ~ in it is followed by neither 0 nor 1');
+    }
+    tokens.add(token.replaceAll('~1', '/').replaceAll('~0', '~'));
+  }
+  return tokens;
+}
+
+/// Why RFC 6901 refuses [pointer], in [pointerTokens]' words, or null when it allows it.
+String? pointerRefusal(String pointer) {
+  try {
+    pointerTokens(pointer);
+    return null;
+  } on CorpusRefusal catch (refusal) {
+    return refusal.message;
+  }
+}
 
 /// The ids of the scenarios the plug-in runs, in the order the corpus's [text] has them, counted from
 /// the TOML document itself: not through the model or its filter, so a scenario either of them loses
@@ -332,6 +391,25 @@ final class Scenario {
     for (final (int index, Step step) in steps.indexed) {
       for (final String problem in step._problems(sides)) {
         yield '$id: step $index $problem';
+      }
+      for (final (int place, Call call) in step.calls.indexed) {
+        final bool afterRequest =
+            place > 0 && step.calls[place - 1] is RequestCall;
+        if (_refusalOf(call, afterRequest: afterRequest)
+            case final String why) {
+          yield '$id: step $index, call $place: $why';
+        }
+      }
+    }
+    for (final (String place, String pointer) in <(String, String)>[
+      for (final Expect expect in expects)
+        ('the expectation of step ${expect.step}', expect.pointer),
+      for (final Same same in sames)
+        for (final String pointer in same.pointers)
+          ('the comparison of step ${same.step}', pointer),
+    ]) {
+      if (pointerRefusal(pointer) case final String why) {
+        yield '$id: $place: $why';
       }
     }
     for (final Expect expect in expects) {
@@ -567,6 +645,7 @@ final class RequestCall extends Call {
     required this.params,
     required this.files,
     required this.progress,
+    required this.fromAnswer,
   });
 
   factory RequestCall._read(_Table table) {
@@ -576,6 +655,7 @@ final class RequestCall extends Call {
       params: table.json('params') ?? const <String, Object?>{},
       files: table.textsByName('files'),
       progress: progress == null ? null : Stop._read(progress),
+      fromAnswer: table.textsByName('from_answer'),
     );
   }
 
@@ -590,6 +670,68 @@ final class RequestCall extends Call {
 
   /// How the call's progress is heard, when it reports any.
   final Stop? progress;
+
+  /// The parameter each reference the call takes from the answer of the request just before it in
+  /// its step is sent as, and its pointer (RFC 6901) in that answer: the corpus's `from_answer`.
+  final Map<String, String> fromAnswer;
+}
+
+/// Why the parent's runners refuse [call] when they read the corpus, where [afterRequest] says
+/// whether the call just before it in its step is a request, or null when they take it: the first of
+/// three, in their words, as the parent's corpus says of `from_answer` (its header, and the file of
+/// its cases beside it). A call takes from an answer only straight after a request, so no runner tells
+/// while it runs which call answered last. An argument's name is ASCII: a top key of its `params`, its
+/// `from_answer` and its `files`, the first outside ASCII in the order of its scalars named, since a
+/// platform that compares text by canonical equivalence takes two spellings of an accent for one name;
+/// a key inside an argument's value is data. And a pointer it takes from an answer by is one RFC 6901
+/// allows, the first that is not in the order of the names, so none is met, or read as a key that holds
+/// its text, while a step runs.
+String? _refusalOf(Call call, {required bool afterRequest}) {
+  final (
+    String said,
+    Object? params,
+    Map<String, String> taking,
+    Map<String, String> files,
+  ) = switch (call) {
+    RequestCall(
+      :final String method,
+      :final Object? params,
+      :final Map<String, String> fromAnswer,
+      :final Map<String, String> files,
+    ) =>
+      (method, params, fromAnswer, files),
+    FrameCall(:final Object? params) => (
+      'frame',
+      params,
+      const <String, String>{},
+      const <String, String>{},
+    ),
+    McpCall() => ('', null, const <String, String>{}, const <String, String>{}),
+  };
+  if (!afterRequest && taking.isNotEmpty) {
+    return '`$said`: a call takes from an answer only straight after a request';
+  }
+  final List<String> outsideASCII =
+      <String>[
+            if (params case final Map<Object?, Object?> fields)
+              for (final Object? name in fields.keys) '$name',
+            ...taking.keys,
+            ...files.keys,
+          ]
+          .where((String name) => name.runes.any((int scalar) => scalar > 0x7F))
+          .toList()
+        ..sort(compareScalars);
+  if (outsideASCII.isNotEmpty) {
+    return '`$said`: the parameter name ${literal(outsideASCII.first)} is not ASCII';
+  }
+  for (final MapEntry<String, String> taken
+      in taking.entries.toList()
+        ..sort((a, b) => compareScalars(a.key, b.key))) {
+    if (pointerRefusal(taken.value) case final String why) {
+      return '`$said`: the parameter ${literal(taken.key)}: $why';
+    }
+  }
+  return null;
 }
 
 /// A frame, written to [out].
@@ -679,36 +821,44 @@ enum SameKind {
 }
 
 /// The two sides' output of a step compared, which the desktop runner does: it runs the oracle. A
-/// phone reads what the rule leaves out, so a rule it could not read is refused, and keeps none of it.
+/// phone reads what the rule leaves out, so a rule it could not read is refused, and keeps only its
+/// pointers, which the corpus is refused for when RFC 6901 does not allow one.
 final class Same {
-  const Same._({required this.step});
+  const Same._({required this.step, required this.pointers});
 
   factory Same._read(_Table table) {
     final SameKind kind = table.kind(SameKind.values);
-    final Same same = Same._(step: table.takeCount('step'));
+    final int step = table.takeCount('step');
+    final List<String> pointers = <String>[];
     if (kind == SameKind.output) {
-      table.texts('omit');
+      pointers.addAll(table.texts('omit'));
       for (final _Table entries in table.tables('entries')) {
+        pointers
+          ..add(entries.take<String>('pointer'))
+          ..addAll(entries.takeTexts('omit'));
         entries
-          ..take<String>('pointer')
           ..take<String>('key')
           ..take<String>('prefix')
-          ..takeTexts('omit')
           ..done();
       }
       for (final _Table within in table.tables('within')) {
-        within
-          ..take<String>('pointer')
-          ..takeTexts('omit')
-          ..done();
+        pointers
+          ..add(within.take<String>('pointer'))
+          ..addAll(within.takeTexts('omit'));
+        within.done();
       }
     }
     table.done();
-    return same;
+    return Same._(step: step, pointers: pointers);
   }
 
   /// The step whose output is compared, from 0.
   final int step;
+
+  /// Every pointer (RFC 6901) the rule names, in the order the desktop's runner reads them
+  /// (`corpus.rs`, `Same::pointers`): what it leaves out, then where it looks for entries and what it
+  /// leaves out of each, then where it finds a document a string holds and what it leaves out of it.
+  final List<String> pointers;
 }
 
 /// What a comparison of two files compares.

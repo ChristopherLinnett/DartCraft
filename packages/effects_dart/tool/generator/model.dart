@@ -10,8 +10,11 @@ import 'refusal.dart';
 ///
 /// Of that version it reads what a typed call needs, and the typed step the
 /// model gives each command beside its call: each method's `step` and
-/// `inBatch`, and the model's `stepType` with its sentences.
-const int knownSchemaVersion = 2;
+/// `inBatch`, and the model's `stepType` with its sentences. The model's
+/// method table (`methods`), its tools' marks (`tools`), how a reference is
+/// read (`referenceForms`) and an enum's `aliases` are not read, so the facade
+/// writes none of them.
+const int knownSchemaVersion = 4;
 
 /// The type the model's `stepType` names: the step every typed step answers,
 /// which this package declares under the same name (`lib/src/run_step.dart`).

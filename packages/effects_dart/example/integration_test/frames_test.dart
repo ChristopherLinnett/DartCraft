@@ -578,10 +578,10 @@ void main() {
     );
 
     /// Expects the engine to refuse a frame asked for with [params], in every layout, with a
-    /// [Refusal] that says [words].
+    /// [Refusal] that says [words], the message or a matcher of it.
     Future<void> refuses<Refusal extends CraftException>(
       Map<String, Object?> params,
-      String words,
+      Object words,
     ) async {
       for (final FrameLayout layout in FrameLayout.values) {
         await expectLater(
@@ -614,7 +614,7 @@ void main() {
           await refuses<InvalidParamsException>(<String, Object?>{
             'time': 0,
             key: 'png',
-          }, '`frame`: unknown parameter(s) `$key`');
+          }, namesUnknownKey('frame', key));
         }
         await refuses<InvalidParamsException>(const <String, Object?>{
           'time': 0,
