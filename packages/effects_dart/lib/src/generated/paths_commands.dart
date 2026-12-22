@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `paths` commands.
 final class PathsCommands {
@@ -32,7 +33,12 @@ final class PathsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'paths.nullsFollowPoints',
-    <String, Object?>{'layer': layer, 'path': path, 'prop': prop, 'pins': pins},
+    <String, Object?>{
+      PathsNullsFollowPointsKeys.layer: layer,
+      PathsNullsFollowPointsKeys.path: path,
+      PathsNullsFollowPointsKeys.prop: prop,
+      PathsNullsFollowPointsKeys.pins: pins,
+    },
     extra: extra,
   );
 
@@ -53,10 +59,10 @@ final class PathsCommands {
     Object? pins,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('paths.nullsFollowPoints', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'pins': pins,
+    PathsNullsFollowPointsKeys.layer: layer,
+    PathsNullsFollowPointsKeys.path: path,
+    PathsNullsFollowPointsKeys.prop: prop,
+    PathsNullsFollowPointsKeys.pins: pins,
   }, extra: extra);
 
   /// Points Follow Nulls.
@@ -79,7 +85,12 @@ final class PathsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'paths.pointsFollowNulls',
-    <String, Object?>{'layer': layer, 'path': path, 'prop': prop, 'pins': pins},
+    <String, Object?>{
+      PathsPointsFollowNullsKeys.layer: layer,
+      PathsPointsFollowNullsKeys.path: path,
+      PathsPointsFollowNullsKeys.prop: prop,
+      PathsPointsFollowNullsKeys.pins: pins,
+    },
     extra: extra,
   );
 
@@ -100,10 +111,10 @@ final class PathsCommands {
     Object? pins,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('paths.pointsFollowNulls', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'pins': pins,
+    PathsPointsFollowNullsKeys.layer: layer,
+    PathsPointsFollowNullsKeys.path: path,
+    PathsPointsFollowNullsKeys.prop: prop,
+    PathsPointsFollowNullsKeys.pins: pins,
   }, extra: extra);
 
   /// Trace Path.
@@ -126,7 +137,12 @@ final class PathsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'paths.tracePath',
-    <String, Object?>{'layer': layer, 'path': path, 'prop': prop, 'loop': loop},
+    <String, Object?>{
+      PathsTracePathKeys.layer: layer,
+      PathsTracePathKeys.path: path,
+      PathsTracePathKeys.prop: prop,
+      PathsTracePathKeys.loop: loop,
+    },
     extra: extra,
   );
 
@@ -147,10 +163,10 @@ final class PathsCommands {
     bool? loop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('paths.tracePath', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'loop': loop,
+    PathsTracePathKeys.layer: layer,
+    PathsTracePathKeys.path: path,
+    PathsTracePathKeys.prop: prop,
+    PathsTracePathKeys.loop: loop,
   }, extra: extra);
 }
 

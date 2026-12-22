@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/tour.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../test/support/sent_params.dart';
 import 'stand_in_engine.dart';
 
 /// The sentence the stand-in refuses `layer.addMask` with for a layer that is
@@ -13,32 +15,48 @@ const String noSuchLayer = 'layer.addMask: no layer $absentLayer';
 /// What the engine the tour walks answers to [params]: the replies the tour
 /// reads, with the ids an engine counts in a new document. It refuses a
 /// command on the layer the tour never makes, as an engine refuses one.
-Object? answerTour(String method, Map<String, Object?> params) =>
-    switch (params) {
-      {'params': {'layer': absentLayer}} => throw const NotFoundException(
-        noSuchLayer,
-        message: noSuchLayer,
-      ),
-      {'command': EngineCommandIds.compNew} => <String, Object?>{'comp': 1},
-      {'command': EngineCommandIds.layerNewSolid} => <String, Object?>{
-        'layer': 4,
-      },
-      {'command': EngineCommandIds.compInfo} => <String, Object?>{
-        'name': 'Title card',
-        'width': 1920,
-        'height': 1080,
-        'layers': <Object?>[
-          <String, Object?>{'id': 4},
-        ],
-      },
-      {'command': EngineCommandIds.layerMaskInvert} => <String, Object?>{
-        'masks': 1,
-      },
-      {'command': EngineCommandIds.editHistory} => <String, Object?>{
-        'redo': <Object?>['New Mask', 'Mask Inverted'],
-      },
-      _ => <String, Object?>{'mask': 27},
-    };
+Object? answerTour(
+  String method,
+  Map<String, Object?> params,
+) => switch (params) {
+  {'command': EngineCommandIds.layerAddMask, 'params': final Object? sent}
+      when SentParams(sent! as Map<String, Object?>)[LayerAddMaskKeys.layer] ==
+          absentLayer =>
+    throw const NotFoundException(noSuchLayer, message: noSuchLayer),
+  {'command': EngineCommandIds.compNew} => <String, Object?>{'comp': 1},
+  {'command': EngineCommandIds.layerNewSolid} => <String, Object?>{'layer': 4},
+  {'command': EngineCommandIds.compInfo} => <String, Object?>{
+    'name': 'Title card',
+    'width': 1920,
+    'height': 1080,
+    'layers': <Object?>[
+      <String, Object?>{'id': 4},
+    ],
+  },
+  {'command': EngineCommandIds.layerMaskInvert} => <String, Object?>{
+    'masks': 1,
+  },
+  {'command': EngineCommandIds.editHistory} => <String, Object?>{
+    'redo': <Object?>['New Mask', 'Mask Inverted'],
+  },
+  _ => <String, Object?>{'mask': 27},
+};
+
+/// Each request [engine] was sent, as its method and the JSON its parameters were written as, in
+/// order.
+List<Object?> sentAsJson(StandInEngine engine) => <Object?>[
+  for (final String line in engine.sent)
+    <Object?>[
+      line.substring(0, line.indexOf(' ')),
+      jsonDecode(line.substring(line.indexOf(' ') + 1)),
+    ],
+];
+
+/// The request of an `exec` of [command] with [params], as [sentAsJson] answers one.
+List<Object?> exec(String command, SentParams params) => <Object?>[
+  'exec',
+  <String, Object?>{'command': command, 'params': params},
+];
 
 void main() {
   // pub.dev shows the example as the package's first use, so the tour is held
@@ -48,15 +66,56 @@ void main() {
     final StandInEngine engine = StandInEngine(answerTour);
     final List<String> said = <String>[];
     await tour(EffectsEngine(engine), said.add);
-    expect(engine.sent, <String>[
-      'exec {"command":"comp.new","params":{"name":"Title card","width":1920,"height":1080,"duration":10}}',
-      'exec {"command":"layer.newSolid","params":{"name":"Backdrop","color":"#102030"}}',
-      'exec {"command":"comp.info","params":{"comp":1}}',
-      'exec {"command":"layer.addMask","params":{"layer":4,"shape":"ellipse"}}',
-      'exec {"command":"layer.mask.invert","params":{"layer":4,"value":true}}',
-      'exec {"command":"edit.history","params":{"steps":2}}',
-      'exec {"command":"layer.addMask","params":{"comp":1,"layer":4}}',
-      'exec {"command":"layer.addMask","params":{"layer":$absentLayer}}',
+    expect(sentAsJson(engine), <Object?>[
+      exec(
+        EngineCommandIds.compNew,
+        SentParams(<String, Object?>{
+          CompNewKeys.name: 'Title card',
+          CompNewKeys.width: 1920,
+          CompNewKeys.height: 1080,
+          CompNewKeys.duration: 10,
+        }),
+      ),
+      exec(
+        EngineCommandIds.layerNewSolid,
+        SentParams(<String, Object?>{
+          LayerNewSolidKeys.name: 'Backdrop',
+          LayerNewSolidKeys.color: '#102030',
+        }),
+      ),
+      exec(
+        EngineCommandIds.compInfo,
+        SentParams(<String, Object?>{CompInfoKeys.comp: 1}),
+      ),
+      exec(
+        EngineCommandIds.layerAddMask,
+        SentParams(<String, Object?>{
+          LayerAddMaskKeys.layer: 4,
+          LayerAddMaskKeys.shape: LayerAddMaskShape.ellipse.word,
+        }),
+      ),
+      exec(
+        EngineCommandIds.layerMaskInvert,
+        SentParams(<String, Object?>{
+          LayerMaskInvertKeys.layer: 4,
+          LayerMaskInvertKeys.value: true,
+        }),
+      ),
+      exec(
+        EngineCommandIds.editHistory,
+        SentParams(<String, Object?>{EditHistoryKeys.steps: 2}),
+      ),
+      exec(
+        EngineCommandIds.layerAddMask,
+        SentParams(<String, Object?>{
+          EffectsEngine.compositionKey: 1,
+          LayerAddMaskKeys.layer: 4,
+        }),
+      ),
+      exec(
+        EngineCommandIds.layerAddMask,
+        SentParams(<String, Object?>{LayerAddMaskKeys.layer: absentLayer}),
+      ),
     ]);
     expect(said, <String>[
       'made the composition "Title card", 1920 by 1080, with 1 layer in it',

@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `playback.settings` commands.
 final class PlaybackSettingsCommands {
@@ -28,7 +29,7 @@ final class PlaybackSettingsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'playback.settings.get',
-    <String, Object?>{'shortcut': shortcut},
+    <String, Object?>{PlaybackSettingsGetKeys.shortcut: shortcut},
     extra: extra,
   );
 
@@ -43,7 +44,7 @@ final class PlaybackSettingsCommands {
     PlaybackSettingsGetShortcut? shortcut,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('playback.settings.get', <String, Object?>{
-    'shortcut': shortcut,
+    PlaybackSettingsGetKeys.shortcut: shortcut,
   }, extra: extra);
 
   /// Change Preview Settings.
@@ -101,27 +102,27 @@ final class PlaybackSettingsCommands {
     _engine,
     'playback.settings.set',
     <String, Object?>{
-      'shortcut': shortcut,
-      'current': current,
-      'reset': reset,
-      'values': values,
-      'includeVideo': includeVideo,
-      'includeAudio': includeAudio,
-      'includeOverlays': includeOverlays,
-      'includeLayerControls': includeLayerControls,
-      'loop': loop,
-      'cacheBeforePlayback': cacheBeforePlayback,
-      'range': range,
-      'preRoll': preRoll,
-      'postRoll': postRoll,
-      'playFrom': playFrom,
-      'frameRate': frameRate,
-      'skip': skip,
-      'resolution': resolution,
-      'customResolution': customResolution,
-      'fullScreen': fullScreen,
-      'playCachedFrames': playCachedFrames,
-      'moveTimeToPreviewTime': moveTimeToPreviewTime,
+      PlaybackSettingsSetKeys.shortcut: shortcut,
+      PlaybackSettingsSetKeys.current: current,
+      PlaybackSettingsSetKeys.reset: reset,
+      PlaybackSettingsSetKeys.values: values,
+      PlaybackSettingsSetKeys.includeVideo: includeVideo,
+      PlaybackSettingsSetKeys.includeAudio: includeAudio,
+      PlaybackSettingsSetKeys.includeOverlays: includeOverlays,
+      PlaybackSettingsSetKeys.includeLayerControls: includeLayerControls,
+      PlaybackSettingsSetKeys.loop: loop,
+      PlaybackSettingsSetKeys.cacheBeforePlayback: cacheBeforePlayback,
+      PlaybackSettingsSetKeys.range: range,
+      PlaybackSettingsSetKeys.preRoll: preRoll,
+      PlaybackSettingsSetKeys.postRoll: postRoll,
+      PlaybackSettingsSetKeys.playFrom: playFrom,
+      PlaybackSettingsSetKeys.frameRate: frameRate,
+      PlaybackSettingsSetKeys.skip: skip,
+      PlaybackSettingsSetKeys.resolution: resolution,
+      PlaybackSettingsSetKeys.customResolution: customResolution,
+      PlaybackSettingsSetKeys.fullScreen: fullScreen,
+      PlaybackSettingsSetKeys.playCachedFrames: playCachedFrames,
+      PlaybackSettingsSetKeys.moveTimeToPreviewTime: moveTimeToPreviewTime,
     },
     extra: extra,
   );
@@ -177,27 +178,27 @@ final class PlaybackSettingsCommands {
     Object? moveTimeToPreviewTime,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('playback.settings.set', <String, Object?>{
-    'shortcut': shortcut,
-    'current': current,
-    'reset': reset,
-    'values': values,
-    'includeVideo': includeVideo,
-    'includeAudio': includeAudio,
-    'includeOverlays': includeOverlays,
-    'includeLayerControls': includeLayerControls,
-    'loop': loop,
-    'cacheBeforePlayback': cacheBeforePlayback,
-    'range': range,
-    'preRoll': preRoll,
-    'postRoll': postRoll,
-    'playFrom': playFrom,
-    'frameRate': frameRate,
-    'skip': skip,
-    'resolution': resolution,
-    'customResolution': customResolution,
-    'fullScreen': fullScreen,
-    'playCachedFrames': playCachedFrames,
-    'moveTimeToPreviewTime': moveTimeToPreviewTime,
+    PlaybackSettingsSetKeys.shortcut: shortcut,
+    PlaybackSettingsSetKeys.current: current,
+    PlaybackSettingsSetKeys.reset: reset,
+    PlaybackSettingsSetKeys.values: values,
+    PlaybackSettingsSetKeys.includeVideo: includeVideo,
+    PlaybackSettingsSetKeys.includeAudio: includeAudio,
+    PlaybackSettingsSetKeys.includeOverlays: includeOverlays,
+    PlaybackSettingsSetKeys.includeLayerControls: includeLayerControls,
+    PlaybackSettingsSetKeys.loop: loop,
+    PlaybackSettingsSetKeys.cacheBeforePlayback: cacheBeforePlayback,
+    PlaybackSettingsSetKeys.range: range,
+    PlaybackSettingsSetKeys.preRoll: preRoll,
+    PlaybackSettingsSetKeys.postRoll: postRoll,
+    PlaybackSettingsSetKeys.playFrom: playFrom,
+    PlaybackSettingsSetKeys.frameRate: frameRate,
+    PlaybackSettingsSetKeys.skip: skip,
+    PlaybackSettingsSetKeys.resolution: resolution,
+    PlaybackSettingsSetKeys.customResolution: customResolution,
+    PlaybackSettingsSetKeys.fullScreen: fullScreen,
+    PlaybackSettingsSetKeys.playCachedFrames: playCachedFrames,
+    PlaybackSettingsSetKeys.moveTimeToPreviewTime: moveTimeToPreviewTime,
   }, extra: extra);
 }
 

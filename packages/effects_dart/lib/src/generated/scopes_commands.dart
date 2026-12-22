@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `scopes` commands.
 final class ScopesCommands {
@@ -43,14 +44,14 @@ final class ScopesCommands {
     _engine,
     'scopes.analyze',
     <String, Object?>{
-      'comp': comp,
-      'time': time,
-      'frame': frame,
-      'scope': scope,
-      'standard': standard,
-      'float': float,
-      'clamp': clamp,
-      'size': size,
+      ScopesAnalyzeKeys.comp: comp,
+      ScopesAnalyzeKeys.time: time,
+      ScopesAnalyzeKeys.frame: frame,
+      ScopesAnalyzeKeys.scope: scope,
+      ScopesAnalyzeKeys.standard: standard,
+      ScopesAnalyzeKeys.float: float,
+      ScopesAnalyzeKeys.clamp: clamp,
+      ScopesAnalyzeKeys.size: size,
     },
     extra: extra,
   );
@@ -80,14 +81,14 @@ final class ScopesCommands {
     Object? size,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('scopes.analyze', <String, Object?>{
-    'comp': comp,
-    'time': time,
-    'frame': frame,
-    'scope': scope,
-    'standard': standard,
-    'float': float,
-    'clamp': clamp,
-    'size': size,
+    ScopesAnalyzeKeys.comp: comp,
+    ScopesAnalyzeKeys.time: time,
+    ScopesAnalyzeKeys.frame: frame,
+    ScopesAnalyzeKeys.scope: scope,
+    ScopesAnalyzeKeys.standard: standard,
+    ScopesAnalyzeKeys.float: float,
+    ScopesAnalyzeKeys.clamp: clamp,
+    ScopesAnalyzeKeys.size: size,
   }, extra: extra);
 }
 

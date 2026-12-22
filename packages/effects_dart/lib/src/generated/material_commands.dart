@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `material` commands.
 final class MaterialCommands {
@@ -28,7 +29,7 @@ final class MaterialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'material.duplicateAssign',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{MaterialDuplicateAssignKeys.layers: layers},
     extra: extra,
   );
 
@@ -44,7 +45,7 @@ final class MaterialCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'material.duplicateAssign',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{MaterialDuplicateAssignKeys.layers: layers},
     extra: extra,
   );
 
@@ -62,7 +63,7 @@ final class MaterialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'material.reset',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{MaterialResetKeys.layers: layers},
     extra: extra,
   );
 
@@ -77,7 +78,7 @@ final class MaterialCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('material.reset', <String, Object?>{
-    'layers': layers,
+    MaterialResetKeys.layers: layers,
   }, extra: extra);
 
   /// Reveal Material Source in Project.
@@ -94,7 +95,7 @@ final class MaterialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'material.revealSource',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{MaterialRevealSourceKeys.layer: layer},
     extra: extra,
   );
 
@@ -109,7 +110,7 @@ final class MaterialCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('material.revealSource', <String, Object?>{
-    'layer': layer,
+    MaterialRevealSourceKeys.layer: layer,
   }, extra: extra);
 
   /// Material Options.
@@ -155,22 +156,22 @@ final class MaterialCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'material.set', <String, Object?>{
-        'layers': layers,
-        'time': time,
-        'castsShadows': castsShadows,
-        'acceptsShadows': acceptsShadows,
-        'acceptsLights': acceptsLights,
-        'appearsInReflections': appearsInReflections,
-        'baseColor': baseColor,
-        'metallic': metallic,
-        'roughness': roughness,
-        'emissive': emissive,
-        'lightTransmission': lightTransmission,
-        'ambient': ambient,
-        'diffuse': diffuse,
-        'specularIntensity': specularIntensity,
-        'specularShininess': specularShininess,
-        'metal': metal,
+        MaterialSetKeys.layers: layers,
+        MaterialSetKeys.time: time,
+        MaterialSetKeys.castsShadows: castsShadows,
+        MaterialSetKeys.acceptsShadows: acceptsShadows,
+        MaterialSetKeys.acceptsLights: acceptsLights,
+        MaterialSetKeys.appearsInReflections: appearsInReflections,
+        MaterialSetKeys.baseColor: baseColor,
+        MaterialSetKeys.metallic: metallic,
+        MaterialSetKeys.roughness: roughness,
+        MaterialSetKeys.emissive: emissive,
+        MaterialSetKeys.lightTransmission: lightTransmission,
+        MaterialSetKeys.ambient: ambient,
+        MaterialSetKeys.diffuse: diffuse,
+        MaterialSetKeys.specularIntensity: specularIntensity,
+        MaterialSetKeys.specularShininess: specularShininess,
+        MaterialSetKeys.metal: metal,
       }, extra: extra);
 
   /// Material Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -214,22 +215,22 @@ final class MaterialCommands {
     Object? metal,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('material.set', <String, Object?>{
-    'layers': layers,
-    'time': time,
-    'castsShadows': castsShadows,
-    'acceptsShadows': acceptsShadows,
-    'acceptsLights': acceptsLights,
-    'appearsInReflections': appearsInReflections,
-    'baseColor': baseColor,
-    'metallic': metallic,
-    'roughness': roughness,
-    'emissive': emissive,
-    'lightTransmission': lightTransmission,
-    'ambient': ambient,
-    'diffuse': diffuse,
-    'specularIntensity': specularIntensity,
-    'specularShininess': specularShininess,
-    'metal': metal,
+    MaterialSetKeys.layers: layers,
+    MaterialSetKeys.time: time,
+    MaterialSetKeys.castsShadows: castsShadows,
+    MaterialSetKeys.acceptsShadows: acceptsShadows,
+    MaterialSetKeys.acceptsLights: acceptsLights,
+    MaterialSetKeys.appearsInReflections: appearsInReflections,
+    MaterialSetKeys.baseColor: baseColor,
+    MaterialSetKeys.metallic: metallic,
+    MaterialSetKeys.roughness: roughness,
+    MaterialSetKeys.emissive: emissive,
+    MaterialSetKeys.lightTransmission: lightTransmission,
+    MaterialSetKeys.ambient: ambient,
+    MaterialSetKeys.diffuse: diffuse,
+    MaterialSetKeys.specularIntensity: specularIntensity,
+    MaterialSetKeys.specularShininess: specularShininess,
+    MaterialSetKeys.metal: metal,
   }, extra: extra);
 }
 

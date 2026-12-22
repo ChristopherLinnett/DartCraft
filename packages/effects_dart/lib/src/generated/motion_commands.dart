@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `motion` commands.
 final class MotionCommands {
@@ -33,11 +34,11 @@ final class MotionCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'motion.sketch', <String, Object?>{
-        'layer': layer,
-        'points': points,
-        'start': start,
-        'captureSpeed': captureSpeed,
-        'smoothing': smoothing,
+        MotionSketchKeys.layer: layer,
+        MotionSketchKeys.points: points,
+        MotionSketchKeys.start: start,
+        MotionSketchKeys.captureSpeed: captureSpeed,
+        MotionSketchKeys.smoothing: smoothing,
       }, extra: extra);
 
   /// Motion Sketch. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -59,11 +60,11 @@ final class MotionCommands {
     Object? smoothing,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('motion.sketch', <String, Object?>{
-    'layer': layer,
-    'points': points,
-    'start': start,
-    'captureSpeed': captureSpeed,
-    'smoothing': smoothing,
+    MotionSketchKeys.layer: layer,
+    MotionSketchKeys.points: points,
+    MotionSketchKeys.start: start,
+    MotionSketchKeys.captureSpeed: captureSpeed,
+    MotionSketchKeys.smoothing: smoothing,
   }, extra: extra);
 }
 

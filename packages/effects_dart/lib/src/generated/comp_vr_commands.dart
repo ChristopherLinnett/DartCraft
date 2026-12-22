@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `comp.vr` commands.
 final class CompVrCommands {
@@ -32,7 +33,11 @@ final class CompVrCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.vr.createEnvironment',
-    <String, Object?>{'comp': comp, 'size': size, 'position': position},
+    <String, Object?>{
+      CompVrCreateEnvironmentKeys.comp: comp,
+      CompVrCreateEnvironmentKeys.size: size,
+      CompVrCreateEnvironmentKeys.position: position,
+    },
     extra: extra,
   );
 
@@ -50,11 +55,12 @@ final class CompVrCommands {
     Object? size,
     Vec3? position,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'comp.vr.createEnvironment',
-    <String, Object?>{'comp': comp, 'size': size, 'position': position},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.step('comp.vr.createEnvironment', <String, Object?>{
+        CompVrCreateEnvironmentKeys.comp: comp,
+        CompVrCreateEnvironmentKeys.size: size,
+        CompVrCreateEnvironmentKeys.position: position,
+      }, extra: extra);
 
   /// VR Environments.
   ///
@@ -102,7 +108,10 @@ final class CompVrCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.vr.extractCubemap',
-    <String, Object?>{'comp': comp, 'faceSize': faceSize},
+    <String, Object?>{
+      CompVrExtractCubemapKeys.comp: comp,
+      CompVrExtractCubemapKeys.faceSize: faceSize,
+    },
     extra: extra,
   );
 
@@ -119,8 +128,8 @@ final class CompVrCommands {
     Object? faceSize,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.vr.extractCubemap', <String, Object?>{
-    'comp': comp,
-    'faceSize': faceSize,
+    CompVrExtractCubemapKeys.comp: comp,
+    CompVrExtractCubemapKeys.faceSize: faceSize,
   }, extra: extra);
 
   /// VR View Orientation.
@@ -146,11 +155,11 @@ final class CompVrCommands {
     _engine,
     'comp.vr.setView',
     <String, Object?>{
-      'comp': comp,
-      'orientation': orientation,
-      'pan': pan,
-      'tilt': tilt,
-      'roll': roll,
+      CompVrSetViewKeys.comp: comp,
+      CompVrSetViewKeys.orientation: orientation,
+      CompVrSetViewKeys.pan: pan,
+      CompVrSetViewKeys.tilt: tilt,
+      CompVrSetViewKeys.roll: roll,
     },
     extra: extra,
   );
@@ -174,10 +183,10 @@ final class CompVrCommands {
     Object? roll,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.vr.setView', <String, Object?>{
-    'comp': comp,
-    'orientation': orientation,
-    'pan': pan,
-    'tilt': tilt,
-    'roll': roll,
+    CompVrSetViewKeys.comp: comp,
+    CompVrSetViewKeys.orientation: orientation,
+    CompVrSetViewKeys.pan: pan,
+    CompVrSetViewKeys.tilt: tilt,
+    CompVrSetViewKeys.roll: roll,
   }, extra: extra);
 }

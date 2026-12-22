@@ -13,6 +13,7 @@ import '../../tool/generator/key_types.dart';
 import '../../tool/generator/model.dart';
 import '../../tool/generator/plan.dart';
 import '../../tool/generator/refusal.dart';
+import '../support/hand_written_keys.dart' show keysDeclared;
 import '../support/model_builder.dart';
 import '../support/workbench.dart';
 
@@ -128,6 +129,32 @@ final class _NamedTypes extends RecursiveAstVisitor<void> {
   }
 }
 
+/// The keys each method of [source] hands the generated entry, by the method's name, each as the
+/// expression it is written as.
+Map<String, List<String>> keysWrittenBy(String source) =>
+    <String, List<String>>{
+      for (final ClassDeclaration each in parseString(
+        content: source,
+      ).unit.declarations.whereType<ClassDeclaration>())
+        for (final ClassMember member in each.body.members)
+          if (member case MethodDeclaration(
+            body: ExpressionFunctionBody(
+              expression: MethodInvocation(
+                target: SimpleIdentifier(name: 'GeneratedCommandEntry'),
+                :final ArgumentList argumentList,
+              ),
+            ),
+          ))
+            member.name.lexeme: <String>[
+              for (final SetOrMapLiteral keys
+                  in argumentList.arguments
+                      .map((Argument argument) => argument.argumentExpression)
+                      .whereType<SetOrMapLiteral>())
+                for (final CollectionElement entry in keys.elements)
+                  (entry as MapLiteralEntry).key.toSource(),
+            ],
+    };
+
 /// The program that calls the facade written from [everything]. The workbench runs it from its
 /// `test/` folder, so it names the package's files by their paths from there.
 const String driver = r'''
@@ -139,6 +166,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../lib/src/effects_engine.dart';
 import '../lib/src/engine_job.dart';
 import '../lib/src/engine_transport.dart';
+import '../lib/src/generated/command_keys.dart';
 import '../lib/src/generated/facade.dart';
 import '../lib/src/item_reference.dart';
 import '../lib/src/run_step.dart';
@@ -264,6 +292,18 @@ Future<void> main() async {
   }
   print(jsonEncode(<RunStep>[for (final (_, RunStep step) in cases) step]));
   print(jsonEncode(calls.sent));
+
+  // The constants of the keys, those whose names Dart spells otherwise than the engine among them.
+  print(jsonEncode(<String>[
+    KEverythingKeys.flag,
+    KEverythingKeys.in_,
+    KEverythingKeys.type_,
+    KEverythingKeys.engine,
+    KEverythingKeys.odd,
+    KChildKeys.how,
+    NumRoundKeys.num,
+    NumRoundKeys.bool,
+  ]));
 }
 ''';
 
@@ -303,6 +343,7 @@ void main() {
     late List<Object?> sent;
     late List<Object?> steps;
     late List<Object?> stepsCalled;
+    late List<Object?> keysRead;
     late (int, String) analysis;
 
     setUpAll(() async {
@@ -318,10 +359,11 @@ void main() {
         driver,
       );
       expect(code, 0, reason: output);
-      expect(printed, hasLength(3), reason: output);
+      expect(printed, hasLength(4), reason: output);
       sent = jsonDecode(printed[0]) as List<Object?>;
       steps = jsonDecode(printed[1]) as List<Object?>;
       stepsCalled = jsonDecode(printed[2]) as List<Object?>;
+      keysRead = jsonDecode(printed[3]) as List<Object?>;
     });
 
     tearDownAll(() => bench.dispose());
@@ -424,9 +466,136 @@ void main() {
         toolsFile,
         commandIdsFile,
         countsFile,
+        keysFile,
       });
       expect(files[barrelFile], isNot(contains(countsFile)));
+      expect(files[barrelFile], isNot(contains(keysFile)));
       expect(files[barrelFile], contains("export 'kcommands.dart';"));
+    });
+
+    test(
+      'writes the keys of each command that takes one as the constants of '
+      'a class named after it, each the key as the engine spells it, in the '
+      'order of the parameters, and no class for a command that takes none',
+      () {
+        expect(keysDeclared(files[keysFile]!), <String, List<(String, String)>>{
+          'KEverythingKeys': <(String, String)>[
+            ('flag', 'flag'),
+            ('count', 'count'),
+            ('text', 'text'),
+            ('mode', 'mode'),
+            ('pos', 'pos'),
+            ('size3', 'size3'),
+            ('tint', 'tint'),
+            ('target', 'target'),
+            ('anything', 'anything'),
+            ('need', 'need'),
+            ('in_', 'in'),
+            ('type_', 'type'),
+            ('engine', 'engine'),
+            ('odd', 'a"b\$c'),
+          ],
+          'KChildKeys': <(String, String)>[('how', 'how')],
+          'NumRoundKeys': <(String, String)>[
+            ('num', 'num'),
+            ('bool', 'bool'),
+            ('places', 'places'),
+          ],
+        });
+        // What a program reads of the constants is the key, whatever Dart spelled its name.
+        expect(keysRead, <String>[
+          'flag',
+          'in',
+          'type',
+          'engine',
+          'a"b\$c',
+          'how',
+          'num',
+          'bool',
+        ]);
+      },
+    );
+
+    test('writes the keys\' type once, at the head of their file: a String '
+        'of its own that only that file makes, and every constant of the keys '
+        'of that type', () {
+      final String source = files[keysFile]!;
+      const String declared =
+          'extension type const $keyType._(String _spelled) implements String {}';
+      expect(declared.allMatches(source), hasLength(1));
+      final CompilationUnit unit = parseString(content: source).unit;
+      expect(unit.declarations.first, isA<ExtensionTypeDeclaration>());
+      expect(
+        unit.declarations.whereType<ExtensionTypeDeclaration>(),
+        hasLength(1),
+      );
+      expect(
+        <String?>{
+          for (final ClassDeclaration each
+              in unit.declarations.whereType<ClassDeclaration>())
+            for (final ClassMember member in each.body.members)
+              if (member is FieldDeclaration) member.fields.type?.toSource(),
+        },
+        <String>{keyType},
+      );
+    });
+
+    test('writes each key of a call and of a step through the constant of '
+        'its command\'s keys, the call of a namespace below among them, and '
+        'imports the keys where a method writes one', () {
+      const List<String> everything = <String>[
+        'KEverythingKeys.flag',
+        'KEverythingKeys.count',
+        'KEverythingKeys.text',
+        'KEverythingKeys.mode',
+        'KEverythingKeys.pos',
+        'KEverythingKeys.size3',
+        'KEverythingKeys.tint',
+        'KEverythingKeys.target',
+        'KEverythingKeys.anything',
+        'KEverythingKeys.need',
+        'KEverythingKeys.in_',
+        'KEverythingKeys.type_',
+        'KEverythingKeys.engine',
+        'KEverythingKeys.odd',
+      ];
+      expect(keysWrittenBy(files['kcommands.dart']!), <String, List<String>>{
+        'everything': everything,
+        'everythingStep': everything,
+        'weird': <String>[],
+        'weirdStep': <String>[],
+        'childStep': <String>['KChildKeys.how'],
+      });
+      expect(
+        keysWrittenBy(files['kchild_commands.dart']!),
+        <String, List<String>>{
+          'call': <String>['KChildKeys.how'],
+          'deep': <String>[],
+          'deepStep': <String>[],
+        },
+      );
+      expect(keysWrittenBy(files['num_commands.dart']!), <String, List<String>>{
+        'round': <String>[
+          'NumRoundKeys.num',
+          'NumRoundKeys.bool',
+          'NumRoundKeys.places',
+        ],
+        'roundStep': <String>[
+          'NumRoundKeys.num',
+          'NumRoundKeys.bool',
+          'NumRoundKeys.places',
+        ],
+        'solo': <String>[],
+        'soloStep': <String>[],
+      });
+      for (final String file in <String>[
+        'kcommands.dart',
+        'kchild_commands.dart',
+        'num_commands.dart',
+      ]) {
+        expect(files[file], contains("import '$keysFile';"), reason: file);
+      }
+      expect(files['empty_commands.dart'], isNot(contains(keysFile)));
     });
 
     test('keeps the engine in a private field and reaches it through the '

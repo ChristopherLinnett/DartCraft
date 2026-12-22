@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `view.3d` commands.
 final class View3dCommands {
@@ -26,7 +27,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.activeCamera',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dActiveCameraKeys.comp: comp},
     extra: extra,
   );
 
@@ -41,7 +42,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.activeCamera', <String, Object?>{
-    'comp': comp,
+    View3dActiveCameraKeys.comp: comp,
   }, extra: extra);
 
   /// Back.
@@ -58,7 +59,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.back',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dBackKeys.comp: comp},
     extra: extra,
   );
 
@@ -73,7 +74,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.back', <String, Object?>{
-    'comp': comp,
+    View3dBackKeys.comp: comp,
   }, extra: extra);
 
   /// Bottom.
@@ -90,7 +91,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.bottom',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dBottomKeys.comp: comp},
     extra: extra,
   );
 
@@ -105,7 +106,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.bottom', <String, Object?>{
-    'comp': comp,
+    View3dBottomKeys.comp: comp,
   }, extra: extra);
 
   /// Custom View 1.
@@ -122,7 +123,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.custom1',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dCustom1Keys.comp: comp},
     extra: extra,
   );
 
@@ -137,7 +138,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.custom1', <String, Object?>{
-    'comp': comp,
+    View3dCustom1Keys.comp: comp,
   }, extra: extra);
 
   /// Custom View 2.
@@ -154,7 +155,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.custom2',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dCustom2Keys.comp: comp},
     extra: extra,
   );
 
@@ -169,7 +170,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.custom2', <String, Object?>{
-    'comp': comp,
+    View3dCustom2Keys.comp: comp,
   }, extra: extra);
 
   /// Custom View 3.
@@ -186,7 +187,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.custom3',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dCustom3Keys.comp: comp},
     extra: extra,
   );
 
@@ -201,7 +202,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.custom3', <String, Object?>{
-    'comp': comp,
+    View3dCustom3Keys.comp: comp,
   }, extra: extra);
 
   /// Default.
@@ -218,7 +219,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.default',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dDefaultKeys.comp: comp},
     extra: extra,
   );
 
@@ -233,7 +234,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.default', <String, Object?>{
-    'comp': comp,
+    View3dDefaultKeys.comp: comp,
   }, extra: extra);
 
   /// Front.
@@ -250,7 +251,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.front',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dFrontKeys.comp: comp},
     extra: extra,
   );
 
@@ -265,7 +266,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.front', <String, Object?>{
-    'comp': comp,
+    View3dFrontKeys.comp: comp,
   }, extra: extra);
 
   /// Switch to Last 3D View.
@@ -282,7 +283,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.last',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dLastKeys.comp: comp},
     extra: extra,
   );
 
@@ -297,7 +298,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.last', <String, Object?>{
-    'comp': comp,
+    View3dLastKeys.comp: comp,
   }, extra: extra);
 
   /// Left.
@@ -314,7 +315,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.left',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dLeftKeys.comp: comp},
     extra: extra,
   );
 
@@ -329,7 +330,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.left', <String, Object?>{
-    'comp': comp,
+    View3dLeftKeys.comp: comp,
   }, extra: extra);
 
   /// Right.
@@ -346,7 +347,7 @@ final class View3dCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.3d.right',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{View3dRightKeys.comp: comp},
     extra: extra,
   );
 
@@ -361,7 +362,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.right', <String, Object?>{
-    'comp': comp,
+    View3dRightKeys.comp: comp,
   }, extra: extra);
 
   /// Top.
@@ -376,7 +377,7 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.3d.top', <String, Object?>{
-    'comp': comp,
+    View3dTopKeys.comp: comp,
   }, extra: extra);
 
   /// Top. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -390,6 +391,6 @@ final class View3dCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.top', <String, Object?>{
-    'comp': comp,
+    View3dTopKeys.comp: comp,
   }, extra: extra);
 }

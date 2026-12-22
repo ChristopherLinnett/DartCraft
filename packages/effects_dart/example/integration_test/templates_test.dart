@@ -658,7 +658,7 @@ void main() {
         final Object? read = await answered(
           engine.essential.instance(
             layer: card.layer,
-            extra: <String, Object?>{'comp': card.comp},
+            extra: <String, Object?>{EffectsEngine.compositionKey: card.comp},
           ),
           'the instance read',
         );

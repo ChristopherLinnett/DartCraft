@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'view3d_commands.dart';
 import 'view_channel_commands.dart';
 import 'view_fast_previews_commands.dart';
@@ -47,7 +48,10 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.activatePane',
-    <String, Object?>{'position': position, 'comp': comp},
+    <String, Object?>{
+      ViewActivatePaneKeys.position: position,
+      ViewActivatePaneKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -64,8 +68,8 @@ final class ViewCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.activatePane', <String, Object?>{
-    'position': position,
-    'comp': comp,
+    ViewActivatePaneKeys.position: position,
+    ViewActivatePaneKeys.comp: comp,
   }, extra: extra);
 
   /// Add Guide.
@@ -85,9 +89,9 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'view.addGuide', <String, Object?>{
-        'orientation': orientation,
-        'position': position,
-        'percent': percent,
+        ViewAddGuideKeys.orientation: orientation,
+        ViewAddGuideKeys.position: position,
+        ViewAddGuideKeys.percent: percent,
       }, extra: extra);
 
   /// Add Guide. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -105,9 +109,9 @@ final class ViewCommands {
     bool? percent,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.addGuide', <String, Object?>{
-    'orientation': orientation,
-    'position': position,
-    'percent': percent,
+    ViewAddGuideKeys.orientation: orientation,
+    ViewAddGuideKeys.position: position,
+    ViewAddGuideKeys.percent: percent,
   }, extra: extra);
 
   /// Add Percentage Guide.
@@ -126,7 +130,10 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.addPercentGuide',
-    <String, Object?>{'orientation': orientation, 'position': position},
+    <String, Object?>{
+      ViewAddPercentGuideKeys.orientation: orientation,
+      ViewAddPercentGuideKeys.position: position,
+    },
     extra: extra,
   );
 
@@ -143,8 +150,8 @@ final class ViewCommands {
     Object? position,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.addPercentGuide', <String, Object?>{
-    'orientation': orientation,
-    'position': position,
+    ViewAddPercentGuideKeys.orientation: orientation,
+    ViewAddPercentGuideKeys.position: position,
   }, extra: extra);
 
   /// Assign Shortcut to 3D View.
@@ -163,7 +170,10 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.assign3dShortcut',
-    <String, Object?>{'slot': slot, 'comp': comp},
+    <String, Object?>{
+      ViewAssign3dShortcutKeys.slot: slot,
+      ViewAssign3dShortcutKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -180,8 +190,8 @@ final class ViewCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.assign3dShortcut', <String, Object?>{
-    'slot': slot,
-    'comp': comp,
+    ViewAssign3dShortcutKeys.slot: slot,
+    ViewAssign3dShortcutKeys.comp: comp,
   }, extra: extra);
 
   /// Show Channel. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -199,9 +209,9 @@ final class ViewCommands {
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.channel', <String, Object?>{
-    'channel': channel,
-    'colorized': colorized,
-    'toggle': toggle,
+    ViewChannelKeys.channel: channel,
+    ViewChannelKeys.colorized: colorized,
+    ViewChannelKeys.toggle: toggle,
   }, extra: extra);
 
   /// Clear Guides.
@@ -218,7 +228,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.clearGuides',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{ViewClearGuidesKeys.comp: comp},
     extra: extra,
   );
 
@@ -233,7 +243,7 @@ final class ViewCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.clearGuides', <String, Object?>{
-    'comp': comp,
+    ViewClearGuidesKeys.comp: comp,
   }, extra: extra);
 
   /// Close Locked Viewer.
@@ -284,7 +294,11 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.convertGuides',
-    <String, Object?>{'comp': comp, 'to': to, 'index': index},
+    <String, Object?>{
+      ViewConvertGuidesKeys.comp: comp,
+      ViewConvertGuidesKeys.to: to,
+      ViewConvertGuidesKeys.index: index,
+    },
     extra: extra,
   );
 
@@ -303,9 +317,9 @@ final class ViewCommands {
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.convertGuides', <String, Object?>{
-    'comp': comp,
-    'to': to,
-    'index': index,
+    ViewConvertGuidesKeys.comp: comp,
+    ViewConvertGuidesKeys.to: to,
+    ViewConvertGuidesKeys.index: index,
   }, extra: extra);
 
   /// My Custom RGB.
@@ -341,16 +355,16 @@ final class ViewCommands {
     _engine,
     'view.customRgb',
     <String, Object?>{
-      'name': name,
-      'red': red,
-      'gamma': gamma,
-      'srgbCurve': srgbCurve,
-      'icc': icc,
-      'reload': reload,
-      'from': from,
-      'reset': reset,
-      'preserveRgb': preserveRgb,
-      'apply': apply,
+      ViewCustomRgbKeys.name: name,
+      ViewCustomRgbKeys.red: red,
+      ViewCustomRgbKeys.gamma: gamma,
+      ViewCustomRgbKeys.srgbCurve: srgbCurve,
+      ViewCustomRgbKeys.icc: icc,
+      ViewCustomRgbKeys.reload: reload,
+      ViewCustomRgbKeys.from: from,
+      ViewCustomRgbKeys.reset: reset,
+      ViewCustomRgbKeys.preserveRgb: preserveRgb,
+      ViewCustomRgbKeys.apply: apply,
     },
     extra: extra,
   );
@@ -384,16 +398,16 @@ final class ViewCommands {
     bool? apply,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.customRgb', <String, Object?>{
-    'name': name,
-    'red': red,
-    'gamma': gamma,
-    'srgbCurve': srgbCurve,
-    'icc': icc,
-    'reload': reload,
-    'from': from,
-    'reset': reset,
-    'preserveRgb': preserveRgb,
-    'apply': apply,
+    ViewCustomRgbKeys.name: name,
+    ViewCustomRgbKeys.red: red,
+    ViewCustomRgbKeys.gamma: gamma,
+    ViewCustomRgbKeys.srgbCurve: srgbCurve,
+    ViewCustomRgbKeys.icc: icc,
+    ViewCustomRgbKeys.reload: reload,
+    ViewCustomRgbKeys.from: from,
+    ViewCustomRgbKeys.reset: reset,
+    ViewCustomRgbKeys.preserveRgb: preserveRgb,
+    ViewCustomRgbKeys.apply: apply,
   }, extra: extra);
 
   /// Viewer Color State.
@@ -440,7 +454,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.displayColorManagement',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewDisplayColorManagementKeys.value: value},
     extra: extra,
   );
 
@@ -456,7 +470,7 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'view.displayColorManagement',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewDisplayColorManagementKeys.value: value},
     extra: extra,
   );
 
@@ -474,7 +488,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.exportGuides',
-    <String, Object?>{'path': path},
+    <String, Object?>{ViewExportGuidesKeys.path: path},
     extra: extra,
   );
 
@@ -489,7 +503,7 @@ final class ViewCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.exportGuides', <String, Object?>{
-    'path': path,
+    ViewExportGuidesKeys.path: path,
   }, extra: extra);
 
   /// Adjust Exposure.
@@ -505,12 +519,11 @@ final class ViewCommands {
     Object? stops,
     Object? delta,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'view.exposure',
-    <String, Object?>{'stops': stops, 'delta': delta},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'view.exposure', <String, Object?>{
+        ViewExposureKeys.stops: stops,
+        ViewExposureKeys.delta: delta,
+      }, extra: extra);
 
   /// Adjust Exposure. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -525,8 +538,8 @@ final class ViewCommands {
     Object? delta,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.exposure', <String, Object?>{
-    'stops': stops,
-    'delta': delta,
+    ViewExposureKeys.stops: stops,
+    ViewExposureKeys.delta: delta,
   }, extra: extra);
 
   /// Extended Viewer.
@@ -543,7 +556,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.extendedViewer',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewExtendedViewerKeys.value: value},
     extra: extra,
   );
 
@@ -558,7 +571,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.extendedViewer', <String, Object?>{
-    'value': value,
+    ViewExtendedViewerKeys.value: value,
   }, extra: extra);
 
   /// Fast Previews.
@@ -575,7 +588,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.fastPreviewMode',
-    <String, Object?>{'mode': mode},
+    <String, Object?>{ViewFastPreviewModeKeys.mode: mode},
     extra: extra,
   );
 
@@ -590,7 +603,7 @@ final class ViewCommands {
     required ViewFastPreviewModeMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.fastPreviewMode', <String, Object?>{
-    'mode': mode,
+    ViewFastPreviewModeKeys.mode: mode,
   }, extra: extra);
 
   /// Enter Full Screen.
@@ -635,7 +648,7 @@ final class ViewCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.get3D', <String, Object?>{
-    'comp': comp,
+    ViewGet3DKeys.comp: comp,
   }, extra: extra);
 
   /// 3D View State. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -649,7 +662,7 @@ final class ViewCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.get3D', <String, Object?>{
-    'comp': comp,
+    ViewGet3DKeys.comp: comp,
   }, extra: extra);
 
   /// Show Grid.
@@ -664,7 +677,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.grid', <String, Object?>{
-    'value': value,
+    ViewGridKeys.value: value,
   }, extra: extra);
 
   /// Show Grid. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -678,7 +691,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.grid', <String, Object?>{
-    'value': value,
+    ViewGridKeys.value: value,
   }, extra: extra);
 
   /// Show Guides.
@@ -693,7 +706,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.guides', <String, Object?>{
-    'value': value,
+    ViewGuidesKeys.value: value,
   }, extra: extra);
 
   /// Show Guides. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -707,7 +720,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.guides', <String, Object?>{
-    'value': value,
+    ViewGuidesKeys.value: value,
   }, extra: extra);
 
   /// Import Guides.
@@ -724,7 +737,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.importGuides',
-    <String, Object?>{'path': path},
+    <String, Object?>{ViewImportGuidesKeys.path: path},
     extra: extra,
   );
 
@@ -739,7 +752,7 @@ final class ViewCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.importGuides', <String, Object?>{
-    'path': path,
+    ViewImportGuidesKeys.path: path,
   }, extra: extra);
 
   /// Show Layer Controls.
@@ -756,7 +769,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.layerControls',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewLayerControlsKeys.value: value},
     extra: extra,
   );
 
@@ -771,7 +784,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.layerControls', <String, Object?>{
-    'value': value,
+    ViewLayerControlsKeys.value: value,
   }, extra: extra);
 
   /// Switch View Layout.
@@ -786,7 +799,7 @@ final class ViewCommands {
     required Object views,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.layout', <String, Object?>{
-    'views': views,
+    ViewLayoutKeys.views: views,
   }, extra: extra);
 
   /// Switch View Layout. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -800,7 +813,7 @@ final class ViewCommands {
     required Object views,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.layout', <String, Object?>{
-    'views': views,
+    ViewLayoutKeys.views: views,
   }, extra: extra);
 
   /// Lock Guides.
@@ -817,7 +830,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.lockGuides',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewLockGuidesKeys.value: value},
     extra: extra,
   );
 
@@ -832,7 +845,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.lockGuides', <String, Object?>{
-    'value': value,
+    ViewLockGuidesKeys.value: value,
   }, extra: extra);
 
   /// Look at All Layers.
@@ -849,7 +862,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.lookAtAll',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{ViewLookAtAllKeys.comp: comp},
     extra: extra,
   );
 
@@ -864,7 +877,7 @@ final class ViewCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.lookAtAll', <String, Object?>{
-    'comp': comp,
+    ViewLookAtAllKeys.comp: comp,
   }, extra: extra);
 
   /// Look at Selected Layers.
@@ -883,7 +896,10 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.lookAtSelected',
-    <String, Object?>{'comp': comp, 'layers': layers},
+    <String, Object?>{
+      ViewLookAtSelectedKeys.comp: comp,
+      ViewLookAtSelectedKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -900,8 +916,8 @@ final class ViewCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.lookAtSelected', <String, Object?>{
-    'comp': comp,
-    'layers': layers,
+    ViewLookAtSelectedKeys.comp: comp,
+    ViewLookAtSelectedKeys.layers: layers,
   }, extra: extra);
 
   /// Move Guide.
@@ -925,10 +941,10 @@ final class ViewCommands {
     _engine,
     'view.moveGuide',
     <String, Object?>{
-      'comp': comp,
-      'index': index,
-      'position': position,
-      'merge': merge,
+      ViewMoveGuideKeys.comp: comp,
+      ViewMoveGuideKeys.index: index,
+      ViewMoveGuideKeys.position: position,
+      ViewMoveGuideKeys.merge: merge,
     },
     extra: extra,
   );
@@ -950,10 +966,10 @@ final class ViewCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.moveGuide', <String, Object?>{
-    'comp': comp,
-    'index': index,
-    'position': position,
-    'merge': merge,
+    ViewMoveGuideKeys.comp: comp,
+    ViewMoveGuideKeys.index: index,
+    ViewMoveGuideKeys.position: position,
+    ViewMoveGuideKeys.merge: merge,
   }, extra: extra);
 
   /// New Viewer.
@@ -1032,7 +1048,10 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.panelBackground',
-    <String, Object?>{'color': color, 'pick': pick},
+    <String, Object?>{
+      ViewPanelBackgroundKeys.color: color,
+      ViewPanelBackgroundKeys.pick: pick,
+    },
     extra: extra,
   );
 
@@ -1049,8 +1068,8 @@ final class ViewCommands {
     Object? pick,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.panelBackground', <String, Object?>{
-    'color': color,
-    'pick': pick,
+    ViewPanelBackgroundKeys.color: color,
+    ViewPanelBackgroundKeys.pick: pick,
   }, extra: extra);
 
   /// Remove Guide.
@@ -1069,7 +1088,10 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.removeGuide',
-    <String, Object?>{'comp': comp, 'index': index},
+    <String, Object?>{
+      ViewRemoveGuideKeys.comp: comp,
+      ViewRemoveGuideKeys.index: index,
+    },
     extra: extra,
   );
 
@@ -1086,8 +1108,8 @@ final class ViewCommands {
     required Object index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.removeGuide', <String, Object?>{
-    'comp': comp,
-    'index': index,
+    ViewRemoveGuideKeys.comp: comp,
+    ViewRemoveGuideKeys.index: index,
   }, extra: extra);
 
   /// Reset 3D View.
@@ -1104,7 +1126,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.reset3DView',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{ViewReset3DViewKeys.comp: comp},
     extra: extra,
   );
 
@@ -1119,7 +1141,7 @@ final class ViewCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.reset3DView', <String, Object?>{
-    'comp': comp,
+    ViewReset3DViewKeys.comp: comp,
   }, extra: extra);
 
   /// Reset Exposure.
@@ -1164,7 +1186,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.rulers', <String, Object?>{
-    'value': value,
+    ViewRulersKeys.value: value,
   }, extra: extra);
 
   /// Show Rulers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -1178,7 +1200,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.rulers', <String, Object?>{
-    'value': value,
+    ViewRulersKeys.value: value,
   }, extra: extra);
 
   /// Switch 3D View.
@@ -1197,7 +1219,10 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.set3DView',
-    <String, Object?>{'view': view, 'comp': comp},
+    <String, Object?>{
+      ViewSet3DViewKeys.view: view,
+      ViewSet3DViewKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -1214,8 +1239,8 @@ final class ViewCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.set3DView', <String, Object?>{
-    'view': view,
-    'comp': comp,
+    ViewSet3DViewKeys.view: view,
+    ViewSet3DViewKeys.comp: comp,
   }, extra: extra);
 
   /// Set 3D View Camera.
@@ -1238,7 +1263,12 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.set3DViewCamera',
-    <String, Object?>{'view': view, 'eye': eye, 'poi': poi, 'zoom': zoom},
+    <String, Object?>{
+      ViewSet3DViewCameraKeys.view: view,
+      ViewSet3DViewCameraKeys.eye: eye,
+      ViewSet3DViewCameraKeys.poi: poi,
+      ViewSet3DViewCameraKeys.zoom: zoom,
+    },
     extra: extra,
   );
 
@@ -1259,10 +1289,10 @@ final class ViewCommands {
     Object? zoom,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.set3DViewCamera', <String, Object?>{
-    'view': view,
-    'eye': eye,
-    'poi': poi,
-    'zoom': zoom,
+    ViewSet3DViewCameraKeys.view: view,
+    ViewSet3DViewCameraKeys.eye: eye,
+    ViewSet3DViewCameraKeys.poi: poi,
+    ViewSet3DViewCameraKeys.zoom: zoom,
   }, extra: extra);
 
   /// Set View of Pane.
@@ -1286,10 +1316,10 @@ final class ViewCommands {
     _engine,
     'view.setPaneView',
     <String, Object?>{
-      'pane': pane,
-      'position': position,
-      'view': view,
-      'comp': comp,
+      ViewSetPaneViewKeys.pane: pane,
+      ViewSetPaneViewKeys.position: position,
+      ViewSetPaneViewKeys.view: view,
+      ViewSetPaneViewKeys.comp: comp,
     },
     extra: extra,
   );
@@ -1311,10 +1341,10 @@ final class ViewCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.setPaneView', <String, Object?>{
-    'pane': pane,
-    'position': position,
-    'view': view,
-    'comp': comp,
+    ViewSetPaneViewKeys.pane: pane,
+    ViewSetPaneViewKeys.position: position,
+    ViewSetPaneViewKeys.view: view,
+    ViewSetPaneViewKeys.comp: comp,
   }, extra: extra);
 
   /// Region of Interest.
@@ -1331,7 +1361,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.setRegionOfInterest',
-    <String, Object?>{'rect': rect},
+    <String, Object?>{ViewSetRegionOfInterestKeys.rect: rect},
     extra: extra,
   );
 
@@ -1347,7 +1377,7 @@ final class ViewCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'view.setRegionOfInterest',
-    <String, Object?>{'rect': rect},
+    <String, Object?>{ViewSetRegionOfInterestKeys.rect: rect},
     extra: extra,
   );
 
@@ -1365,7 +1395,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.shareViewOptions',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewShareViewOptionsKeys.value: value},
     extra: extra,
   );
 
@@ -1380,7 +1410,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.shareViewOptions', <String, Object?>{
-    'value': value,
+    ViewShareViewOptionsKeys.value: value,
   }, extra: extra);
 
   /// Show Snapshot.
@@ -1397,7 +1427,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.showSnapshot',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewShowSnapshotKeys.value: value},
     extra: extra,
   );
 
@@ -1412,7 +1442,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.showSnapshot', <String, Object?>{
-    'value': value,
+    ViewShowSnapshotKeys.value: value,
   }, extra: extra);
 
   /// Simulate Output.
@@ -1434,9 +1464,9 @@ final class ViewCommands {
     _engine,
     'view.simulateOutput',
     <String, Object?>{
-      'profile': profile,
-      'preserveRgb': preserveRgb,
-      'space': space,
+      ViewSimulateOutputKeys.profile: profile,
+      ViewSimulateOutputKeys.preserveRgb: preserveRgb,
+      ViewSimulateOutputKeys.space: space,
     },
     extra: extra,
   );
@@ -1456,9 +1486,9 @@ final class ViewCommands {
     Object? space,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.simulateOutput', <String, Object?>{
-    'profile': profile,
-    'preserveRgb': preserveRgb,
-    'space': space,
+    ViewSimulateOutputKeys.profile: profile,
+    ViewSimulateOutputKeys.preserveRgb: preserveRgb,
+    ViewSimulateOutputKeys.space: space,
   }, extra: extra);
 
   /// Snap to Grid.
@@ -1475,7 +1505,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.snapToGrid',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewSnapToGridKeys.value: value},
     extra: extra,
   );
 
@@ -1490,7 +1520,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.snapToGrid', <String, Object?>{
-    'value': value,
+    ViewSnapToGridKeys.value: value,
   }, extra: extra);
 
   /// Snap to Guides.
@@ -1507,7 +1537,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.snapToGuides',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewSnapToGuidesKeys.value: value},
     extra: extra,
   );
 
@@ -1522,7 +1552,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.snapToGuides', <String, Object?>{
-    'value': value,
+    ViewSnapToGuidesKeys.value: value,
   }, extra: extra);
 
   /// Snapping.
@@ -1539,7 +1569,7 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.snapping',
-    <String, Object?>{'value': value},
+    <String, Object?>{ViewSnappingKeys.value: value},
     extra: extra,
   );
 
@@ -1554,7 +1584,7 @@ final class ViewCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.snapping', <String, Object?>{
-    'value': value,
+    ViewSnappingKeys.value: value,
   }, extra: extra);
 
   /// Snapping Options.
@@ -1576,9 +1606,9 @@ final class ViewCommands {
     _engine,
     'view.snappingOptions',
     <String, Object?>{
-      'edgesExtended': edgesExtended,
-      'collapsedFeatures': collapsedFeatures,
-      'toggle': toggle,
+      ViewSnappingOptionsKeys.edgesExtended: edgesExtended,
+      ViewSnappingOptionsKeys.collapsedFeatures: collapsedFeatures,
+      ViewSnappingOptionsKeys.toggle: toggle,
     },
     extra: extra,
   );
@@ -1598,9 +1628,9 @@ final class ViewCommands {
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.snappingOptions', <String, Object?>{
-    'edgesExtended': edgesExtended,
-    'collapsedFeatures': collapsedFeatures,
-    'toggle': toggle,
+    ViewSnappingOptionsKeys.edgesExtended: edgesExtended,
+    ViewSnappingOptionsKeys.collapsedFeatures: collapsedFeatures,
+    ViewSnappingOptionsKeys.toggle: toggle,
   }, extra: extra);
 
   /// Split with New Locked Viewer.
@@ -1619,7 +1649,10 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.splitLockedViewer',
-    <String, Object?>{'comp': comp, 'view': view},
+    <String, Object?>{
+      ViewSplitLockedViewerKeys.comp: comp,
+      ViewSplitLockedViewerKeys.view: view,
+    },
     extra: extra,
   );
 
@@ -1636,8 +1669,8 @@ final class ViewCommands {
     Object? view,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.splitLockedViewer', <String, Object?>{
-    'comp': comp,
-    'view': view,
+    ViewSplitLockedViewerKeys.comp: comp,
+    ViewSplitLockedViewerKeys.view: view,
   }, extra: extra);
 
   /// Take Snapshot.
@@ -1656,7 +1689,10 @@ final class ViewCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.takeSnapshot',
-    <String, Object?>{'comp': comp, 'scale': scale},
+    <String, Object?>{
+      ViewTakeSnapshotKeys.comp: comp,
+      ViewTakeSnapshotKeys.scale: scale,
+    },
     extra: extra,
   );
 
@@ -1673,8 +1709,8 @@ final class ViewCommands {
     Object? scale,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.takeSnapshot', <String, Object?>{
-    'comp': comp,
-    'scale': scale,
+    ViewTakeSnapshotKeys.comp: comp,
+    ViewTakeSnapshotKeys.scale: scale,
   }, extra: extra);
 
   /// Zoom In.

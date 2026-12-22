@@ -14,6 +14,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'dart:ui' show Size;
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/core_transport.dart';
 import 'package:effects_dart/src/engine_methods.dart';
@@ -758,18 +759,18 @@ void main() {
       final int comp = asInt(
         asMap(
           await command(core, EngineCommandIds.compNew, <String, Object?>{
-            'name': 'Moved',
-            'width': 640,
-            'height': 360,
-            'frameRate': 30,
-            'duration': 4,
+            CompNewKeys.name: 'Moved',
+            CompNewKeys.width: 640,
+            CompNewKeys.height: 360,
+            CompNewKeys.frameRate: 30,
+            CompNewKeys.duration: 4,
           }),
         )['comp'],
       );
       final int layer = asInt(
         asMap(
           await command(core, EngineCommandIds.layerNewSolid, <String, Object?>{
-            'name': 'Fill',
+            LayerNewSolidKeys.name: 'Fill',
           }),
         )['layer'],
       );
@@ -779,7 +780,7 @@ void main() {
     /// An edit made past the document, which no round of it reads.
     const RunStep another = RunStep(
       EngineCommandIds.layerNewSolid,
-      params: <String, Object?>{'name': 'Past the document'},
+      params: <String, Object?>{LayerNewSolidKeys.name: 'Past the document'},
     );
 
     boundedTest('a jump to a step of the history slice\'s value, after an edit '
@@ -813,8 +814,8 @@ void main() {
         refusal.message,
         (await refusalOf<CommandFailedException>(
           command(core, EngineCommandIds.editHistoryGoto, <String, Object?>{
-            'id': read.ids.first,
-            'expect': read.current,
+            EditHistoryGotoKeys.id: read.ids.first,
+            EditHistoryGotoKeys.expect: read.current,
           }),
           'the same jump, asked of the engine',
         )).message,
@@ -863,7 +864,7 @@ void main() {
         refusal.message,
         (await refusalOf<CommandFailedException>(
           command(core, EngineCommandIds.editUndo, <String, Object?>{
-            'expect': dragged.current,
+            EditUndoKeys.expect: dragged.current,
           }),
           'the same undo, asked of the engine',
         )).message,

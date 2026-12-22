@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'roto_model_commands.dart';
 
 /// The `roto` commands.
@@ -71,11 +72,11 @@ final class RotoCommands {
     _engine,
     'roto.clearStrokes',
     <String, Object?>{
-      'layer': layer,
-      'effect': effect,
-      'frame': frame,
-      'kind': kind,
-      'object': object,
+      RotoClearStrokesKeys.layer: layer,
+      RotoClearStrokesKeys.effect: effect,
+      RotoClearStrokesKeys.frame: frame,
+      RotoClearStrokesKeys.kind: kind,
+      RotoClearStrokesKeys.object: object,
     },
     extra: extra,
   );
@@ -99,11 +100,11 @@ final class RotoCommands {
     Object? object,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.clearStrokes', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'frame': frame,
-    'kind': kind,
-    'object': object,
+    RotoClearStrokesKeys.layer: layer,
+    RotoClearStrokesKeys.effect: effect,
+    RotoClearStrokesKeys.frame: frame,
+    RotoClearStrokesKeys.kind: kind,
+    RotoClearStrokesKeys.object: object,
   }, extra: extra);
 
   /// Freeze.
@@ -122,9 +123,9 @@ final class RotoCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'roto.freeze', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'wait': wait,
+    RotoFreezeKeys.layer: layer,
+    RotoFreezeKeys.effect: effect,
+    RotoFreezeKeys.wait: wait,
   }, extra: extra);
 
   /// Freeze. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -142,9 +143,9 @@ final class RotoCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.freeze', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'wait': wait,
+    RotoFreezeKeys.layer: layer,
+    RotoFreezeKeys.effect: effect,
+    RotoFreezeKeys.wait: wait,
   }, extra: extra);
 
   /// Roto Brush Models.
@@ -204,14 +205,14 @@ final class RotoCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'roto.options', <String, Object?>{
-        'diameter': diameter,
-        'refineDiameter': refineDiameter,
-        'view': view,
-        'overlayColor': overlayColor,
-        'overlayOpacity': overlayOpacity,
-        'boundaryColor': boundaryColor,
-        'autoPropagate': autoPropagate,
-        'object': object,
+        RotoOptionsKeys.diameter: diameter,
+        RotoOptionsKeys.refineDiameter: refineDiameter,
+        RotoOptionsKeys.view: view,
+        RotoOptionsKeys.overlayColor: overlayColor,
+        RotoOptionsKeys.overlayOpacity: overlayOpacity,
+        RotoOptionsKeys.boundaryColor: boundaryColor,
+        RotoOptionsKeys.autoPropagate: autoPropagate,
+        RotoOptionsKeys.object: object,
       }, extra: extra);
 
   /// Roto Brush Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -239,14 +240,14 @@ final class RotoCommands {
     Object? object,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.options', <String, Object?>{
-    'diameter': diameter,
-    'refineDiameter': refineDiameter,
-    'view': view,
-    'overlayColor': overlayColor,
-    'overlayOpacity': overlayOpacity,
-    'boundaryColor': boundaryColor,
-    'autoPropagate': autoPropagate,
-    'object': object,
+    RotoOptionsKeys.diameter: diameter,
+    RotoOptionsKeys.refineDiameter: refineDiameter,
+    RotoOptionsKeys.view: view,
+    RotoOptionsKeys.overlayColor: overlayColor,
+    RotoOptionsKeys.overlayOpacity: overlayOpacity,
+    RotoOptionsKeys.boundaryColor: boundaryColor,
+    RotoOptionsKeys.autoPropagate: autoPropagate,
+    RotoOptionsKeys.object: object,
   }, extra: extra);
 
   /// Propagate Roto Brush.
@@ -272,11 +273,11 @@ final class RotoCommands {
     _engine,
     'roto.propagate',
     <String, Object?>{
-      'layer': layer,
-      'effect': effect,
-      'direction': direction,
-      'to': to,
-      'wait': wait,
+      RotoPropagateKeys.layer: layer,
+      RotoPropagateKeys.effect: effect,
+      RotoPropagateKeys.direction: direction,
+      RotoPropagateKeys.to: to,
+      RotoPropagateKeys.wait: wait,
     },
     extra: extra,
   );
@@ -300,11 +301,11 @@ final class RotoCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.propagate', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'direction': direction,
-    'to': to,
-    'wait': wait,
+    RotoPropagateKeys.layer: layer,
+    RotoPropagateKeys.effect: effect,
+    RotoPropagateKeys.direction: direction,
+    RotoPropagateKeys.to: to,
+    RotoPropagateKeys.wait: wait,
   }, extra: extra);
 
   /// Set Segmentation Span.
@@ -325,10 +326,10 @@ final class RotoCommands {
     Object? end,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'roto.span', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'start': start,
-    'end': end,
+    RotoSpanKeys.layer: layer,
+    RotoSpanKeys.effect: effect,
+    RotoSpanKeys.start: start,
+    RotoSpanKeys.end: end,
   }, extra: extra);
 
   /// Set Segmentation Span. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -348,10 +349,10 @@ final class RotoCommands {
     Object? end,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.span', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'start': start,
-    'end': end,
+    RotoSpanKeys.layer: layer,
+    RotoSpanKeys.effect: effect,
+    RotoSpanKeys.start: start,
+    RotoSpanKeys.end: end,
   }, extra: extra);
 
   /// Roto Brush Status.
@@ -376,12 +377,12 @@ final class RotoCommands {
     Object? compareTo,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'roto.status', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'frame': frame,
-    'matte': matte,
-    'compute': compute,
-    'compareTo': compareTo,
+    RotoStatusKeys.layer: layer,
+    RotoStatusKeys.effect: effect,
+    RotoStatusKeys.frame: frame,
+    RotoStatusKeys.matte: matte,
+    RotoStatusKeys.compute: compute,
+    RotoStatusKeys.compareTo: compareTo,
   }, extra: extra);
 
   /// Roto Brush Status. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -405,12 +406,12 @@ final class RotoCommands {
     Object? compareTo,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.status', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'frame': frame,
-    'matte': matte,
-    'compute': compute,
-    'compareTo': compareTo,
+    RotoStatusKeys.layer: layer,
+    RotoStatusKeys.effect: effect,
+    RotoStatusKeys.frame: frame,
+    RotoStatusKeys.matte: matte,
+    RotoStatusKeys.compute: compute,
+    RotoStatusKeys.compareTo: compareTo,
   }, extra: extra);
 
   /// Roto Brush Stroke.
@@ -437,13 +438,13 @@ final class RotoCommands {
     Object? object,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'roto.stroke', <String, Object?>{
-    'layer': layer,
-    'kind': kind,
-    'points': points,
-    'frame': frame,
-    'radius': radius,
-    'effect': effect,
-    'object': object,
+    RotoStrokeKeys.layer: layer,
+    RotoStrokeKeys.kind: kind,
+    RotoStrokeKeys.points: points,
+    RotoStrokeKeys.frame: frame,
+    RotoStrokeKeys.radius: radius,
+    RotoStrokeKeys.effect: effect,
+    RotoStrokeKeys.object: object,
   }, extra: extra);
 
   /// Roto Brush Stroke. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -469,13 +470,13 @@ final class RotoCommands {
     Object? object,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.stroke', <String, Object?>{
-    'layer': layer,
-    'kind': kind,
-    'points': points,
-    'frame': frame,
-    'radius': radius,
-    'effect': effect,
-    'object': object,
+    RotoStrokeKeys.layer: layer,
+    RotoStrokeKeys.kind: kind,
+    RotoStrokeKeys.points: points,
+    RotoStrokeKeys.frame: frame,
+    RotoStrokeKeys.radius: radius,
+    RotoStrokeKeys.effect: effect,
+    RotoStrokeKeys.object: object,
   }, extra: extra);
 
   /// Unfreeze.
@@ -491,12 +492,11 @@ final class RotoCommands {
     Object? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'roto.unfreeze',
-    <String, Object?>{'layer': layer, 'effect': effect},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'roto.unfreeze', <String, Object?>{
+        RotoUnfreezeKeys.layer: layer,
+        RotoUnfreezeKeys.effect: effect,
+      }, extra: extra);
 
   /// Unfreeze. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -511,8 +511,8 @@ final class RotoCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.unfreeze', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    RotoUnfreezeKeys.layer: layer,
+    RotoUnfreezeKeys.effect: effect,
   }, extra: extra);
 }
 

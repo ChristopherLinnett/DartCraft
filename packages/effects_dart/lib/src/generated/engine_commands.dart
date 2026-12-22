@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `engine` commands.
 final class EngineCommands {
@@ -27,12 +28,12 @@ final class EngineCommands {
     Object? label,
     bool? atomic,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'engine.batch',
-    <String, Object?>{'steps': steps, 'label': label, 'atomic': atomic},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'engine.batch', <String, Object?>{
+        EngineBatchKeys.steps: steps,
+        EngineBatchKeys.label: label,
+        EngineBatchKeys.atomic: atomic,
+      }, extra: extra);
 
   /// Run Commands (Batch). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -49,9 +50,9 @@ final class EngineCommands {
     bool? atomic,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('engine.batch', <String, Object?>{
-    'steps': steps,
-    'label': label,
-    'atomic': atomic,
+    EngineBatchKeys.steps: steps,
+    EngineBatchKeys.label: label,
+    EngineBatchKeys.atomic: atomic,
   }, extra: extra);
 }
 

@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `timeline` commands.
 final class TimelineCommands {
@@ -33,10 +34,10 @@ final class TimelineCommands {
     _engine,
     'timeline.revealMask',
     <String, Object?>{
-      'comp': comp,
-      'layer': layer,
-      'mask': mask,
-      'projectEpoch': projectEpoch,
+      TimelineRevealMaskKeys.comp: comp,
+      TimelineRevealMaskKeys.layer: layer,
+      TimelineRevealMaskKeys.mask: mask,
+      TimelineRevealMaskKeys.projectEpoch: projectEpoch,
     },
     extra: extra,
   );
@@ -58,10 +59,10 @@ final class TimelineCommands {
     required Object projectEpoch,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('timeline.revealMask', <String, Object?>{
-    'comp': comp,
-    'layer': layer,
-    'mask': mask,
-    'projectEpoch': projectEpoch,
+    TimelineRevealMaskKeys.comp: comp,
+    TimelineRevealMaskKeys.layer: layer,
+    TimelineRevealMaskKeys.mask: mask,
+    TimelineRevealMaskKeys.projectEpoch: projectEpoch,
   }, extra: extra);
 }
 

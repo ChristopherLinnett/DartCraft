@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `scriptui` commands.
 final class ScriptuiCommands {
@@ -56,7 +57,7 @@ final class ScriptuiCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'scriptui.get',
-    <String, Object?>{'window': window},
+    <String, Object?>{ScriptuiGetKeys.window: window},
     extra: extra,
   );
 
@@ -71,7 +72,7 @@ final class ScriptuiCommands {
     Object? window,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('scriptui.get', <String, Object?>{
-    'window': window,
+    ScriptuiGetKeys.window: window,
   }, extra: extra);
 
   /// List Script Windows.
@@ -120,7 +121,10 @@ final class ScriptuiCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'scriptui.resize',
-    <String, Object?>{'window': window, 'size': size},
+    <String, Object?>{
+      ScriptuiResizeKeys.window: window,
+      ScriptuiResizeKeys.size: size,
+    },
     extra: extra,
   );
 
@@ -137,8 +141,8 @@ final class ScriptuiCommands {
     required Object size,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('scriptui.resize', <String, Object?>{
-    'window': window,
-    'size': size,
+    ScriptuiResizeKeys.window: window,
+    ScriptuiResizeKeys.size: size,
   }, extra: extra);
 }
 

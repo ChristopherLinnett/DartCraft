@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `help` commands.
 final class HelpCommands {
@@ -86,7 +87,7 @@ final class HelpCommands {
     HelpDocsPage? page,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'help.docs', <String, Object?>{
-    'page': page,
+    HelpDocsKeys.page: page,
   }, extra: extra);
 
   /// EffectCraft Help. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -100,7 +101,7 @@ final class HelpCommands {
     HelpDocsPage? page,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('help.docs', <String, Object?>{
-    'page': page,
+    HelpDocsKeys.page: page,
   }, extra: extra);
 
   /// Enable Logging.
@@ -117,7 +118,7 @@ final class HelpCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'help.enableLogging',
-    <String, Object?>{'on': on},
+    <String, Object?>{HelpEnableLoggingKeys.on: on},
     extra: extra,
   );
 
@@ -132,7 +133,7 @@ final class HelpCommands {
     Object? on,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('help.enableLogging', <String, Object?>{
-    'on': on,
+    HelpEnableLoggingKeys.on: on,
   }, extra: extra);
 
   /// Save Bug Repro.
@@ -149,7 +150,7 @@ final class HelpCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'help.exportRepro',
-    <String, Object?>{'path': path},
+    <String, Object?>{HelpExportReproKeys.path: path},
     extra: extra,
   );
 
@@ -164,7 +165,7 @@ final class HelpCommands {
     Object? path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('help.exportRepro', <String, Object?>{
-    'path': path,
+    HelpExportReproKeys.path: path,
   }, extra: extra);
 
   /// EffectCraft on GitHub.
@@ -303,7 +304,7 @@ final class HelpCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'help.sibling',
-    <String, Object?>{'app': app, 'kind': kind},
+    <String, Object?>{HelpSiblingKeys.app: app, HelpSiblingKeys.kind: kind},
     extra: extra,
   );
 
@@ -320,8 +321,8 @@ final class HelpCommands {
     HelpSiblingKind? kind,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('help.sibling', <String, Object?>{
-    'app': app,
-    'kind': kind,
+    HelpSiblingKeys.app: app,
+    HelpSiblingKeys.kind: kind,
   }, extra: extra);
 
   /// System Information.
@@ -368,7 +369,7 @@ final class HelpCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'help.systemReport',
-    <String, Object?>{'quiet': quiet},
+    <String, Object?>{HelpSystemReportKeys.quiet: quiet},
     extra: extra,
   );
 
@@ -383,7 +384,7 @@ final class HelpCommands {
     Object? quiet,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('help.systemReport', <String, Object?>{
-    'quiet': quiet,
+    HelpSystemReportKeys.quiet: quiet,
   }, extra: extra);
 
   /// ArtCraft Website.

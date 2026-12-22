@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `time` commands.
 final class TimeCommands {
@@ -117,9 +118,9 @@ final class TimeCommands {
     Object? visible,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'time.go', <String, Object?>{
-    'to': to,
-    'prop': prop,
-    'visible': visible,
+    TimeGoKeys.to: to,
+    TimeGoKeys.prop: prop,
+    TimeGoKeys.visible: visible,
   }, extra: extra);
 
   /// Go To. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -137,9 +138,9 @@ final class TimeCommands {
     Object? visible,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('time.go', <String, Object?>{
-    'to': to,
-    'prop': prop,
-    'visible': visible,
+    TimeGoKeys.to: to,
+    TimeGoKeys.prop: prop,
+    TimeGoKeys.visible: visible,
   }, extra: extra);
 
   /// Go to Layer In Point.
@@ -276,7 +277,7 @@ final class TimeCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'time.nextKey',
-    <String, Object?>{'visible': visible},
+    <String, Object?>{TimeNextKeyKeys.visible: visible},
     extra: extra,
   );
 
@@ -291,7 +292,7 @@ final class TimeCommands {
     Object? visible,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('time.nextKey', <String, Object?>{
-    'visible': visible,
+    TimeNextKeyKeys.visible: visible,
   }, extra: extra);
 
   /// Previous Frame.
@@ -368,7 +369,7 @@ final class TimeCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'time.previousKey',
-    <String, Object?>{'visible': visible},
+    <String, Object?>{TimePreviousKeyKeys.visible: visible},
     extra: extra,
   );
 
@@ -383,7 +384,7 @@ final class TimeCommands {
     Object? visible,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('time.previousKey', <String, Object?>{
-    'visible': visible,
+    TimePreviousKeyKeys.visible: visible,
   }, extra: extra);
 
   /// Go to Time.
@@ -402,9 +403,9 @@ final class TimeCommands {
     Object? timecode,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'time.set', <String, Object?>{
-    'time': time,
-    'frame': frame,
-    'timecode': timecode,
+    TimeSetKeys.time: time,
+    TimeSetKeys.frame: frame,
+    TimeSetKeys.timecode: timecode,
   }, extra: extra);
 
   /// Go to Time. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -422,9 +423,9 @@ final class TimeCommands {
     Object? timecode,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('time.set', <String, Object?>{
-    'time': time,
-    'frame': frame,
-    'timecode': timecode,
+    TimeSetKeys.time: time,
+    TimeSetKeys.frame: frame,
+    TimeSetKeys.timecode: timecode,
   }, extra: extra);
 
   /// Go to Start.
@@ -469,7 +470,7 @@ final class TimeCommands {
     required Object frames,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'time.step', <String, Object?>{
-    'frames': frames,
+    TimeStepKeys.frames: frames,
   }, extra: extra);
 
   /// Step Frames. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -483,7 +484,7 @@ final class TimeCommands {
     required Object frames,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('time.step', <String, Object?>{
-    'frames': frames,
+    TimeStepKeys.frames: frames,
   }, extra: extra);
 
   /// Go to Work Area End.

@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show Tristate;
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
 import 'package:effects_dart_example/editor/common/editor_environment.dart';
@@ -34,6 +35,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_refusals.dart';
 import 'inspector_finding.dart';
 import 'inspector_scene.dart';
@@ -55,7 +57,7 @@ final String refusedWords = refusedValue.message;
 
 /// What happens to a call of [command] before the engine makes it: it may be kept waiting, and it may
 /// be refused, by a throw. What the engine makes of it is the scene's alone to say.
-typedef Before = FutureOr<void> Function(String command, EngineJson params);
+typedef Before = FutureOr<void> Function(String command, SentParams params);
 
 /// One test's project, over an engine that [scene] stands in for.
 final class Rig {
@@ -86,10 +88,10 @@ final class Rig {
             (command: command, params: params),
       ];
 
-  /// The calls sent of [command].
-  List<EngineJson> sentOf(String command) => <EngineJson>[
+  /// The parameters of each call sent of [command].
+  List<SentParams> sentOf(String command) => <SentParams>[
     for (final call in calls)
-      if (call.command == command) call.params,
+      if (call.command == command) SentParams(call.params),
   ];
 }
 
@@ -187,8 +189,9 @@ void main() {
         final String command = params['command']! as String;
         // A call's keys are handed over as the objects a typed call made, and the engine reads them
         // as JSON.
-        final EngineJson keys =
-            jsonDecode(jsonEncode(params['params']))! as EngineJson;
+        final SentParams keys = SentParams(
+          jsonDecode(jsonEncode(params['params']))! as EngineJson,
+        );
         await before?.call(command, keys);
         return shown.command(command, keys);
       },
@@ -358,16 +361,16 @@ void main() {
           'holds when it ends', (WidgetTester tester) async {
         final Rig rig = await open(tester, width: screen.$2);
         await scrub(tester, cell('100'), -60);
-        final List<EngineJson> sets = rig.sentOf(EngineCommandIds.propSet);
+        final List<SentParams> sets = rig.sentOf(EngineCommandIds.propSet);
         expect(sets, isNotEmpty);
         expect(
-          sets.map((EngineJson set) => set['merge']).toSet(),
+          sets.map((SentParams set) => set[PropSetKeys.merge]).toSet(),
           hasLength(1),
           reason:
               'the engine folds calls that carry one key into one undo step',
         );
-        expect(sets.first['merge'], isA<String>());
-        final double last = (sets.last['value']! as num).toDouble();
+        expect(sets.first[PropSetKeys.merge], isA<String>());
+        final double last = (sets.last[PropSetKeys.value]! as num).toDouble();
         expect(last, lessThan(100));
         expect(cell(shortNumber(last)), findsOneWidget);
         expect(rig.scene.valueOf(opacityPath), last);
@@ -379,10 +382,10 @@ void main() {
         await type(tester, cell('100'), '50');
         expect(rig.sentOf(EngineCommandIds.propSet), <EngineJson>[
           <String, Object?>{
-            'layer': 4,
-            'path': opacityPath,
-            'value': 50,
-            'comp': 1,
+            PropSetKeys.layer: 4,
+            PropSetKeys.path: opacityPath,
+            PropSetKeys.value: 50,
+            EffectsEngine.compositionKey: 1,
           },
         ]);
         expect(find.byType(TextField), findsNothing);
@@ -481,11 +484,11 @@ void main() {
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.propAddKey), <EngineJson>[
         <String, Object?>{
-          'layer': 4,
-          'path': positionPath,
-          'time': 1.5,
-          'timeBase': 'comp',
-          'comp': 1,
+          PropAddKeyKeys.layer: 4,
+          PropAddKeyKeys.path: positionPath,
+          PropAddKeyKeys.time: 1.5,
+          PropAddKeyKeys.timeBase: 'comp',
+          EffectsEngine.compositionKey: 1,
         },
       ]);
       expect(find.textContaining('1.5 s: 320, 180, 0'), findsOneWidget);
@@ -497,15 +500,15 @@ void main() {
       expect(find.text('1 s: 100'), findsOneWidget);
       expect(find.text('2 s: 20'), findsOneWidget);
       await scrub(tester, find.text('1 s: 100'), pixelsPerSecond * 0.5);
-      final List<EngineJson> moves = rig.sentOf(EngineCommandIds.keysSet);
+      final List<SentParams> moves = rig.sentOf(EngineCommandIds.keysSet);
       expect(moves, isNotEmpty);
       expect(
-        moves.map((EngineJson move) => move['merge']).toSet(),
+        moves.map((SentParams move) => move[KeysSetKeys.merge]).toSet(),
         hasLength(1),
       );
-      expect(moves.first['timeBase'], 'comp');
-      expect(moves.first['time'], 1);
-      final double asked = (moves.last['newTime']! as num).toDouble();
+      expect(moves.first[KeysSetKeys.timeBase], 'comp');
+      expect(moves.first[KeysSetKeys.time], 1);
+      final double asked = (moves.last[KeysSetKeys.newTime]! as num).toDouble();
       expect(asked, greaterThan(1));
       final List<double> held = rig.scene.keyTimes(opacityPath);
       expect(held, <Matcher>[
@@ -552,12 +555,12 @@ void main() {
         await settle(tester);
         expect(find.text('1 s: 100'), findsNWidgets(2));
         await scrub(tester, find.text('1 s: 100').first, pixelsPerSecond * 0.5);
-        final List<EngineJson> moves = rig.sentOf(EngineCommandIds.keysSet);
+        final List<SentParams> moves = rig.sentOf(EngineCommandIds.keysSet);
         expect(moves, isNotEmpty);
-        expect(moves.first['layer'], kindsLayer);
+        expect(moves.first[KeysSetKeys.layer], kindsLayer);
         expect(rig.scene.keyTimes(opacityPath, layer: kindsLayer), <Matcher>[
           moreOrLessEquals(
-            (moves.last['newTime']! as num).toDouble(),
+            (moves.last[KeysSetKeys.newTime]! as num).toDouble(),
             epsilon: 1 / 60,
           ),
         ], reason: 'the dragged layer\'s keyframe moved');
@@ -575,7 +578,7 @@ void main() {
       final Rig rig = await open(tester);
       await scrub(tester, find.text('1 s: 100'), -pixelsPerSecond * 2.5);
       expect(
-        rig.sentOf(EngineCommandIds.keysSet).last['newTime'],
+        rig.sentOf(EngineCommandIds.keysSet).last[KeysSetKeys.newTime],
         lessThan(-0.5),
       );
       expect(rig.scene.keyTimes(opacityPath).first, lessThan(-0.5));
@@ -668,7 +671,10 @@ void main() {
         ),
       );
       await settle(tester);
-      expect(rig.sentOf(EngineCommandIds.propAddKey).single['time'], 2);
+      expect(
+        rig.sentOf(EngineCommandIds.propAddKey).single[PropAddKeyKeys.time],
+        2,
+      );
     });
 
     testWidgets('and a value, a keyframe and an effect are one step each, and '
@@ -732,29 +738,31 @@ void main() {
       final Rig rig = await open(tester);
       await tester.tap(find.byTooltip('Remove keyframe').first);
       await settle(tester);
-      final List<EngineJson> batches = rig.sentOf(EngineCommandIds.engineBatch);
+      final List<SentParams> batches = rig.sentOf(EngineCommandIds.engineBatch);
       expect(batches, hasLength(1));
       expect(
-        batches.single['label'],
+        batches.single[EngineBatchKeys.label],
         InspectorController.removeKeyframeStepName,
       );
       // The engine selects and deletes in the composition it has active.
-      expect(batches.single['steps'], <Object?>[
+      expect(batches.single[EngineBatchKeys.steps], <Object?>[
         <String, Object?>{
           'command': EngineCommandIds.compOpen,
-          'params': <String, Object?>{'comp': sceneComposition},
+          'params': <String, Object?>{CompOpenKeys.comp: sceneComposition},
         },
         <String, Object?>{
           'command': EngineCommandIds.keysSelect,
           'params': <String, Object?>{
-            'keys': <Object?>[
+            // The model types the keyframes a selection names as JSON, so their fields are written
+            // as the engine's description of the key spells them.
+            KeysSelectKeys.keys: <Object?>[
               <String, Object?>{
                 'layer': sceneLayer,
                 'path': opacityPath,
                 'time': 1,
               },
             ],
-            'timeBase': 'comp',
+            KeysSelectKeys.timeBase: KeysSelectTimeBase.comp.word,
           },
         },
         <String, Object?>{
@@ -778,16 +786,19 @@ void main() {
       expect(find.text('Invert'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'inv');
       await settle(tester);
-      expect(rig.sentOf(EngineCommandIds.effectList).last['filter'], 'inv');
+      expect(
+        rig.sentOf(EngineCommandIds.effectList).last[EffectListKeys.filter],
+        'inv',
+      );
       await tester.tap(find.text('Invert'));
       await tester.pumpAndSettle();
       await settle(tester);
-      final Map<String, Object?> applied = rig
+      final SentParams applied = rig
           .sentOf(EngineCommandIds.effectApply)
           .single;
-      expect(applied['layers'], <Object?>[4]);
-      expect(applied['comp'], 1);
-      expect(applied['effect'], 'ec.channel.invert');
+      expect(applied[EffectApplyKeys.layers], <Object?>[4]);
+      expect(applied.composition, 1);
+      expect(applied[EffectApplyKeys.effect], 'ec.channel.invert');
       expect(find.byType(AddEffectSheet), findsNothing);
       expect(find.text('Invert'), findsOneWidget);
     });
@@ -805,12 +816,22 @@ void main() {
       await tester.tap(find.byTooltip('Move Invert up'));
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.effectReorder), <EngineJson>[
-        <String, Object?>{'layer': 4, 'effect': invert, 'index': 1, 'comp': 1},
+        <String, Object?>{
+          EffectReorderKeys.layer: 4,
+          EffectReorderKeys.effect: invert,
+          EffectReorderKeys.index: 1,
+          EffectsEngine.compositionKey: 1,
+        },
       ]);
       expect(scene.effectUids(), <int>[invert, blur]);
       await tester.tap(find.byTooltip('Move Invert down'));
       await settle(tester);
-      expect(rig.sentOf(EngineCommandIds.effectReorder).last['index'], 2);
+      expect(
+        rig
+            .sentOf(EngineCommandIds.effectReorder)
+            .last[EffectReorderKeys.index],
+        2,
+      );
       expect(scene.effectUids(), <int>[blur, invert]);
     });
 
@@ -820,7 +841,12 @@ void main() {
       final Rig rig = await open(tester);
       await tester.tap(find.byTooltip('Remove Gaussian Blur'));
       await settle(tester);
-      expect(rig.sentOf(EngineCommandIds.effectRemove).single['effect'], 27);
+      expect(
+        rig
+            .sentOf(EngineCommandIds.effectRemove)
+            .single[EffectRemoveKeys.effect],
+        27,
+      );
       expect(find.text('Gaussian Blur'), findsNothing);
       expect(find.text('No effects'), findsOneWidget);
     });
@@ -832,9 +858,9 @@ void main() {
         final Held list = Held();
         await open(
           tester,
-          before: (String command, EngineJson params) async {
+          before: (String command, SentParams params) async {
             if (command == EngineCommandIds.effectList &&
-                params['filter'] == null) {
+                params[EffectListKeys.filter] == null) {
               await list.here();
             }
           },
@@ -860,7 +886,7 @@ void main() {
       final Held apply = Held();
       final Rig rig = await open(
         tester,
-        before: (String command, EngineJson params) async {
+        before: (String command, SentParams params) async {
           if (command == EngineCommandIds.effectApply) await apply.here();
         },
       );
@@ -890,7 +916,7 @@ void main() {
       final Held apply = Held();
       final Rig rig = await open(
         tester,
-        before: (String command, EngineJson params) async {
+        before: (String command, SentParams params) async {
           if (command == EngineCommandIds.effectApply) await apply.here();
         },
       );
@@ -918,7 +944,7 @@ void main() {
         final Held apply = Held();
         await open(
           tester,
-          before: (String command, EngineJson params) async {
+          before: (String command, SentParams params) async {
             if (command != EngineCommandIds.effectApply) return;
             await apply.here();
             throw const NotFoundException(words, message: words);
@@ -954,7 +980,7 @@ void main() {
       await open(
         tester,
         scene: scene,
-        before: (String command, EngineJson params) => switch (command) {
+        before: (String command, SentParams params) => switch (command) {
           EngineCommandIds.effectReorder => throw const NotFoundException(
             'not moved',
             message: 'not moved',
@@ -999,7 +1025,7 @@ void main() {
         '7',
       );
       expect(
-        rig.sentOf(EngineCommandIds.propSet).single['path'],
+        rig.sentOf(EngineCommandIds.propSet).single[PropSetKeys.path],
         'effects/#2/blurriness',
       );
       expect(find.descendant(of: moved, matching: cell('7')), findsOneWidget);
@@ -1010,7 +1036,7 @@ void main() {
       const String words = 'not this one';
       final Rig rig = await open(
         tester,
-        before: (String command, EngineJson params) =>
+        before: (String command, SentParams params) =>
             command == EngineCommandIds.effectApply
             ? throw const NotFoundException(words, message: words)
             : null,
@@ -1215,7 +1241,7 @@ void main() {
       final Held set = Held();
       final Rig rig = await open(
         tester,
-        before: (String command, EngineJson params) async {
+        before: (String command, SentParams params) async {
           if (command == EngineCommandIds.propSet && ++sets == 2) {
             await set.here();
           }
@@ -1285,7 +1311,7 @@ void main() {
       final Held set = Held();
       final Rig rig = await open(
         tester,
-        before: (String command, EngineJson params) async {
+        before: (String command, SentParams params) async {
           if (command == EngineCommandIds.propSet) await set.here();
         },
       );
@@ -1325,7 +1351,7 @@ void main() {
         final Held set = Held();
         final Rig rig = await open(
           tester,
-          before: (String command, EngineJson params) async {
+          before: (String command, SentParams params) async {
             if (command == EngineCommandIds.propSet) await set.here();
           },
         );
@@ -1513,7 +1539,9 @@ void main() {
         layer: sceneLayer,
         path: blurrinessPath,
         value: 5,
-        extra: <String, Object?>{'comp': sceneComposition},
+        extra: <String, Object?>{
+          EffectsEngine.compositionKey: sceneComposition,
+        },
       );
       await settle(tester);
       expect(rig.scene.steps, <String>['Change Property', 'Change Property']);
@@ -1549,7 +1577,7 @@ void main() {
       final Rig rig = await open(
         tester,
         heavyReadLength: 0,
-        before: (String command, EngineJson params) =>
+        before: (String command, SentParams params) =>
             command == EngineCommandIds.propSet ? throw refusedValue : null,
       );
       await scrub(tester, cell('100'), -60);
@@ -1709,7 +1737,10 @@ void main() {
       await tester.tap(set);
       await settle(tester);
       await tester.pumpAndSettle();
-      expect(rig.sentOf(EngineCommandIds.propSet).single['value'], 70);
+      expect(
+        rig.sentOf(EngineCommandIds.propSet).single[PropSetKeys.value],
+        70,
+      );
       expect(find.byType(TextField), findsNothing);
       expect(cell('70'), findsOneWidget);
     });
@@ -1719,7 +1750,7 @@ void main() {
       final Held set = Held();
       final Rig rig = await open(
         tester,
-        before: (String command, EngineJson params) async {
+        before: (String command, SentParams params) async {
           if (command == EngineCommandIds.propSet) await set.here();
         },
       );
@@ -1751,7 +1782,7 @@ void main() {
         final Held set = Held();
         await open(
           tester,
-          before: (String command, EngineJson params) async {
+          before: (String command, SentParams params) async {
             if (command == EngineCommandIds.propSet) await set.here();
           },
         );
@@ -1810,7 +1841,7 @@ void main() {
       final Held batch = Held();
       final Rig rig = await open(
         tester,
-        before: (String command, EngineJson params) async {
+        before: (String command, SentParams params) async {
           if (command == EngineCommandIds.engineBatch) await batch.here();
         },
       );
@@ -2057,7 +2088,10 @@ void main() {
       await tester.tap(find.text('Set'));
       await tester.pumpAndSettle();
       await settle(tester);
-      expect(rig.sentOf(EngineCommandIds.propSet).last['value'], 1.23);
+      expect(
+        rig.sentOf(EngineCommandIds.propSet).last[PropSetKeys.value],
+        1.23,
+      );
     });
 
     testWidgets('a part of a vector sets the whole of it, with the others as '
@@ -2068,21 +2102,20 @@ void main() {
         matching: cell('y 180'),
       );
       await type(tester, y, '50');
-      expect(rig.sentOf(EngineCommandIds.propSet).single['value'], <Object?>[
-        320,
-        50,
-        0,
-      ]);
+      expect(
+        rig.sentOf(EngineCommandIds.propSet).single[PropSetKeys.value],
+        <Object?>[320, 50, 0],
+      );
       await type(
         tester,
         find.descendant(of: view(positionPath), matching: cell('x 320')),
         'left',
       );
-      expect(rig.sentOf(EngineCommandIds.propSet).last['value'], <Object?>[
-        'left',
-        50,
-        0,
-      ], reason: 'for the engine to refuse in its own words');
+      expect(
+        rig.sentOf(EngineCommandIds.propSet).last[PropSetKeys.value],
+        <Object?>['left', 50, 0],
+        reason: 'for the engine to refuse in its own words',
+      );
       await tester.tap(
         find.descendant(of: view(positionPath), matching: cell('x 320')),
       );
@@ -2140,10 +2173,10 @@ void main() {
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.propSet), <EngineJson>[
         <String, Object?>{
-          'layer': kindsLayer,
-          'path': 'text/sourceText',
-          'value': 'Three\nother\nlines',
-          'comp': sceneComposition,
+          PropSetKeys.layer: kindsLayer,
+          PropSetKeys.path: 'text/sourceText',
+          PropSetKeys.value: 'Three\nother\nlines',
+          EffectsEngine.compositionKey: sceneComposition,
         },
       ]);
       expect(find.text('Three\nother\nlines'), findsOneWidget);
@@ -2160,7 +2193,10 @@ void main() {
         ),
         'Other',
       );
-      expect(rig.sentOf(EngineCommandIds.propSet).single['value'], 'Other');
+      expect(
+        rig.sentOf(EngineCommandIds.propSet).single[PropSetKeys.value],
+        'Other',
+      );
       Future<int?> linesTyped(String shown) async {
         await tester.tap(
           find.descendant(
@@ -2213,15 +2249,15 @@ void main() {
         );
         await pick('Fill');
         expect(rig.sentOf(EngineCommandIds.propSet).last, <String, Object?>{
-          'layer': kindsLayer,
-          'path': 'effects/#1/layer',
-          'value': sceneLayer,
-          'comp': sceneComposition,
+          PropSetKeys.layer: kindsLayer,
+          PropSetKeys.path: 'effects/#1/layer',
+          PropSetKeys.value: sceneLayer,
+          EffectsEngine.compositionKey: sceneComposition,
         });
         await pick('None');
         expect(
           rig.sentOf(EngineCommandIds.propSet).last,
-          containsPair('value', null),
+          containsPair(PropSetKeys.value, null),
         );
         rig.scene.set('effects/#1/layer', 999, layer: kindsLayer);
         await rig.document.refresh();
@@ -2243,7 +2279,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(toggle);
       await settle(tester);
-      expect(rig.sentOf(EngineCommandIds.propSet).last['value'], false);
+      expect(
+        rig.sentOf(EngineCommandIds.propSet).last[PropSetKeys.value],
+        false,
+      );
       await tester.tap(
         find.descendant(
           of: view('effects/#2/alignment'),
@@ -2254,7 +2293,7 @@ void main() {
       await tester.tap(find.text('Right').last);
       await tester.pumpAndSettle();
       await settle(tester);
-      expect(rig.sentOf(EngineCommandIds.propSet).last['value'], 2);
+      expect(rig.sentOf(EngineCommandIds.propSet).last[PropSetKeys.value], 2);
       await openTile(tester, 'Fill and Stroke');
       await type(
         tester,
@@ -2264,12 +2303,10 @@ void main() {
         ),
         '0.5',
       );
-      expect(rig.sentOf(EngineCommandIds.propSet).last['value'], <Object?>[
-        1,
-        0.5,
-        0,
-        1,
-      ]);
+      expect(
+        rig.sentOf(EngineCommandIds.propSet).last[PropSetKeys.value],
+        <Object?>[1, 0.5, 0, 1],
+      );
     });
 
     testWidgets('a reply that lists a colour wrong is refused in the engine\'s '
@@ -2637,7 +2674,10 @@ void main() {
         find.descendant(of: view(opacityPath).last, matching: cell('100')),
         '30',
       );
-      expect(rig.sentOf(EngineCommandIds.propSet).single['layer'], sceneLayer);
+      expect(
+        rig.sentOf(EngineCommandIds.propSet).single[PropSetKeys.layer],
+        sceneLayer,
+      );
     });
   });
 
@@ -2702,10 +2742,10 @@ void main() {
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.propSet), <EngineJson>[
         <String, Object?>{
-          'layer': sceneLayer,
-          'path': opacityPath,
-          'value': 99,
-          'comp': sceneComposition,
+          PropSetKeys.layer: sceneLayer,
+          PropSetKeys.path: opacityPath,
+          PropSetKeys.value: 99,
+          EffectsEngine.compositionKey: sceneComposition,
         },
       ]);
       final FinderBase<SemanticsNode> keyframe = find.semantics.byLabel(
@@ -2716,18 +2756,18 @@ void main() {
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.keysSet), <EngineJson>[
         <String, Object?>{
-          'layer': sceneLayer,
-          'path': opacityPath,
-          'time': 1,
-          'newTime': 1 + keyframeStep,
-          'timeBase': 'comp',
-          'comp': sceneComposition,
+          KeysSetKeys.layer: sceneLayer,
+          KeysSetKeys.path: opacityPath,
+          KeysSetKeys.time: 1,
+          KeysSetKeys.newTime: 1 + keyframeStep,
+          KeysSetKeys.timeBase: 'comp',
+          EffectsEngine.compositionKey: sceneComposition,
         },
       ]);
       tester.semantics.decrease(keyframe);
       await settle(tester);
       expect(
-        rig.sentOf(EngineCommandIds.keysSet).last['newTime'],
+        rig.sentOf(EngineCommandIds.keysSet).last[KeysSetKeys.newTime],
         moreOrLessEquals(1),
       );
       semantics.dispose();
@@ -2871,7 +2911,10 @@ void main() {
           ),
         );
         await settle(tester);
-        expect(rig.sentOf(EngineCommandIds.propAddKey).single['time'], 2);
+        expect(
+          rig.sentOf(EngineCommandIds.propAddKey).single[PropAddKeyKeys.time],
+          2,
+        );
       },
     );
 

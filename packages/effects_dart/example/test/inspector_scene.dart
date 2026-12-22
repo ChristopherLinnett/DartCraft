@@ -5,8 +5,10 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 
+import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_refusals.dart';
 import 'inspector_session.dart';
 import 'stand_in_engine.dart';
@@ -269,10 +271,14 @@ final class InspectorScene {
   // -- What is called --------------------------------------------------------------------------
 
   /// Sets the property at [path] of [layer] to [value], as another holder of the engine does.
-  void set(String path, Object? value, {int layer = sceneLayer}) => _called(
+  void set(String path, Object? value, {int layer = sceneLayer}) => command(
     EngineCommandIds.propSet,
-    layer,
-    <String, Object?>{'path': path, 'value': value},
+    SentParams(<String, Object?>{
+      PropSetKeys.path: path,
+      PropSetKeys.value: value,
+      PropSetKeys.layer: layer,
+      EffectsEngine.compositionKey: sceneComposition,
+    }),
   );
 
   /// Gives the property at [path] of [layer] a keyframe at [time] seconds that holds [value].
@@ -281,41 +287,50 @@ final class InspectorScene {
     double time,
     Object? value, {
     int layer = sceneLayer,
-  }) => _called(EngineCommandIds.propAddKey, layer, <String, Object?>{
-    'path': path,
-    'time': time,
-    'value': value,
-  });
+  }) => command(
+    EngineCommandIds.propAddKey,
+    SentParams(<String, Object?>{
+      PropAddKeyKeys.path: path,
+      PropAddKeyKeys.time: time,
+      PropAddKeyKeys.value: value,
+      PropAddKeyKeys.layer: layer,
+      EffectsEngine.compositionKey: sceneComposition,
+    }),
+  );
 
   /// Adds the effect called [name] to the layer, after those it has, and answers its uid.
   int addEffect(String name) {
     final EngineJson added =
-        command(EngineCommandIds.effectApply, <String, Object?>{
-              'effect': name,
-              'layers': <Object?>[sceneLayer],
-              'comp': sceneComposition,
-            })!
+        command(
+              EngineCommandIds.effectApply,
+              SentParams(<String, Object?>{
+                EffectApplyKeys.effect: name,
+                EffectApplyKeys.layers: <Object?>[sceneLayer],
+                EffectsEngine.compositionKey: sceneComposition,
+              }),
+            )!
             as EngineJson;
     return (added['effects']! as List<Object?>).single! as int;
   }
 
   /// Moves the effect [uid] of the layer to the [place]th, counted from 1.
-  void moveEffect(int uid, int place) => _called(
+  void moveEffect(int uid, int place) => command(
     EngineCommandIds.effectReorder,
-    sceneLayer,
-    <String, Object?>{'effect': uid, 'index': place},
+    SentParams(<String, Object?>{
+      EffectReorderKeys.effect: uid,
+      EffectReorderKeys.index: place,
+      EffectReorderKeys.layer: sceneLayer,
+      EffectsEngine.compositionKey: sceneComposition,
+    }),
   );
 
   /// Ends the layer at [seconds].
-  void endLayer(double seconds) =>
-      command(EngineCommandIds.layerTiming, <String, Object?>{
-        'layers': <Object?>[sceneLayer],
-        'out': seconds,
-      });
-
-  void _called(String command, int layer, EngineJson params) => this.command(
-    command,
-    <String, Object?>{...params, 'layer': layer, 'comp': sceneComposition},
+  void endLayer(double seconds) => command(
+    EngineCommandIds.layerTiming,
+    SentParams(<String, Object?>{
+      LayerTimingKeys.layers: <Object?>[sceneLayer],
+      LayerTimingKeys.out: seconds,
+    }),
   );
 
   /// What the property at [path] of [layer] gives where the playhead is.
@@ -328,44 +343,74 @@ final class InspectorScene {
 
   /// What the engine answers a call of [command] with, and the change the call makes. A command the
   /// scene does not know changes nothing and answers nothing.
-  Object? command(String command, EngineJson params) => switch (command) {
+  Object? command(String command, SentParams params) => switch (command) {
     EngineCommandIds.editUndo ||
     EngineCommandIds.editRedo => _travel(command, params),
     EngineCommandIds.propSet => _step(
       'Change Property',
-      params,
-      () => _set(_propertyOf(command, params), params['value']),
+      params[PropSetKeys.merge],
+      () => _set(
+        _propertyOf(
+          command,
+          comp: params.composition,
+          layer: params[PropSetKeys.layer],
+          path: params[PropSetKeys.path],
+        ),
+        params[PropSetKeys.value],
+      ),
     ),
     EngineCommandIds.propAddKey => _step(
       'Add Keyframe',
-      params,
-      () => _addKey(_propertyOf(command, params), params),
+      null,
+      () => _addKey(
+        _propertyOf(
+          command,
+          comp: params.composition,
+          layer: params[PropAddKeyKeys.layer],
+          path: params[PropAddKeyKeys.path],
+        ),
+        layer: params[PropAddKeyKeys.layer],
+        time: params[PropAddKeyKeys.time],
+        value: params[PropAddKeyKeys.value],
+      ),
     ),
     EngineCommandIds.keysSet => _step(
       'Edit Keyframe',
-      params,
-      () => _moveKey(_propertyOf(command, params), params),
+      params[KeysSetKeys.merge],
+      () => _moveKey(
+        _propertyOf(
+          command,
+          comp: params.composition,
+          layer: params[KeysSetKeys.layer],
+          path: params[KeysSetKeys.path],
+        ),
+        layer: params[KeysSetKeys.layer],
+        time: params[KeysSetKeys.time],
+        newTime: params[KeysSetKeys.newTime],
+      ),
     ),
     EngineCommandIds.engineBatch => _step(
-      '${params['label']}',
-      params,
-      () => _batch(params['steps']! as List<Object?>),
+      '${params[EngineBatchKeys.label]}',
+      null,
+      () => _batch(params[EngineBatchKeys.steps]! as List<Object?>),
     ),
-    EngineCommandIds.effectList => _listed('${params['filter'] ?? ''}'),
+    EngineCommandIds.effectList => _listed(
+      '${params[EffectListKeys.filter] ?? ''}',
+    ),
     EngineCommandIds.effectApply => _apply(params),
     EngineCommandIds.effectReorder => _step(
       'Reorder Effect',
-      params,
+      null,
       () => _reorder(params),
     ),
     EngineCommandIds.effectRemove => _step(
       'Remove Effect',
-      params,
+      null,
       () => _remove(params),
     ),
     EngineCommandIds.layerTiming => _step(
       'Layer Timing',
-      params,
+      params[LayerTimingKeys.merge],
       () => _trim(params),
     ),
     _ => null,
@@ -373,9 +418,9 @@ final class InspectorScene {
 
   /// Makes [change], the one way anything here changes the document: it is a step of the history
   /// called [label] only once it has succeeded, and only when it changed something. It is part of
-  /// the step before when that one's calls carried the same `merge`. A change that fails leaves the
-  /// document whole.
-  T _step<T>(String label, EngineJson params, T Function() change) {
+  /// the step before when that one's call carried the same [merge], the key its command folds its
+  /// step by. A change that fails leaves the document whole.
+  T _step<T>(String label, Object? merge, T Function() change) {
     final String before = jsonEncode(_document);
     // Which composition is active is no state of the history: a batch that opens one leaves it
     // the active one even once its step is undone, as the engine at the pin answers. A step
@@ -391,7 +436,6 @@ final class InspectorScene {
     }
     final String after = jsonEncode(_document);
     if (after == before) return answer;
-    final Object? merge = params['merge'];
     if (merge != null && merge == _folding) {
       _states.last = after;
     } else {
@@ -404,7 +448,7 @@ final class InspectorScene {
 
   /// Takes a step back, or makes it again. The step it was last is closed: a call that would have
   /// been part of it is a step of its own.
-  Object? _travel(String command, EngineJson params) {
+  Object? _travel(String command, SentParams params) {
     final Object? answer = _history.command(command, params);
     _restore(_states[_history.current]);
     _folding = null;
@@ -439,17 +483,25 @@ final class InspectorScene {
   static String parameterWords(String command, String why) =>
       'invalid parameters for `$command`: $why';
 
-  EngineJson _propertyOf(String command, EngineJson params) {
-    _inTheComposition(params);
-    final int layer = (params['layer']! as num).toInt();
-    if (_trees(layer).isEmpty) throw refusal(command, 'no layer $layer');
-    return _document[_propertyKey(layer, '${params['path']}')] ??
-        (throw refusal(command, 'no property `${params['path']}`'));
+  /// The property a call of [command] names, by the composition [comp], the [layer] and the
+  /// [path] it was sent.
+  EngineJson _propertyOf(
+    String command, {
+    required Object? comp,
+    required Object? layer,
+    required Object? path,
+  }) {
+    _inTheComposition(comp);
+    final int id = (layer! as num).toInt();
+    if (_trees(id).isEmpty) throw refusal(command, 'no layer $id');
+    return _document[_propertyKey(id, '$path')] ??
+        (throw refusal(command, 'no property `$path`'));
   }
 
-  static void _inTheComposition(EngineJson params) {
-    if (params['comp'] != sceneComposition) {
-      throw StateError('a call names another composition: $params');
+  /// Fails the test of a call that names a composition other than the scene's by [comp].
+  static void _inTheComposition(Object? comp) {
+    if (comp != sceneComposition) {
+      throw StateError('a call names another composition: $comp');
     }
   }
 
@@ -539,23 +591,26 @@ final class InspectorScene {
       ..sort((EngineJson a, EngineJson b) => _timeOf(a).compareTo(_timeOf(b)));
   }
 
-  EngineJson _addKey(EngineJson property, EngineJson params) {
-    final int ticks = _frameAt(params['time']);
-    final double time = EngineTicks.toSeconds(ticks);
+  EngineJson _addKey(
+    EngineJson property, {
+    required Object? layer,
+    required Object? time,
+    required Object? value,
+  }) {
+    final int ticks = _frameAt(time);
+    final double seconds = EngineTicks.toSeconds(ticks);
     final List<EngineJson> keys = _keysOf(property);
     _putKey(
       keys,
       ticks,
-      params['value'] == null
-          ? _valueAt(property, time)
-          : _held(property, params['value']),
+      value == null ? _valueAt(property, seconds) : _held(property, value),
     );
     return <String, Object?>{
-      'compTime': time,
+      'compTime': seconds,
       'count': keys.length,
-      'layerTime': time,
-      'time': time,
-      ..._warned((params['layer']! as num).toInt(), time),
+      'layerTime': seconds,
+      'time': seconds,
+      ..._warned((layer! as num).toInt(), seconds),
     };
   }
 
@@ -587,25 +642,30 @@ final class InspectorScene {
     return nearest;
   }
 
-  EngineJson _moveKey(EngineJson property, EngineJson params) {
+  EngineJson _moveKey(
+    EngineJson property, {
+    required Object? layer,
+    required Object? time,
+    required Object? newTime,
+  }) {
     final List<EngineJson> keys = _keysOf(property);
     if (keys.isEmpty) {
       throw refusal(EngineCommandIds.keysSet, 'the property has no keyframes');
     }
-    final int at = _nearest(keys, params['time']);
-    int ticks = _frameAt(params['newTime']);
+    final int at = _nearest(keys, time);
+    int ticks = _frameAt(newTime);
     // It stops one tick short of its neighbours, and never changes places with one.
     if (at + 1 < keys.length) {
       ticks = min(ticks, _ticks(_timeOf(keys[at + 1])) - 1);
     }
     if (at > 0) ticks = max(ticks, _ticks(_timeOf(keys[at - 1])) + 1);
     _timeKey(keys[at], ticks);
-    final double time = EngineTicks.toSeconds(ticks);
+    final double seconds = EngineTicks.toSeconds(ticks);
     return <String, Object?>{
-      'compTime': time,
-      'layerTime': time,
-      'time': time,
-      ..._warned((params['layer']! as num).toInt(), time),
+      'compTime': seconds,
+      'layerTime': seconds,
+      'time': seconds,
+      ..._warned((layer! as num).toInt(), seconds),
     };
   }
 
@@ -617,11 +677,12 @@ final class InspectorScene {
     for (final Object? step in steps) {
       if (step case {
         'command': final String command,
-        'params': final EngineJson params,
+        'params': final EngineJson sent,
       }) {
+        final SentParams params = SentParams(sent);
         switch (command) {
           case EngineCommandIds.compOpen:
-            _inTheComposition(params);
+            _inTheComposition(params[CompOpenKeys.comp]);
             // The engine answers getState with the opened composition as the active one, and
             // stays so after the step's undo: the opening holds through, and it is the one
             // wrapper of the step that puts this state straight — a refused batch gives it
@@ -629,12 +690,17 @@ final class InspectorScene {
             _state['active_comp'] = sceneComposition;
             results.add(<String, Object?>{'comp': sceneComposition});
           case EngineCommandIds.keysSelect:
+            // The model types the keyframes a selection names as JSON, so the fields of the one
+            // named here are read as the engine's description of the key spells them.
             final EngineJson named =
-                (params['keys']! as List<Object?>).single! as EngineJson;
-            of = _propertyOf(command, <String, Object?>{
-              ...named,
-              'comp': sceneComposition,
-            });
+                (params[KeysSelectKeys.keys]! as List<Object?>).single!
+                    as EngineJson;
+            of = _propertyOf(
+              command,
+              comp: sceneComposition,
+              layer: named['layer'],
+              path: named['path'],
+            );
             final List<EngineJson> keys = _keysOf(of);
             if (keys.isEmpty) {
               throw recordedRefusal(
@@ -701,18 +767,19 @@ final class InspectorScene {
             as List<Object?>,
   );
 
-  Object? _apply(EngineJson params) {
-    _inTheComposition(params);
-    final Object? named = params['effect'];
+  Object? _apply(SentParams params) {
+    _inTheComposition(params.composition);
+    final Object? named = params[EffectApplyKeys.effect];
     final EngineJson? effect = _catalog
         .where((EngineJson e) => e['id'] == named || e['name'] == named)
         .firstOrNull;
     if (effect == null) {
       throw refusal(EngineCommandIds.effectApply, 'unknown effect `$named`');
     }
-    return _step('Apply ${effect['name']}', params, () {
-      final int layer = ((params['layers']! as List<Object?>).single! as num)
-          .toInt();
+    return _step('Apply ${effect['name']}', null, () {
+      final int layer =
+          ((params[EffectApplyKeys.layers]! as List<Object?>).single! as num)
+              .toInt();
       final int place = _effects(layer).first.length + 1;
       final String path = 'effects/#$place';
       final int uid = _nextId();
@@ -774,22 +841,32 @@ final class InspectorScene {
       (effect! as EngineJson)['uid']! as int,
   ];
 
-  /// The uid of the effect a call of [command] names. The engine takes a number that is none for a
-  /// place.
-  int _effectOf(String command, EngineJson params) {
-    _inTheComposition(params);
-    final int named = (params['effect']! as num).toInt();
-    final List<int> uids = effectUids(layer: (params['layer']! as num).toInt());
+  /// The uid of the effect a call of [command] names by [effect], an effect of [layer] in the
+  /// composition [comp]. The engine takes a number that is none for a place.
+  int _effectOf(
+    String command, {
+    required Object? comp,
+    required Object? layer,
+    required Object? effect,
+  }) {
+    _inTheComposition(comp);
+    final int named = (effect! as num).toInt();
+    final List<int> uids = effectUids(layer: (layer! as num).toInt());
     if (uids.contains(named)) return named;
     return named >= 1 && named <= uids.length
         ? uids[named - 1]
         : throw refusal(command, 'no such effect $named');
   }
 
-  Object? _reorder(EngineJson params) {
-    final int uid = _effectOf(EngineCommandIds.effectReorder, params);
-    final int layer = (params['layer']! as num).toInt();
-    final int place = (params['index']! as num).toInt();
+  Object? _reorder(SentParams params) {
+    final int uid = _effectOf(
+      EngineCommandIds.effectReorder,
+      comp: params.composition,
+      layer: params[EffectReorderKeys.layer],
+      effect: params[EffectReorderKeys.effect],
+    );
+    final int layer = (params[EffectReorderKeys.layer]! as num).toInt();
+    final int place = (params[EffectReorderKeys.index]! as num).toInt();
     _arrange(layer, (List<Object?> effects) {
       final int from = effects.indexWhere(
         (Object? effect) => (effect! as EngineJson)['uid'] == uid,
@@ -800,10 +877,15 @@ final class InspectorScene {
     return null;
   }
 
-  Object? _remove(EngineJson params) {
-    final int uid = _effectOf(EngineCommandIds.effectRemove, params);
+  Object? _remove(SentParams params) {
+    final int uid = _effectOf(
+      EngineCommandIds.effectRemove,
+      comp: params.composition,
+      layer: params[EffectRemoveKeys.layer],
+      effect: params[EffectRemoveKeys.effect],
+    );
     _arrange(
-      (params['layer']! as num).toInt(),
+      (params[EffectRemoveKeys.layer]! as num).toInt(),
       (List<Object?> effects) => effects.removeWhere(
         (Object? effect) => (effect! as EngineJson)['uid'] == uid,
       ),
@@ -852,18 +934,21 @@ final class InspectorScene {
       ..addAll(arranged);
   }
 
-  Object? _trim(EngineJson params) {
-    for (final Object? named in params['layers']! as List<Object?>) {
+  Object? _trim(SentParams params) {
+    for (final Object? named
+        in params[LayerTimingKeys.layers]! as List<Object?>) {
       final int layer = (named! as num).toInt();
       for (final EngineJson timed in <EngineJson>[
         ..._trees(layer),
         for (final Object? row in _composition['layers']! as List<Object?>)
           if ((row! as EngineJson)['id'] == layer) row as EngineJson,
       ]) {
-        for (final String end in const <String>['in', 'out']) {
-          if (params[end] case final num seconds) {
-            timed[end] = seconds.toDouble();
-          }
+        // A layer's tree and its row answer its ends as `in` and `out`.
+        if (params[LayerTimingKeys.in_] case final num seconds) {
+          timed['in'] = seconds.toDouble();
+        }
+        if (params[LayerTimingKeys.out] case final num seconds) {
+          timed['out'] = seconds.toDouble();
         }
       }
     }

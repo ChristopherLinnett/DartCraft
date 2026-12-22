@@ -47,6 +47,15 @@ final class EffectsEngine {
   /// An engine that sends its requests through the transport it is given.
   const EffectsEngine(this._transport);
 
+  /// The key that names the composition a command acts in, which a call or a step passes among its
+  /// extra keys: `extra: {EffectsEngine.compositionKey: comp}`.
+  ///
+  /// The engine takes the key with every command, and its description of a command, which the
+  /// typed parameters and the constants of `package:effects_dart/command_keys.dart` are generated
+  /// from, names it for some alone. So it is the one key of a command the package writes by hand,
+  /// here, once, and a stand-in engine reads it by this name.
+  static const String compositionKey = 'comp';
+
   /// Starts an EffectCraft engine natively, and answers it.
   ///
   /// No document sees an engine started here, so this is the start of an app that keeps none of

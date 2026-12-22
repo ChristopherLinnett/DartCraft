@@ -4,10 +4,12 @@
 
 import 'dart:convert';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/recorded_session.dart' as support;
+import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_commands.dart' show Refusal;
 import '../integration_test/refusal_kind.dart';
 import 'inspector_scene.dart';
@@ -103,11 +105,11 @@ void main() {
     for (int at = 0; at < calls.length; at++) {
       final RecordedCall recorded = calls[at];
       final String command = recorded.call.command!;
-      final EngineJson params = recorded.call.commandParams;
+      final SentParams params = recorded.call.commandParams;
       final String named = 'call $at: $command ${jsonEncode(params)}';
       if (command == EngineCommandIds.timeSet) {
         // The playhead is the editor's own state, which a test sets with no call.
-        scene.setPlayhead((params['time']! as num).toDouble());
+        scene.setPlayhead((params[TimeSetKeys.time]! as num).toDouble());
       } else if (recorded.call.refused) {
         // As the SDKs refuse the call: the kind and the sentence the parent's host command line
         // gave the line.
@@ -224,32 +226,36 @@ void main() {
         ((scene.read(EngineTools.getState, <String, Object?>{})!
                 as EngineJson)['state']!
             as EngineJson)['active_comp'];
-    EngineJson batch(String path, Object? time) => <String, Object?>{
-      'label': 'Delete Keyframes',
-      'steps': <Object?>[
+    SentParams batch(String path, Object? time) => SentParams(<String, Object?>{
+      EngineBatchKeys.label: 'Delete Keyframes',
+      EngineBatchKeys.steps: <Object?>[
         <String, Object?>{
           'command': EngineCommandIds.compOpen,
-          'params': <String, Object?>{'comp': sceneComposition},
+          'params': SentParams(<String, Object?>{
+            CompOpenKeys.comp: sceneComposition,
+          }),
         },
         <String, Object?>{
           'command': EngineCommandIds.keysSelect,
-          'params': <String, Object?>{
-            'keys': <Object?>[
+          'params': SentParams(<String, Object?>{
+            // The model types the keyframes a selection names as JSON, so their fields are
+            // written as the engine's description of the key spells them.
+            KeysSelectKeys.keys: <Object?>[
               <String, Object?>{
                 'layer': sceneLayer,
                 'path': path,
                 'time': time,
               },
             ],
-            'timeBase': 'comp',
-          },
+            KeysSelectKeys.timeBase: KeysSelectTimeBase.comp.word,
+          }),
         },
         <String, Object?>{
           'command': EngineCommandIds.keysDelete,
-          'params': <String, Object?>{},
+          'params': const SentParams(<String, Object?>{}),
         },
       ],
-    };
+    });
 
     expect(active(), isNull);
     expect(scene.keyTimes(opacityPath), <double>[1, 2]);
@@ -258,10 +264,16 @@ void main() {
     expect(active(), sceneComposition);
     // The step is undone and made again; the opening holds through the undo, as the engine's
     // does: which composition is active is no state of the history.
-    scene.command(EngineCommandIds.editUndo, <String, Object?>{});
+    scene.command(
+      EngineCommandIds.editUndo,
+      const SentParams(<String, Object?>{}),
+    );
     expect(scene.keyTimes(opacityPath), <double>[1, 2]);
     expect(active(), sceneComposition);
-    scene.command(EngineCommandIds.editRedo, <String, Object?>{});
+    scene.command(
+      EngineCommandIds.editRedo,
+      const SentParams(<String, Object?>{}),
+    );
     expect(scene.keyTimes(opacityPath), <double>[1]);
     expect(active(), sceneComposition);
     // A batch that is refused leaves everything as it was, the composition it had opened

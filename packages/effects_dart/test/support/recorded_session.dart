@@ -7,6 +7,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/engine_methods.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
@@ -19,6 +20,7 @@ import '../../tool/record_sessions.dart' show refusalsKey;
 import 'reads.dart';
 import 'recorded_engine.dart';
 import 'recording_transport.dart';
+import 'sent_params.dart';
 
 /// The tools whose calls only read, which a round's line makes.
 const Set<String> _readingTools = <String>{
@@ -33,9 +35,6 @@ const Set<String> _readingTools = <String>{
 /// The tool a recipe runs a command through, and the one command a round reads with.
 const String _commandTool = 'command_run';
 const String _jobsCommand = 'jobs.list';
-
-/// The key a call carries its undo step's key under.
-const String _mergeKey = 'merge';
 
 /// One line of a session: what was sent and what the engine answered.
 final class SessionLine {
@@ -417,6 +416,7 @@ final class RecordedSession {
     }
     final SessionLine line = _lines[index];
     final Object? asRecorded = _withRecordedStepKey(
+      command,
       sentParams,
       line.commandParams,
     );
@@ -437,49 +437,62 @@ final class RecordedSession {
     return jsonDecode(line.text);
   }
 
-  /// [params] with the key of the undo step a controller made up replaced by the one the recipe
-  /// wrote for the same step in [written], the parameters themselves or each step of the engine's
-  /// batch: a controller's key is new for every gesture, and a recipe's is fixed. One key of a
-  /// controller stands for one key of the recipe, and never for two.
-  Object? _withRecordedStepKey(Object? params, Object? written) {
-    if ((params, written)
-        case (
-          {'steps': final List<Object?> steps},
-          {'steps': final List<Object?> recordedSteps},
-        )
-        when steps.length == recordedSteps.length) {
-      return <String, Object?>{
-        ...params! as Map<String, Object?>,
-        'steps': <Object?>[
-          for (int at = 0; at < steps.length; at++)
-            switch ((steps[at], recordedSteps[at])) {
-              (
-                final Map<String, Object?> step,
-                {'params': final Object? writtenParams},
-              ) =>
-                <String, Object?>{
-                  ...step,
-                  'params': _withRecordedStepKey(step['params'], writtenParams),
-                },
-              (final Object? step, _) => step,
-            },
-        ],
-      };
+  /// [params], what [command] was sent with, with the key of the undo step a controller made up
+  /// replaced by the one the recipe wrote for the same step in [written], the parameters themselves
+  /// or each step of the engine's batch: a controller's key is new for every gesture, and a
+  /// recipe's is fixed. One key of a controller stands for one key of the recipe, and never for two.
+  Object? _withRecordedStepKey(
+    String command,
+    Object? params,
+    Object? written,
+  ) {
+    if (params is! Map<String, Object?> || written is! Map<String, Object?>) {
+      return params;
     }
-    if (params case final Map<String, Object?> object
-        when object[_mergeKey] is String) {
-      final String made = object[_mergeKey]! as String;
-      final Object? recorded = switch (written) {
-        {_mergeKey: final String key} => key,
-        _ => null,
-      };
-      if (recorded is String &&
-          !_stepKeys.containsKey(made) &&
-          !_stepKeys.containsValue(recorded)) {
-        _stepKeys[made] = recorded;
+    final SentParams sent = SentParams(params);
+    final SentParams recorded = SentParams(written);
+    if (command == EngineCommandIds.engineBatch) {
+      if ((sent[EngineBatchKeys.steps], recorded[EngineBatchKeys.steps])
+          case (final List<Object?> steps, final List<Object?> recordedSteps)
+          when steps.length == recordedSteps.length) {
+        return <String, Object?>{
+          ...sent,
+          EngineBatchKeys.steps: <Object?>[
+            for (int at = 0; at < steps.length; at++)
+              switch ((steps[at], recordedSteps[at])) {
+                (
+                  {
+                        envelopeCommandKey: final String stepCommand,
+                        envelopeParamsKey: final Object? stepParams,
+                      } &&
+                      final Map<String, Object?> step,
+                  {envelopeParamsKey: final Object? writtenParams},
+                ) =>
+                  <String, Object?>{
+                    ...step,
+                    envelopeParamsKey: _withRecordedStepKey(
+                      stepCommand,
+                      stepParams,
+                      writtenParams,
+                    ),
+                  },
+                (final Object? step, _) => step,
+              },
+          ],
+        };
       }
-      return <String, Object?>{...object, _mergeKey: _stepKeys[made] ?? made};
+      return params;
     }
-    return params;
+    final (String, Object?)? step = undoStepIn(command, sent);
+    if (step == null) return params;
+    final (String merge, Object? made) = step;
+    if (made is! String) return params;
+    final Object? key = undoStepIn(command, recorded)?.$2;
+    if (key is String &&
+        !_stepKeys.containsKey(made) &&
+        !_stepKeys.containsValue(key)) {
+      _stepKeys[made] = key;
+    }
+    return <String, Object?>{...sent, merge: _stepKeys[made] ?? made};
   }
 }

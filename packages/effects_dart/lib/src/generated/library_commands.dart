@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `library` commands.
 final class LibraryCommands {
@@ -27,12 +28,12 @@ final class LibraryCommands {
     Object? tag,
     bool? installed,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'library.list',
-    <String, Object?>{'query': query, 'tag': tag, 'installed': installed},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'library.list', <String, Object?>{
+        LibraryListKeys.query: query,
+        LibraryListKeys.tag: tag,
+        LibraryListKeys.installed: installed,
+      }, extra: extra);
 
   /// Plug-in Library. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -49,9 +50,9 @@ final class LibraryCommands {
     bool? installed,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('library.list', <String, Object?>{
-    'query': query,
-    'tag': tag,
-    'installed': installed,
+    LibraryListKeys.query: query,
+    LibraryListKeys.tag: tag,
+    LibraryListKeys.installed: installed,
   }, extra: extra);
 
   /// Missing Effects in the Plug-in Library.

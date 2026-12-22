@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `prop` commands.
 final class PropCommands {
@@ -36,12 +37,12 @@ final class PropCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.addKey', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'time': time,
-    'timeBase': timeBase,
-    'value': value,
+    PropAddKeyKeys.layer: layer,
+    PropAddKeyKeys.path: path,
+    PropAddKeyKeys.prop: prop,
+    PropAddKeyKeys.time: time,
+    PropAddKeyKeys.timeBase: timeBase,
+    PropAddKeyKeys.value: value,
   }, extra: extra);
 
   /// Add Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -65,12 +66,12 @@ final class PropCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.addKey', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'time': time,
-    'timeBase': timeBase,
-    'value': value,
+    PropAddKeyKeys.layer: layer,
+    PropAddKeyKeys.path: path,
+    PropAddKeyKeys.prop: prop,
+    PropAddKeyKeys.time: time,
+    PropAddKeyKeys.timeBase: timeBase,
+    PropAddKeyKeys.value: value,
   }, extra: extra);
 
   /// Convert Expression to Keyframes.
@@ -91,7 +92,11 @@ final class PropCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'prop.convertExpressionToKeyframes',
-    <String, Object?>{'layer': layer, 'path': path, 'prop': prop},
+    <String, Object?>{
+      PropConvertExpressionToKeyframesKeys.layer: layer,
+      PropConvertExpressionToKeyframesKeys.path: path,
+      PropConvertExpressionToKeyframesKeys.prop: prop,
+    },
     extra: extra,
   );
 
@@ -111,7 +116,11 @@ final class PropCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'prop.convertExpressionToKeyframes',
-    <String, Object?>{'layer': layer, 'path': path, 'prop': prop},
+    <String, Object?>{
+      PropConvertExpressionToKeyframesKeys.layer: layer,
+      PropConvertExpressionToKeyframesKeys.path: path,
+      PropConvertExpressionToKeyframesKeys.prop: prop,
+    },
     extra: extra,
   );
 
@@ -130,12 +139,12 @@ final class PropCommands {
     Object? path,
     Object? prop,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'prop.deselect',
-    <String, Object?>{'layer': layer, 'path': path, 'prop': prop},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'prop.deselect', <String, Object?>{
+        PropDeselectKeys.layer: layer,
+        PropDeselectKeys.path: path,
+        PropDeselectKeys.prop: prop,
+      }, extra: extra);
 
   /// Deselect Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -152,9 +161,9 @@ final class PropCommands {
     Object? prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.deselect', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
+    PropDeselectKeys.layer: layer,
+    PropDeselectKeys.path: path,
+    PropDeselectKeys.prop: prop,
   }, extra: extra);
 
   /// Duplicate Property Group.
@@ -173,7 +182,10 @@ final class PropCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'prop.duplicateGroup',
-    <String, Object?>{'layer': layer, 'prop': prop},
+    <String, Object?>{
+      PropDuplicateGroupKeys.layer: layer,
+      PropDuplicateGroupKeys.prop: prop,
+    },
     extra: extra,
   );
 
@@ -190,8 +202,8 @@ final class PropCommands {
     required Object prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.duplicateGroup', <String, Object?>{
-    'layer': layer,
-    'prop': prop,
+    PropDuplicateGroupKeys.layer: layer,
+    PropDuplicateGroupKeys.prop: prop,
   }, extra: extra);
 
   /// Edit Gradient.
@@ -214,7 +226,12 @@ final class PropCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'prop.editGradient',
-    <String, Object?>{'layer': layer, 'path': path, 'prop': prop, 'comp': comp},
+    <String, Object?>{
+      PropEditGradientKeys.layer: layer,
+      PropEditGradientKeys.path: path,
+      PropEditGradientKeys.prop: prop,
+      PropEditGradientKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -235,10 +252,10 @@ final class PropCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.editGradient', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'comp': comp,
+    PropEditGradientKeys.layer: layer,
+    PropEditGradientKeys.path: path,
+    PropEditGradientKeys.prop: prop,
+    PropEditGradientKeys.comp: comp,
   }, extra: extra);
 
   /// Get Property.
@@ -259,10 +276,10 @@ final class PropCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.get', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'time': time,
+    PropGetKeys.layer: layer,
+    PropGetKeys.path: path,
+    PropGetKeys.prop: prop,
+    PropGetKeys.time: time,
   }, extra: extra);
 
   /// Get Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -282,10 +299,10 @@ final class PropCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.get', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'time': time,
+    PropGetKeys.layer: layer,
+    PropGetKeys.path: path,
+    PropGetKeys.prop: prop,
+    PropGetKeys.time: time,
   }, extra: extra);
 
   /// Reorder Property Group.
@@ -309,10 +326,10 @@ final class PropCommands {
     _engine,
     'prop.moveGroup',
     <String, Object?>{
-      'layer': layer,
-      'prop': prop,
-      'parent': parent,
-      'index': index,
+      PropMoveGroupKeys.layer: layer,
+      PropMoveGroupKeys.prop: prop,
+      PropMoveGroupKeys.parent: parent,
+      PropMoveGroupKeys.index: index,
     },
     extra: extra,
   );
@@ -334,10 +351,10 @@ final class PropCommands {
     required Object index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.moveGroup', <String, Object?>{
-    'layer': layer,
-    'prop': prop,
-    'parent': parent,
-    'index': index,
+    PropMoveGroupKeys.layer: layer,
+    PropMoveGroupKeys.prop: prop,
+    PropMoveGroupKeys.parent: parent,
+    PropMoveGroupKeys.index: index,
   }, extra: extra);
 
   /// Pick Whip (Link Property).
@@ -365,13 +382,13 @@ final class PropCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'prop.pickWhip', <String, Object?>{
-        'layer': layer,
-        'path': path,
-        'prop': prop,
-        'target': target,
-        'expression': expression,
-        'range': range,
-        'byIndex': byIndex,
+        PropPickWhipKeys.layer: layer,
+        PropPickWhipKeys.path: path,
+        PropPickWhipKeys.prop: prop,
+        PropPickWhipKeys.target: target,
+        PropPickWhipKeys.expression: expression,
+        PropPickWhipKeys.range: range,
+        PropPickWhipKeys.byIndex: byIndex,
       }, extra: extra);
 
   /// Pick Whip (Link Property). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -397,13 +414,13 @@ final class PropCommands {
     bool? byIndex,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.pickWhip', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'target': target,
-    'expression': expression,
-    'range': range,
-    'byIndex': byIndex,
+    PropPickWhipKeys.layer: layer,
+    PropPickWhipKeys.path: path,
+    PropPickWhipKeys.prop: prop,
+    PropPickWhipKeys.target: target,
+    PropPickWhipKeys.expression: expression,
+    PropPickWhipKeys.range: range,
+    PropPickWhipKeys.byIndex: byIndex,
   }, extra: extra);
 
   /// Delete Property Group.
@@ -422,7 +439,10 @@ final class PropCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'prop.removeGroup',
-    <String, Object?>{'layer': layer, 'prop': prop},
+    <String, Object?>{
+      PropRemoveGroupKeys.layer: layer,
+      PropRemoveGroupKeys.prop: prop,
+    },
     extra: extra,
   );
 
@@ -439,8 +459,8 @@ final class PropCommands {
     required Object prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.removeGroup', <String, Object?>{
-    'layer': layer,
-    'prop': prop,
+    PropRemoveGroupKeys.layer: layer,
+    PropRemoveGroupKeys.prop: prop,
   }, extra: extra);
 
   /// Rename Property Group.
@@ -461,7 +481,11 @@ final class PropCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'prop.renameGroup',
-    <String, Object?>{'layer': layer, 'prop': prop, 'name': name},
+    <String, Object?>{
+      PropRenameGroupKeys.layer: layer,
+      PropRenameGroupKeys.prop: prop,
+      PropRenameGroupKeys.name: name,
+    },
     extra: extra,
   );
 
@@ -480,9 +504,9 @@ final class PropCommands {
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.renameGroup', <String, Object?>{
-    'layer': layer,
-    'prop': prop,
-    'name': name,
+    PropRenameGroupKeys.layer: layer,
+    PropRenameGroupKeys.prop: prop,
+    PropRenameGroupKeys.name: name,
   }, extra: extra);
 
   /// Reset Property.
@@ -503,10 +527,10 @@ final class PropCommands {
     Object? default_,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.reset', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'default': default_,
+    PropResetKeys.layer: layer,
+    PropResetKeys.path: path,
+    PropResetKeys.prop: prop,
+    PropResetKeys.default_: default_,
   }, extra: extra);
 
   /// Reset Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -526,10 +550,10 @@ final class PropCommands {
     Object? default_,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.reset', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'default': default_,
+    PropResetKeys.layer: layer,
+    PropResetKeys.path: path,
+    PropResetKeys.prop: prop,
+    PropResetKeys.default_: default_,
   }, extra: extra);
 
   /// Select Property.
@@ -552,11 +576,11 @@ final class PropCommands {
     Object? selectKeys,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.select', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'add': add,
-    'selectKeys': selectKeys,
+    PropSelectKeys.layer: layer,
+    PropSelectKeys.path: path,
+    PropSelectKeys.prop: prop,
+    PropSelectKeys.add: add,
+    PropSelectKeys.selectKeys: selectKeys,
   }, extra: extra);
 
   /// Select Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -578,11 +602,11 @@ final class PropCommands {
     Object? selectKeys,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.select', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'add': add,
-    'selectKeys': selectKeys,
+    PropSelectKeys.layer: layer,
+    PropSelectKeys.path: path,
+    PropSelectKeys.prop: prop,
+    PropSelectKeys.add: add,
+    PropSelectKeys.selectKeys: selectKeys,
   }, extra: extra);
 
   /// Separate Dimensions.
@@ -601,7 +625,10 @@ final class PropCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'prop.separateDimensions',
-    <String, Object?>{'layer': layer, 'value': value},
+    <String, Object?>{
+      PropSeparateDimensionsKeys.layer: layer,
+      PropSeparateDimensionsKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -618,8 +645,8 @@ final class PropCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.separateDimensions', <String, Object?>{
-    'layer': layer,
-    'value': value,
+    PropSeparateDimensionsKeys.layer: layer,
+    PropSeparateDimensionsKeys.value: value,
   }, extra: extra);
 
   /// Set Property Value.
@@ -660,20 +687,20 @@ final class PropCommands {
     Object? addend,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.set', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'value': value,
-    'time': time,
-    'timeBase': timeBase,
-    'merge': merge,
-    'selected': selected,
-    'offset': offset,
-    'proportional': proportional,
-    'dims': dims,
-    'follow': follow,
-    'factor': factor,
-    'addend': addend,
+    PropSetKeys.layer: layer,
+    PropSetKeys.path: path,
+    PropSetKeys.prop: prop,
+    PropSetKeys.value: value,
+    PropSetKeys.time: time,
+    PropSetKeys.timeBase: timeBase,
+    PropSetKeys.merge: merge,
+    PropSetKeys.selected: selected,
+    PropSetKeys.offset: offset,
+    PropSetKeys.proportional: proportional,
+    PropSetKeys.dims: dims,
+    PropSetKeys.follow: follow,
+    PropSetKeys.factor: factor,
+    PropSetKeys.addend: addend,
   }, extra: extra);
 
   /// Set Property Value. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -713,20 +740,20 @@ final class PropCommands {
     Object? addend,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.set', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'value': value,
-    'time': time,
-    'timeBase': timeBase,
-    'merge': merge,
-    'selected': selected,
-    'offset': offset,
-    'proportional': proportional,
-    'dims': dims,
-    'follow': follow,
-    'factor': factor,
-    'addend': addend,
+    PropSetKeys.layer: layer,
+    PropSetKeys.path: path,
+    PropSetKeys.prop: prop,
+    PropSetKeys.value: value,
+    PropSetKeys.time: time,
+    PropSetKeys.timeBase: timeBase,
+    PropSetKeys.merge: merge,
+    PropSetKeys.selected: selected,
+    PropSetKeys.offset: offset,
+    PropSetKeys.proportional: proportional,
+    PropSetKeys.dims: dims,
+    PropSetKeys.follow: follow,
+    PropSetKeys.factor: factor,
+    PropSetKeys.addend: addend,
   }, extra: extra);
 
   /// Add Expression.
@@ -752,11 +779,11 @@ final class PropCommands {
     _engine,
     'prop.setExpression',
     <String, Object?>{
-      'layer': layer,
-      'path': path,
-      'prop': prop,
-      'expression': expression,
-      'enabled': enabled,
+      PropSetExpressionKeys.layer: layer,
+      PropSetExpressionKeys.path: path,
+      PropSetExpressionKeys.prop: prop,
+      PropSetExpressionKeys.expression: expression,
+      PropSetExpressionKeys.enabled: enabled,
     },
     extra: extra,
   );
@@ -780,11 +807,11 @@ final class PropCommands {
     Object? enabled,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.setExpression', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'expression': expression,
-    'enabled': enabled,
+    PropSetExpressionKeys.layer: layer,
+    PropSetExpressionKeys.path: path,
+    PropSetExpressionKeys.prop: prop,
+    PropSetExpressionKeys.expression: expression,
+    PropSetExpressionKeys.enabled: enabled,
   }, extra: extra);
 
   /// Enable Property Group.
@@ -805,7 +832,11 @@ final class PropCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'prop.setGroupEnabled',
-    <String, Object?>{'layer': layer, 'prop': prop, 'value': value},
+    <String, Object?>{
+      PropSetGroupEnabledKeys.layer: layer,
+      PropSetGroupEnabledKeys.prop: prop,
+      PropSetGroupEnabledKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -824,9 +855,9 @@ final class PropCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.setGroupEnabled', <String, Object?>{
-    'layer': layer,
-    'prop': prop,
-    'value': value,
+    PropSetGroupEnabledKeys.layer: layer,
+    PropSetGroupEnabledKeys.prop: prop,
+    PropSetGroupEnabledKeys.value: value,
   }, extra: extra);
 
   /// Toggle Stopwatch.
@@ -854,12 +885,12 @@ final class PropCommands {
     _engine,
     'prop.toggleAnimation',
     <String, Object?>{
-      'layer': layer,
-      'path': path,
-      'prop': prop,
-      'value': value,
-      'merge': merge,
-      'selected': selected,
+      PropToggleAnimationKeys.layer: layer,
+      PropToggleAnimationKeys.path: path,
+      PropToggleAnimationKeys.prop: prop,
+      PropToggleAnimationKeys.value: value,
+      PropToggleAnimationKeys.merge: merge,
+      PropToggleAnimationKeys.selected: selected,
     },
     extra: extra,
   );
@@ -885,12 +916,12 @@ final class PropCommands {
     Object? selected,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.toggleAnimation', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'value': value,
-    'merge': merge,
-    'selected': selected,
+    PropToggleAnimationKeys.layer: layer,
+    PropToggleAnimationKeys.path: path,
+    PropToggleAnimationKeys.prop: prop,
+    PropToggleAnimationKeys.value: value,
+    PropToggleAnimationKeys.merge: merge,
+    PropToggleAnimationKeys.selected: selected,
   }, extra: extra);
 
   /// Add or Remove Keyframe at Current Time.
@@ -914,10 +945,10 @@ final class PropCommands {
     _engine,
     'prop.toggleKey',
     <String, Object?>{
-      'layer': layer,
-      'path': path,
-      'prop': prop,
-      'selected': selected,
+      PropToggleKeyKeys.layer: layer,
+      PropToggleKeyKeys.path: path,
+      PropToggleKeyKeys.prop: prop,
+      PropToggleKeyKeys.selected: selected,
     },
     extra: extra,
   );
@@ -939,10 +970,10 @@ final class PropCommands {
     Object? selected,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.toggleKey', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'selected': selected,
+    PropToggleKeyKeys.layer: layer,
+    PropToggleKeyKeys.path: path,
+    PropToggleKeyKeys.prop: prop,
+    PropToggleKeyKeys.selected: selected,
   }, extra: extra);
 }
 

@@ -7,6 +7,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'comp_vr_commands.dart';
 
 /// The `comp` commands.
@@ -33,7 +34,7 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.activateRecent',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{CompActivateRecentKeys.comp: comp},
     extra: extra,
   );
 
@@ -48,7 +49,7 @@ final class CompCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.activateRecent', <String, Object?>{
-    'comp': comp,
+    CompActivateRecentKeys.comp: comp,
   }, extra: extra);
 
   /// Add Marker.
@@ -67,7 +68,10 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.addMarker',
-    <String, Object?>{'time': time, 'comment': comment},
+    <String, Object?>{
+      CompAddMarkerKeys.time: time,
+      CompAddMarkerKeys.comment: comment,
+    },
     extra: extra,
   );
 
@@ -84,8 +88,8 @@ final class CompCommands {
     Object? comment,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.addMarker', <String, Object?>{
-    'time': time,
-    'comment': comment,
+    CompAddMarkerKeys.time: time,
+    CompAddMarkerKeys.comment: comment,
   }, extra: extra);
 
   /// Close Composition.
@@ -100,7 +104,7 @@ final class CompCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'comp.close', <String, Object?>{
-    'comp': comp,
+    CompCloseKeys.comp: comp,
   }, extra: extra);
 
   /// Close Composition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -114,7 +118,7 @@ final class CompCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.close', <String, Object?>{
-    'comp': comp,
+    CompCloseKeys.comp: comp,
   }, extra: extra);
 
   /// Copy Frame to Clipboard.
@@ -135,7 +139,11 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.copyFrame',
-    <String, Object?>{'comp': comp, 'time': time, 'scale': scale},
+    <String, Object?>{
+      CompCopyFrameKeys.comp: comp,
+      CompCopyFrameKeys.time: time,
+      CompCopyFrameKeys.scale: scale,
+    },
     extra: extra,
   );
 
@@ -154,9 +162,9 @@ final class CompCommands {
     Object? scale,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.copyFrame', <String, Object?>{
-    'comp': comp,
-    'time': time,
-    'scale': scale,
+    CompCopyFrameKeys.comp: comp,
+    CompCopyFrameKeys.time: time,
+    CompCopyFrameKeys.scale: scale,
   }, extra: extra);
 
   /// Crop Comp to Selected Layer(s) Bounds.
@@ -173,7 +181,7 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.cropToLayerBounds',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{CompCropToLayerBoundsKeys.layers: layers},
     extra: extra,
   );
 
@@ -188,7 +196,7 @@ final class CompCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.cropToLayerBounds', <String, Object?>{
-    'layers': layers,
+    CompCropToLayerBoundsKeys.layers: layers,
   }, extra: extra);
 
   /// Crop Comp to Region of Interest.
@@ -205,7 +213,7 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.cropToRegionOfInterest',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{CompCropToRegionOfInterestKeys.comp: comp},
     extra: extra,
   );
 
@@ -221,7 +229,7 @@ final class CompCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'comp.cropToRegionOfInterest',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{CompCropToRegionOfInterestKeys.comp: comp},
     extra: extra,
   );
 
@@ -239,7 +247,7 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.deleteAllMarkers',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{CompDeleteAllMarkersKeys.comp: comp},
     extra: extra,
   );
 
@@ -254,7 +262,7 @@ final class CompCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.deleteAllMarkers', <String, Object?>{
-    'comp': comp,
+    CompDeleteAllMarkersKeys.comp: comp,
   }, extra: extra);
 
   /// Delete Composition Preset.
@@ -271,7 +279,7 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.deletePreset',
-    <String, Object?>{'name': name},
+    <String, Object?>{CompDeletePresetKeys.name: name},
     extra: extra,
   );
 
@@ -286,7 +294,7 @@ final class CompCommands {
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.deletePreset', <String, Object?>{
-    'name': name,
+    CompDeletePresetKeys.name: name,
   }, extra: extra);
 
   /// Composition Flowchart.
@@ -331,7 +339,7 @@ final class CompCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'comp.info', <String, Object?>{
-    'comp': comp,
+    CompInfoKeys.comp: comp,
   }, extra: extra);
 
   /// Composition Info. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -345,7 +353,7 @@ final class CompCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.info', <String, Object?>{
-    'comp': comp,
+    CompInfoKeys.comp: comp,
   }, extra: extra);
 
   /// Composition Mini-Flowchart.
@@ -424,24 +432,24 @@ final class CompCommands {
     Object? open,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'comp.new', <String, Object?>{
-    'name': name,
-    'width': width,
-    'height': height,
-    'frameRate': frameRate,
-    'duration': duration,
-    'startTime': startTime,
-    'startTimecode': startTimecode,
-    'background': background,
-    'pixelAspect': pixelAspect,
-    'shutterAngle': shutterAngle,
-    'shutterPhase': shutterPhase,
-    'motionBlurSamples': motionBlurSamples,
-    'adaptiveSampleLimit': adaptiveSampleLimit,
-    'preserveFrameRate': preserveFrameRate,
-    'preserveResolution': preserveResolution,
-    'renderer': renderer,
-    'anchor': anchor,
-    'open': open,
+    CompNewKeys.name: name,
+    CompNewKeys.width: width,
+    CompNewKeys.height: height,
+    CompNewKeys.frameRate: frameRate,
+    CompNewKeys.duration: duration,
+    CompNewKeys.startTime: startTime,
+    CompNewKeys.startTimecode: startTimecode,
+    CompNewKeys.background: background,
+    CompNewKeys.pixelAspect: pixelAspect,
+    CompNewKeys.shutterAngle: shutterAngle,
+    CompNewKeys.shutterPhase: shutterPhase,
+    CompNewKeys.motionBlurSamples: motionBlurSamples,
+    CompNewKeys.adaptiveSampleLimit: adaptiveSampleLimit,
+    CompNewKeys.preserveFrameRate: preserveFrameRate,
+    CompNewKeys.preserveResolution: preserveResolution,
+    CompNewKeys.renderer: renderer,
+    CompNewKeys.anchor: anchor,
+    CompNewKeys.open: open,
   }, extra: extra);
 
   /// New Composition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -489,24 +497,24 @@ final class CompCommands {
     Object? open,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.new', <String, Object?>{
-    'name': name,
-    'width': width,
-    'height': height,
-    'frameRate': frameRate,
-    'duration': duration,
-    'startTime': startTime,
-    'startTimecode': startTimecode,
-    'background': background,
-    'pixelAspect': pixelAspect,
-    'shutterAngle': shutterAngle,
-    'shutterPhase': shutterPhase,
-    'motionBlurSamples': motionBlurSamples,
-    'adaptiveSampleLimit': adaptiveSampleLimit,
-    'preserveFrameRate': preserveFrameRate,
-    'preserveResolution': preserveResolution,
-    'renderer': renderer,
-    'anchor': anchor,
-    'open': open,
+    CompNewKeys.name: name,
+    CompNewKeys.width: width,
+    CompNewKeys.height: height,
+    CompNewKeys.frameRate: frameRate,
+    CompNewKeys.duration: duration,
+    CompNewKeys.startTime: startTime,
+    CompNewKeys.startTimecode: startTimecode,
+    CompNewKeys.background: background,
+    CompNewKeys.pixelAspect: pixelAspect,
+    CompNewKeys.shutterAngle: shutterAngle,
+    CompNewKeys.shutterPhase: shutterPhase,
+    CompNewKeys.motionBlurSamples: motionBlurSamples,
+    CompNewKeys.adaptiveSampleLimit: adaptiveSampleLimit,
+    CompNewKeys.preserveFrameRate: preserveFrameRate,
+    CompNewKeys.preserveResolution: preserveResolution,
+    CompNewKeys.renderer: renderer,
+    CompNewKeys.anchor: anchor,
+    CompNewKeys.open: open,
   }, extra: extra);
 
   /// Open Composition.
@@ -521,7 +529,7 @@ final class CompCommands {
     required ItemReference comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'comp.open', <String, Object?>{
-    'comp': comp,
+    CompOpenKeys.comp: comp,
   }, extra: extra);
 
   /// Open Composition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -535,7 +543,7 @@ final class CompCommands {
     required ItemReference comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.open', <String, Object?>{
-    'comp': comp,
+    CompOpenKeys.comp: comp,
   }, extra: extra);
 
   /// Open in Essential Graphics.
@@ -552,7 +560,7 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.openInEssentialGraphics',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{CompOpenInEssentialGraphicsKeys.comp: comp},
     extra: extra,
   );
 
@@ -568,7 +576,7 @@ final class CompCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'comp.openInEssentialGraphics',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{CompOpenInEssentialGraphicsKeys.comp: comp},
     extra: extra,
   );
 
@@ -615,12 +623,11 @@ final class CompCommands {
     CompRendererRenderer? renderer,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'comp.renderer',
-    <String, Object?>{'renderer': renderer, 'value': value},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'comp.renderer', <String, Object?>{
+        CompRendererKeys.renderer: renderer,
+        CompRendererKeys.value: value,
+      }, extra: extra);
 
   /// Renderer. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -635,8 +642,8 @@ final class CompCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.renderer', <String, Object?>{
-    'renderer': renderer,
-    'value': value,
+    CompRendererKeys.renderer: renderer,
+    CompRendererKeys.value: value,
   }, extra: extra);
 
   /// Responsive Design — Time.
@@ -653,7 +660,7 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.responsiveTime',
-    <String, Object?>{'op': op},
+    <String, Object?>{CompResponsiveTimeKeys.op: op},
     extra: extra,
   );
 
@@ -668,7 +675,7 @@ final class CompCommands {
     required CompResponsiveTimeOp op,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.responsiveTime', <String, Object?>{
-    'op': op,
+    CompResponsiveTimeKeys.op: op,
   }, extra: extra);
 
   /// Reveal Composition in Project.
@@ -685,7 +692,7 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.revealInProject',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{CompRevealInProjectKeys.comp: comp},
     extra: extra,
   );
 
@@ -700,7 +707,7 @@ final class CompCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.revealInProject', <String, Object?>{
-    'comp': comp,
+    CompRevealInProjectKeys.comp: comp,
   }, extra: extra);
 
   /// File.
@@ -726,11 +733,11 @@ final class CompCommands {
     _engine,
     'comp.saveFrameAs',
     <String, Object?>{
-      'path': path,
-      'time': time,
-      'scale': scale,
-      'queue': queue,
-      'transparent': transparent,
+      CompSaveFrameAsKeys.path: path,
+      CompSaveFrameAsKeys.time: time,
+      CompSaveFrameAsKeys.scale: scale,
+      CompSaveFrameAsKeys.queue: queue,
+      CompSaveFrameAsKeys.transparent: transparent,
     },
     extra: extra,
   );
@@ -754,11 +761,11 @@ final class CompCommands {
     bool? transparent,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.saveFrameAs', <String, Object?>{
-    'path': path,
-    'time': time,
-    'scale': scale,
-    'queue': queue,
-    'transparent': transparent,
+    CompSaveFrameAsKeys.path: path,
+    CompSaveFrameAsKeys.time: time,
+    CompSaveFrameAsKeys.scale: scale,
+    CompSaveFrameAsKeys.queue: queue,
+    CompSaveFrameAsKeys.transparent: transparent,
   }, extra: extra);
 
   /// ProEXR.
@@ -781,7 +788,12 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.saveFrameAsExr',
-    <String, Object?>{'path': path, 'comp': comp, 'time': time, 'scale': scale},
+    <String, Object?>{
+      CompSaveFrameAsExrKeys.path: path,
+      CompSaveFrameAsExrKeys.comp: comp,
+      CompSaveFrameAsExrKeys.time: time,
+      CompSaveFrameAsExrKeys.scale: scale,
+    },
     extra: extra,
   );
 
@@ -802,10 +814,10 @@ final class CompCommands {
     Object? scale,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.saveFrameAsExr', <String, Object?>{
-    'path': path,
-    'comp': comp,
-    'time': time,
-    'scale': scale,
+    CompSaveFrameAsExrKeys.path: path,
+    CompSaveFrameAsExrKeys.comp: comp,
+    CompSaveFrameAsExrKeys.time: time,
+    CompSaveFrameAsExrKeys.scale: scale,
   }, extra: extra);
 
   /// Photoshop Layers.
@@ -828,7 +840,12 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.saveFrameAsPsd',
-    <String, Object?>{'path': path, 'comp': comp, 'time': time, 'scale': scale},
+    <String, Object?>{
+      CompSaveFrameAsPsdKeys.path: path,
+      CompSaveFrameAsPsdKeys.comp: comp,
+      CompSaveFrameAsPsdKeys.time: time,
+      CompSaveFrameAsPsdKeys.scale: scale,
+    },
     extra: extra,
   );
 
@@ -849,10 +866,10 @@ final class CompCommands {
     Object? scale,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.saveFrameAsPsd', <String, Object?>{
-    'path': path,
-    'comp': comp,
-    'time': time,
-    'scale': scale,
+    CompSaveFrameAsPsdKeys.path: path,
+    CompSaveFrameAsPsdKeys.comp: comp,
+    CompSaveFrameAsPsdKeys.time: time,
+    CompSaveFrameAsPsdKeys.scale: scale,
   }, extra: extra);
 
   /// Save Composition Preset.
@@ -878,11 +895,11 @@ final class CompCommands {
     _engine,
     'comp.savePreset',
     <String, Object?>{
-      'name': name,
-      'width': width,
-      'height': height,
-      'pixelAspect': pixelAspect,
-      'frameRate': frameRate,
+      CompSavePresetKeys.name: name,
+      CompSavePresetKeys.width: width,
+      CompSavePresetKeys.height: height,
+      CompSavePresetKeys.pixelAspect: pixelAspect,
+      CompSavePresetKeys.frameRate: frameRate,
     },
     extra: extra,
   );
@@ -906,11 +923,11 @@ final class CompCommands {
     required Object frameRate,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.savePreset', <String, Object?>{
-    'name': name,
-    'width': width,
-    'height': height,
-    'pixelAspect': pixelAspect,
-    'frameRate': frameRate,
+    CompSavePresetKeys.name: name,
+    CompSavePresetKeys.width: width,
+    CompSavePresetKeys.height: height,
+    CompSavePresetKeys.pixelAspect: pixelAspect,
+    CompSavePresetKeys.frameRate: frameRate,
   }, extra: extra);
 
   /// Scale Composition.
@@ -931,10 +948,10 @@ final class CompCommands {
     Object? height,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'comp.scale', <String, Object?>{
-    'comp': comp,
-    'factor': factor,
-    'width': width,
-    'height': height,
+    CompScaleKeys.comp: comp,
+    CompScaleKeys.factor: factor,
+    CompScaleKeys.width: width,
+    CompScaleKeys.height: height,
   }, extra: extra);
 
   /// Scale Composition. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -954,10 +971,10 @@ final class CompCommands {
     Object? height,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.scale', <String, Object?>{
-    'comp': comp,
-    'factor': factor,
-    'width': width,
-    'height': height,
+    CompScaleKeys.comp: comp,
+    CompScaleKeys.factor: factor,
+    CompScaleKeys.width: width,
+    CompScaleKeys.height: height,
   }, extra: extra);
 
   /// Set Poster Time.
@@ -1006,7 +1023,10 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.setSwitch',
-    <String, Object?>{'switch': switch_, 'value': value},
+    <String, Object?>{
+      CompSetSwitchKeys.switch_: switch_,
+      CompSetSwitchKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -1023,8 +1043,8 @@ final class CompCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.setSwitch', <String, Object?>{
-    'switch': switch_,
-    'value': value,
+    CompSetSwitchKeys.switch_: switch_,
+    CompSetSwitchKeys.value: value,
   }, extra: extra);
 
   /// Composition Settings.
@@ -1074,24 +1094,24 @@ final class CompCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'comp.settings', <String, Object?>{
-        'comp': comp,
-        'name': name,
-        'width': width,
-        'height': height,
-        'anchor': anchor,
-        'frameRate': frameRate,
-        'duration': duration,
-        'startTime': startTime,
-        'startTimecode': startTimecode,
-        'background': background,
-        'shutterAngle': shutterAngle,
-        'shutterPhase': shutterPhase,
-        'motionBlurSamples': motionBlurSamples,
-        'adaptiveSampleLimit': adaptiveSampleLimit,
-        'preserveFrameRate': preserveFrameRate,
-        'preserveResolution': preserveResolution,
-        'pixelAspect': pixelAspect,
-        'renderer': renderer,
+        CompSettingsKeys.comp: comp,
+        CompSettingsKeys.name: name,
+        CompSettingsKeys.width: width,
+        CompSettingsKeys.height: height,
+        CompSettingsKeys.anchor: anchor,
+        CompSettingsKeys.frameRate: frameRate,
+        CompSettingsKeys.duration: duration,
+        CompSettingsKeys.startTime: startTime,
+        CompSettingsKeys.startTimecode: startTimecode,
+        CompSettingsKeys.background: background,
+        CompSettingsKeys.shutterAngle: shutterAngle,
+        CompSettingsKeys.shutterPhase: shutterPhase,
+        CompSettingsKeys.motionBlurSamples: motionBlurSamples,
+        CompSettingsKeys.adaptiveSampleLimit: adaptiveSampleLimit,
+        CompSettingsKeys.preserveFrameRate: preserveFrameRate,
+        CompSettingsKeys.preserveResolution: preserveResolution,
+        CompSettingsKeys.pixelAspect: pixelAspect,
+        CompSettingsKeys.renderer: renderer,
       }, extra: extra);
 
   /// Composition Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -1139,24 +1159,24 @@ final class CompCommands {
     CompSettingsRenderer? renderer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.settings', <String, Object?>{
-    'comp': comp,
-    'name': name,
-    'width': width,
-    'height': height,
-    'anchor': anchor,
-    'frameRate': frameRate,
-    'duration': duration,
-    'startTime': startTime,
-    'startTimecode': startTimecode,
-    'background': background,
-    'shutterAngle': shutterAngle,
-    'shutterPhase': shutterPhase,
-    'motionBlurSamples': motionBlurSamples,
-    'adaptiveSampleLimit': adaptiveSampleLimit,
-    'preserveFrameRate': preserveFrameRate,
-    'preserveResolution': preserveResolution,
-    'pixelAspect': pixelAspect,
-    'renderer': renderer,
+    CompSettingsKeys.comp: comp,
+    CompSettingsKeys.name: name,
+    CompSettingsKeys.width: width,
+    CompSettingsKeys.height: height,
+    CompSettingsKeys.anchor: anchor,
+    CompSettingsKeys.frameRate: frameRate,
+    CompSettingsKeys.duration: duration,
+    CompSettingsKeys.startTime: startTime,
+    CompSettingsKeys.startTimecode: startTimecode,
+    CompSettingsKeys.background: background,
+    CompSettingsKeys.shutterAngle: shutterAngle,
+    CompSettingsKeys.shutterPhase: shutterPhase,
+    CompSettingsKeys.motionBlurSamples: motionBlurSamples,
+    CompSettingsKeys.adaptiveSampleLimit: adaptiveSampleLimit,
+    CompSettingsKeys.preserveFrameRate: preserveFrameRate,
+    CompSettingsKeys.preserveResolution: preserveResolution,
+    CompSettingsKeys.pixelAspect: pixelAspect,
+    CompSettingsKeys.renderer: renderer,
   }, extra: extra);
 
   /// Trim Comp to Work Area.
@@ -1173,7 +1193,7 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.trimToWorkArea',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{CompTrimToWorkAreaKeys.comp: comp},
     extra: extra,
   );
 
@@ -1188,7 +1208,7 @@ final class CompCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.trimToWorkArea', <String, Object?>{
-    'comp': comp,
+    CompTrimToWorkAreaKeys.comp: comp,
   }, extra: extra);
 
   /// Set Work Area.
@@ -1206,12 +1226,12 @@ final class CompCommands {
     Object? end,
     CompWorkAreaSet? set_,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'comp.workArea',
-    <String, Object?>{'start': start, 'end': end, 'set': set_},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'comp.workArea', <String, Object?>{
+        CompWorkAreaKeys.start: start,
+        CompWorkAreaKeys.end: end,
+        CompWorkAreaKeys.set_: set_,
+      }, extra: extra);
 
   /// Set Work Area. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -1228,9 +1248,9 @@ final class CompCommands {
     CompWorkAreaSet? set_,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.workArea', <String, Object?>{
-    'start': start,
-    'end': end,
-    'set': set_,
+    CompWorkAreaKeys.start: start,
+    CompWorkAreaKeys.end: end,
+    CompWorkAreaKeys.set_: set_,
   }, extra: extra);
 
   /// Set Work Area to Selected Layers.
@@ -1249,7 +1269,10 @@ final class CompCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'comp.workAreaToSelection',
-    <String, Object?>{'comp': comp, 'layers': layers},
+    <String, Object?>{
+      CompWorkAreaToSelectionKeys.comp: comp,
+      CompWorkAreaToSelectionKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -1265,11 +1288,11 @@ final class CompCommands {
     Object? comp,
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'comp.workAreaToSelection',
-    <String, Object?>{'comp': comp, 'layers': layers},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.step('comp.workAreaToSelection', <String, Object?>{
+        CompWorkAreaToSelectionKeys.comp: comp,
+        CompWorkAreaToSelectionKeys.layers: layers,
+      }, extra: extra);
 }
 
 /// The `comp` commands.

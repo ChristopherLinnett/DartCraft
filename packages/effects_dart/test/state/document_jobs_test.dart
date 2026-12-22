@@ -3,6 +3,7 @@
 
 import 'dart:convert';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -68,10 +69,10 @@ final class ImportRig {
 
   /// The call that starts the background import, as an app makes it.
   Future<Object?> import() => document.engine.exec(
-    'file.import',
+    EngineCommandIds.fileImport,
     params: <String, Object?>{
-      'paths': <String>['$containerMarker/tiny.png'],
-      'background': true,
+      FileImportKeys.paths: <String>['$containerMarker/tiny.png'],
+      FileImportKeys.background: true,
     },
   );
 
@@ -172,10 +173,10 @@ void main() {
         Calls(document.jobs);
         await settle();
         await document.engine.exec(
-          'file.import',
+          EngineCommandIds.fileImport,
           params: <String, Object?>{
-            'paths': <String>['$containerMarker/missing.png'],
-            'background': true,
+            FileImportKeys.paths: <String>['$containerMarker/missing.png'],
+            FileImportKeys.background: true,
           },
         );
         await settle();

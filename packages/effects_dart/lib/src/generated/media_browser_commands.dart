@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `mediaBrowser` commands.
 final class MediaBrowserCommands {
@@ -26,7 +27,7 @@ final class MediaBrowserCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mediaBrowser.action',
-    <String, Object?>{'action': action},
+    <String, Object?>{MediaBrowserActionKeys.action: action},
     extra: extra,
   );
 
@@ -41,7 +42,7 @@ final class MediaBrowserCommands {
     required Object action,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mediaBrowser.action', <String, Object?>{
-    'action': action,
+    MediaBrowserActionKeys.action: action,
   }, extra: extra);
 
   /// Add to Favorites.
@@ -58,7 +59,7 @@ final class MediaBrowserCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mediaBrowser.addFavorite',
-    <String, Object?>{'path': path},
+    <String, Object?>{MediaBrowserAddFavoriteKeys.path: path},
     extra: extra,
   );
 
@@ -74,7 +75,7 @@ final class MediaBrowserCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'mediaBrowser.addFavorite',
-    <String, Object?>{'path': path},
+    <String, Object?>{MediaBrowserAddFavoriteKeys.path: path},
     extra: extra,
   );
 
@@ -92,7 +93,7 @@ final class MediaBrowserCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mediaBrowser.fileInfo',
-    <String, Object?>{'path': path},
+    <String, Object?>{MediaBrowserFileInfoKeys.path: path},
     extra: extra,
   );
 
@@ -107,7 +108,7 @@ final class MediaBrowserCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mediaBrowser.fileInfo', <String, Object?>{
-    'path': path,
+    MediaBrowserFileInfoKeys.path: path,
   }, extra: extra);
 
   /// Go to Folder.
@@ -126,7 +127,10 @@ final class MediaBrowserCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mediaBrowser.go',
-    <String, Object?>{'path': path, 'importableOnly': importableOnly},
+    <String, Object?>{
+      MediaBrowserGoKeys.path: path,
+      MediaBrowserGoKeys.importableOnly: importableOnly,
+    },
     extra: extra,
   );
 
@@ -143,8 +147,8 @@ final class MediaBrowserCommands {
     Object? importableOnly,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mediaBrowser.go', <String, Object?>{
-    'path': path,
-    'importableOnly': importableOnly,
+    MediaBrowserGoKeys.path: path,
+    MediaBrowserGoKeys.importableOnly: importableOnly,
   }, extra: extra);
 
   /// Import.
@@ -172,12 +176,12 @@ final class MediaBrowserCommands {
     _engine,
     'mediaBrowser.import',
     <String, Object?>{
-      'paths': paths,
-      'sequence': sequence,
-      'addToComp': addToComp,
-      'time': time,
-      'index': index,
-      'position': position,
+      MediaBrowserImportKeys.paths: paths,
+      MediaBrowserImportKeys.sequence: sequence,
+      MediaBrowserImportKeys.addToComp: addToComp,
+      MediaBrowserImportKeys.time: time,
+      MediaBrowserImportKeys.index: index,
+      MediaBrowserImportKeys.position: position,
     },
     extra: extra,
   );
@@ -203,12 +207,12 @@ final class MediaBrowserCommands {
     Object? position,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mediaBrowser.import', <String, Object?>{
-    'paths': paths,
-    'sequence': sequence,
-    'addToComp': addToComp,
-    'time': time,
-    'index': index,
-    'position': position,
+    MediaBrowserImportKeys.paths: paths,
+    MediaBrowserImportKeys.sequence: sequence,
+    MediaBrowserImportKeys.addToComp: addToComp,
+    MediaBrowserImportKeys.time: time,
+    MediaBrowserImportKeys.index: index,
+    MediaBrowserImportKeys.position: position,
   }, extra: extra);
 
   /// List Folder.
@@ -230,9 +234,9 @@ final class MediaBrowserCommands {
     _engine,
     'mediaBrowser.list',
     <String, Object?>{
-      'path': path,
-      'importableOnly': importableOnly,
-      'collapseSequences': collapseSequences,
+      MediaBrowserListKeys.path: path,
+      MediaBrowserListKeys.importableOnly: importableOnly,
+      MediaBrowserListKeys.collapseSequences: collapseSequences,
     },
     extra: extra,
   );
@@ -252,9 +256,9 @@ final class MediaBrowserCommands {
     Object? collapseSequences,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mediaBrowser.list', <String, Object?>{
-    'path': path,
-    'importableOnly': importableOnly,
-    'collapseSequences': collapseSequences,
+    MediaBrowserListKeys.path: path,
+    MediaBrowserListKeys.importableOnly: importableOnly,
+    MediaBrowserListKeys.collapseSequences: collapseSequences,
   }, extra: extra);
 
   /// Remove from Favorites.
@@ -271,7 +275,7 @@ final class MediaBrowserCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mediaBrowser.removeFavorite',
-    <String, Object?>{'path': path},
+    <String, Object?>{MediaBrowserRemoveFavoriteKeys.path: path},
     extra: extra,
   );
 
@@ -287,7 +291,7 @@ final class MediaBrowserCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'mediaBrowser.removeFavorite',
-    <String, Object?>{'path': path},
+    <String, Object?>{MediaBrowserRemoveFavoriteKeys.path: path},
     extra: extra,
   );
 }

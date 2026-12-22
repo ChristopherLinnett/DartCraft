@@ -37,6 +37,15 @@ const String commandIdsClass = 'EngineCommandIds';
 /// The name of the generated class that holds what was written.
 const String countsClass = 'FacadeCounts';
 
+/// The suffix of the name of the generated class that holds a command's keys:
+/// `LayerTimingKeys` holds those of `layer.timing`.
+const String keysSuffix = 'Keys';
+
+/// The name of the generated type of every key of a command: a `String` of its
+/// own, so that what reads what a command was sent can take a key and no other
+/// string.
+const String keyType = 'CommandKey';
+
 /// The name of the list of every constant of a class that holds constants.
 const String allName = 'all';
 
@@ -127,6 +136,7 @@ final class PlannedMethod {
   const PlannedMethod({
     required this.id,
     required this.name,
+    required this.keysClass,
     required this.summary,
     required this.detail,
     required this.params,
@@ -137,6 +147,11 @@ final class PlannedMethod {
 
   /// The method's name.
   final String name;
+
+  /// The class that holds the command's keys as constants, which the method
+  /// writes them through: named after the command, so the call of a namespace
+  /// below and the step of its command name the same class.
+  final String keysClass;
 
   /// The first sentence of its documentation.
   final String summary;
@@ -337,6 +352,7 @@ final class FacadePlan {
     required this.namespaces,
     required this.tools,
     required this.commandIds,
+    required this.keys,
   });
 
   /// The model it was made from.
@@ -350,6 +366,10 @@ final class FacadePlan {
 
   /// Its command ids, in the model's order.
   final List<PlannedCommandId> commandIds;
+
+  /// Each command that takes a key, once, in the model's order: the class of
+  /// its keys holds one constant for each of [PlannedMethod.params].
+  final List<PlannedMethod> keys;
 }
 
 /// Plans the facade of [model] beside [surface], within [scope], or refuses
@@ -391,12 +411,14 @@ FacadePlan planFacade(
   _checkTopLevel(namespaces, scope);
   final List<PlannedTool> tools = _planTools(surface, scope);
   final List<PlannedCommandId> commandIds = _planCommandIds(model, scope);
-  _checkTopLevelNames(namespaces, scope);
+  final List<PlannedMethod> keys = _planKeys(namespaces, scope);
+  _checkTopLevelNames(namespaces, keys, scope);
   return FacadePlan(
     model: model,
     namespaces: namespaces,
     tools: tools,
     commandIds: commandIds,
+    keys: keys,
   );
 }
 
@@ -687,11 +709,17 @@ PlannedMethod _planMethod(
   return PlannedMethod(
     id: method.id,
     name: name,
+    keysClass: keysClassOf(namespace, method),
     summary: method.summary,
     detail: method.detail,
     params: params,
   );
 }
+
+/// The class that holds the keys of [method], a command of [namespace]: its
+/// command id's constant, spelled as a type, and [keysSuffix].
+String keysClassOf(NamespaceModel namespace, MethodModel method) =>
+    '${prefixOf(namespace.typeName)}${_upperFirst(method.name)}$keysSuffix';
 
 DartType _typeOf(
   NamespaceModel namespace,
@@ -793,10 +821,42 @@ void _checkTopLevel(List<PlannedNamespace> namespaces, GenerationScope scope) {
   }
 }
 
+/// Each command of [namespaces] that takes a key, once and in the model's
+/// order, with the names of its keys claimed in the class that holds them.
+///
+/// A class cannot declare a static member of the name of an instance member it
+/// inherits, so a key named as a member every object has is refused there,
+/// naming both. Each key's name is the name of the parameter that sends it,
+/// which no two keys of a command share.
+List<PlannedMethod> _planKeys(
+  List<PlannedNamespace> namespaces,
+  GenerationScope scope,
+) {
+  final List<PlannedMethod> keys = <PlannedMethod>[];
+  for (final PlannedNamespace namespace in namespaces) {
+    for (final PlannedStep step in namespace.steps) {
+      final PlannedMethod method = step.method;
+      if (method.params.isEmpty) continue;
+      final Map<String, String> taken = _objectMembers(scope);
+      for (final PlannedParam param in method.params) {
+        _claim(
+          taken,
+          param.name,
+          'key `${param.key}`',
+          where: '`${method.keysClass}`',
+        );
+      }
+      keys.add(method);
+    }
+  }
+  return keys;
+}
+
 /// Every top-level name the facade writes, against every other and against
 /// what the generated files import.
 void _checkTopLevelNames(
   List<PlannedNamespace> namespaces,
+  List<PlannedMethod> keys,
   GenerationScope scope,
 ) {
   final Map<String, String> taken = <String, String>{
@@ -805,7 +865,15 @@ void _checkTopLevelNames(
     toolsClass: 'the class of the tools',
     commandIdsClass: 'the class of the command ids',
     countsClass: 'the class of the counts',
+    keyType: 'the type of the commands\' keys',
   };
+  for (final PlannedMethod method in keys) {
+    _claim(
+      taken,
+      method.keysClass,
+      'the class of the keys of command `${method.id}`',
+    );
+  }
   for (final PlannedNamespace namespace in namespaces) {
     _claim(taken, namespace.typeName, 'namespace `${namespace.path}`');
     if (namespace.isTopLevel) {

@@ -7,6 +7,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'layer_mask_commands.dart';
 import 'layer_style_commands.dart';
 
@@ -50,14 +51,14 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.addItem', <String, Object?>{
-        'item': item,
-        'time': time,
-        'index': index,
-        'position': position,
-        'duration': duration,
-        'in': in_,
-        'out': out,
-        'anchor': anchor,
+        LayerAddItemKeys.item: item,
+        LayerAddItemKeys.time: time,
+        LayerAddItemKeys.index: index,
+        LayerAddItemKeys.position: position,
+        LayerAddItemKeys.duration: duration,
+        LayerAddItemKeys.in_: in_,
+        LayerAddItemKeys.out: out,
+        LayerAddItemKeys.anchor: anchor,
       }, extra: extra);
 
   /// Add Footage to Comp. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -85,14 +86,14 @@ final class LayerCommands {
     Object? anchor,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.addItem', <String, Object?>{
-    'item': item,
-    'time': time,
-    'index': index,
-    'position': position,
-    'duration': duration,
-    'in': in_,
-    'out': out,
-    'anchor': anchor,
+    LayerAddItemKeys.item: item,
+    LayerAddItemKeys.time: time,
+    LayerAddItemKeys.index: index,
+    LayerAddItemKeys.position: position,
+    LayerAddItemKeys.duration: duration,
+    LayerAddItemKeys.in_: in_,
+    LayerAddItemKeys.out: out,
+    LayerAddItemKeys.anchor: anchor,
   }, extra: extra);
 
   /// Add Marker.
@@ -113,7 +114,11 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.addMarker',
-    <String, Object?>{'layers': layers, 'time': time, 'comment': comment},
+    <String, Object?>{
+      LayerAddMarkerKeys.layers: layers,
+      LayerAddMarkerKeys.time: time,
+      LayerAddMarkerKeys.comment: comment,
+    },
     extra: extra,
   );
 
@@ -132,9 +137,9 @@ final class LayerCommands {
     Object? comment,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.addMarker', <String, Object?>{
-    'layers': layers,
-    'time': time,
-    'comment': comment,
+    LayerAddMarkerKeys.layers: layers,
+    LayerAddMarkerKeys.time: time,
+    LayerAddMarkerKeys.comment: comment,
   }, extra: extra);
 
   /// New Mask.
@@ -160,12 +165,12 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.addMask', <String, Object?>{
-        'layer': layer,
-        'shape': shape,
-        'rect': rect,
-        'fitToLayer': fitToLayer,
-        'roundness': roundness,
-        'mode': mode,
+        LayerAddMaskKeys.layer: layer,
+        LayerAddMaskKeys.shape: shape,
+        LayerAddMaskKeys.rect: rect,
+        LayerAddMaskKeys.fitToLayer: fitToLayer,
+        LayerAddMaskKeys.roundness: roundness,
+        LayerAddMaskKeys.mode: mode,
       }, extra: extra);
 
   /// New Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -189,12 +194,12 @@ final class LayerCommands {
     Object? mode,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.addMask', <String, Object?>{
-    'layer': layer,
-    'shape': shape,
-    'rect': rect,
-    'fitToLayer': fitToLayer,
-    'roundness': roundness,
-    'mode': mode,
+    LayerAddMaskKeys.layer: layer,
+    LayerAddMaskKeys.shape: shape,
+    LayerAddMaskKeys.rect: rect,
+    LayerAddMaskKeys.fitToLayer: fitToLayer,
+    LayerAddMaskKeys.roundness: roundness,
+    LayerAddMaskKeys.mode: mode,
   }, extra: extra);
 
   /// Add (Shape).
@@ -218,10 +223,10 @@ final class LayerCommands {
     _engine,
     'layer.addShapeItem',
     <String, Object?>{
-      'layer': layer,
-      'kind': kind,
-      'group': group,
-      'paint': paint,
+      LayerAddShapeItemKeys.layer: layer,
+      LayerAddShapeItemKeys.kind: kind,
+      LayerAddShapeItemKeys.group: group,
+      LayerAddShapeItemKeys.paint: paint,
     },
     extra: extra,
   );
@@ -243,10 +248,10 @@ final class LayerCommands {
     bool? paint,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.addShapeItem', <String, Object?>{
-    'layer': layer,
-    'kind': kind,
-    'group': group,
-    'paint': paint,
+    LayerAddShapeItemKeys.layer: layer,
+    LayerAddShapeItemKeys.kind: kind,
+    LayerAddShapeItemKeys.group: group,
+    LayerAddShapeItemKeys.paint: paint,
   }, extra: extra);
 
   /// Animate Text.
@@ -267,7 +272,11 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.addTextAnimator',
-    <String, Object?>{'layer': layer, 'properties': properties, 'name': name},
+    <String, Object?>{
+      LayerAddTextAnimatorKeys.layer: layer,
+      LayerAddTextAnimatorKeys.properties: properties,
+      LayerAddTextAnimatorKeys.name: name,
+    },
     extra: extra,
   );
 
@@ -286,9 +295,9 @@ final class LayerCommands {
     Object? name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.addTextAnimator', <String, Object?>{
-    'layer': layer,
-    'properties': properties,
-    'name': name,
+    LayerAddTextAnimatorKeys.layer: layer,
+    LayerAddTextAnimatorKeys.properties: properties,
+    LayerAddTextAnimatorKeys.name: name,
   }, extra: extra);
 
   /// Add Property.
@@ -310,9 +319,9 @@ final class LayerCommands {
     _engine,
     'layer.addTextAnimatorProperty',
     <String, Object?>{
-      'layer': layer,
-      'animator': animator,
-      'property': property,
+      LayerAddTextAnimatorPropertyKeys.layer: layer,
+      LayerAddTextAnimatorPropertyKeys.animator: animator,
+      LayerAddTextAnimatorPropertyKeys.property: property,
     },
     extra: extra,
   );
@@ -334,9 +343,9 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.step(
     'layer.addTextAnimatorProperty',
     <String, Object?>{
-      'layer': layer,
-      'animator': animator,
-      'property': property,
+      LayerAddTextAnimatorPropertyKeys.layer: layer,
+      LayerAddTextAnimatorPropertyKeys.animator: animator,
+      LayerAddTextAnimatorPropertyKeys.property: property,
     },
     extra: extra,
   );
@@ -359,7 +368,11 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.addTextSelector',
-    <String, Object?>{'layer': layer, 'animator': animator, 'kind': kind},
+    <String, Object?>{
+      LayerAddTextSelectorKeys.layer: layer,
+      LayerAddTextSelectorKeys.animator: animator,
+      LayerAddTextSelectorKeys.kind: kind,
+    },
     extra: extra,
   );
 
@@ -378,9 +391,9 @@ final class LayerCommands {
     required LayerAddTextSelectorKind kind,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.addTextSelector', <String, Object?>{
-    'layer': layer,
-    'animator': animator,
-    'kind': kind,
+    LayerAddTextSelectorKeys.layer: layer,
+    LayerAddTextSelectorKeys.animator: animator,
+    LayerAddTextSelectorKeys.kind: kind,
   }, extra: extra);
 
   /// Align Layers.
@@ -399,9 +412,9 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'layer.align', <String, Object?>{
-    'edge': edge,
-    'to': to,
-    'layers': layers,
+    LayerAlignKeys.edge: edge,
+    LayerAlignKeys.to: to,
+    LayerAlignKeys.layers: layers,
   }, extra: extra);
 
   /// Align Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -419,9 +432,9 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.align', <String, Object?>{
-    'edge': edge,
-    'to': to,
-    'layers': layers,
+    LayerAlignKeys.edge: edge,
+    LayerAlignKeys.to: to,
+    LayerAlignKeys.layers: layers,
   }, extra: extra);
 
   /// Align Video to Data.
@@ -447,11 +460,11 @@ final class LayerCommands {
     _engine,
     'layer.alignVideoToData',
     <String, Object?>{
-      'layer': layer,
-      'data': data,
-      'key': key,
-      'videoStart': videoStart,
-      'dataStart': dataStart,
+      LayerAlignVideoToDataKeys.layer: layer,
+      LayerAlignVideoToDataKeys.data: data,
+      LayerAlignVideoToDataKeys.key: key,
+      LayerAlignVideoToDataKeys.videoStart: videoStart,
+      LayerAlignVideoToDataKeys.dataStart: dataStart,
     },
     extra: extra,
   );
@@ -475,11 +488,11 @@ final class LayerCommands {
     Object? dataStart,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.alignVideoToData', <String, Object?>{
-    'layer': layer,
-    'data': data,
-    'key': key,
-    'videoStart': videoStart,
-    'dataStart': dataStart,
+    LayerAlignVideoToDataKeys.layer: layer,
+    LayerAlignVideoToDataKeys.data: data,
+    LayerAlignVideoToDataKeys.key: key,
+    LayerAlignVideoToDataKeys.videoStart: videoStart,
+    LayerAlignVideoToDataKeys.dataStart: dataStart,
   }, extra: extra);
 
   /// Apply Text Animation Preset.
@@ -498,7 +511,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.applyTextPreset',
-    <String, Object?>{'layer': layer, 'preset': preset},
+    <String, Object?>{
+      LayerApplyTextPresetKeys.layer: layer,
+      LayerApplyTextPresetKeys.preset: preset,
+    },
     extra: extra,
   );
 
@@ -515,8 +531,8 @@ final class LayerCommands {
     required LayerApplyTextPresetPreset preset,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.applyTextPreset', <String, Object?>{
-    'layer': layer,
-    'preset': preset,
+    LayerApplyTextPresetKeys.layer: layer,
+    LayerApplyTextPresetKeys.preset: preset,
   }, extra: extra);
 
   /// Arrange.
@@ -538,10 +554,10 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.arrange', <String, Object?>{
-        'layers': layers,
-        'to': to,
-        'index': index,
-        'above': above,
+        LayerArrangeKeys.layers: layers,
+        LayerArrangeKeys.to: to,
+        LayerArrangeKeys.index: index,
+        LayerArrangeKeys.above: above,
       }, extra: extra);
 
   /// Arrange. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -561,10 +577,10 @@ final class LayerCommands {
     Object? above,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.arrange', <String, Object?>{
-    'layers': layers,
-    'to': to,
-    'index': index,
-    'above': above,
+    LayerArrangeKeys.layers: layers,
+    LayerArrangeKeys.to: to,
+    LayerArrangeKeys.index: index,
+    LayerArrangeKeys.above: above,
   }, extra: extra);
 
   /// Auto-Orient.
@@ -583,7 +599,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.autoOrient',
-    <String, Object?>{'mode': mode, 'layers': layers},
+    <String, Object?>{
+      LayerAutoOrientKeys.mode: mode,
+      LayerAutoOrientKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -600,8 +619,8 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.autoOrient', <String, Object?>{
-    'mode': mode,
-    'layers': layers,
+    LayerAutoOrientKeys.mode: mode,
+    LayerAutoOrientKeys.layers: layers,
   }, extra: extra);
 
   /// Auto-trace.
@@ -637,16 +656,16 @@ final class LayerCommands {
     _engine,
     'layer.autoTrace',
     <String, Object?>{
-      'layer': layer,
-      'timeSpan': timeSpan,
-      'channel': channel,
-      'invert': invert,
-      'blur': blur,
-      'tolerance': tolerance,
-      'threshold': threshold,
-      'minimumArea': minimumArea,
-      'cornerRoundness': cornerRoundness,
-      'applyToNewLayer': applyToNewLayer,
+      LayerAutoTraceKeys.layer: layer,
+      LayerAutoTraceKeys.timeSpan: timeSpan,
+      LayerAutoTraceKeys.channel: channel,
+      LayerAutoTraceKeys.invert: invert,
+      LayerAutoTraceKeys.blur: blur,
+      LayerAutoTraceKeys.tolerance: tolerance,
+      LayerAutoTraceKeys.threshold: threshold,
+      LayerAutoTraceKeys.minimumArea: minimumArea,
+      LayerAutoTraceKeys.cornerRoundness: cornerRoundness,
+      LayerAutoTraceKeys.applyToNewLayer: applyToNewLayer,
     },
     extra: extra,
   );
@@ -680,16 +699,16 @@ final class LayerCommands {
     Object? applyToNewLayer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.autoTrace', <String, Object?>{
-    'layer': layer,
-    'timeSpan': timeSpan,
-    'channel': channel,
-    'invert': invert,
-    'blur': blur,
-    'tolerance': tolerance,
-    'threshold': threshold,
-    'minimumArea': minimumArea,
-    'cornerRoundness': cornerRoundness,
-    'applyToNewLayer': applyToNewLayer,
+    LayerAutoTraceKeys.layer: layer,
+    LayerAutoTraceKeys.timeSpan: timeSpan,
+    LayerAutoTraceKeys.channel: channel,
+    LayerAutoTraceKeys.invert: invert,
+    LayerAutoTraceKeys.blur: blur,
+    LayerAutoTraceKeys.tolerance: tolerance,
+    LayerAutoTraceKeys.threshold: threshold,
+    LayerAutoTraceKeys.minimumArea: minimumArea,
+    LayerAutoTraceKeys.cornerRoundness: cornerRoundness,
+    LayerAutoTraceKeys.applyToNewLayer: applyToNewLayer,
   }, extra: extra);
 
   /// Camera Settings.
@@ -733,20 +752,20 @@ final class LayerCommands {
     _engine,
     'layer.cameraSettings',
     <String, Object?>{
-      'layer': layer,
-      'name': name,
-      'type': type_,
-      'preset': preset,
-      'zoom': zoom,
-      'focalLength': focalLength,
-      'angleOfView': angleOfView,
-      'dof': dof,
-      'focusDistance': focusDistance,
-      'aperture': aperture,
-      'fStop': fStop,
-      'blurLevel': blurLevel,
-      'position': position,
-      'poi': poi,
+      LayerCameraSettingsKeys.layer: layer,
+      LayerCameraSettingsKeys.name: name,
+      LayerCameraSettingsKeys.type_: type_,
+      LayerCameraSettingsKeys.preset: preset,
+      LayerCameraSettingsKeys.zoom: zoom,
+      LayerCameraSettingsKeys.focalLength: focalLength,
+      LayerCameraSettingsKeys.angleOfView: angleOfView,
+      LayerCameraSettingsKeys.dof: dof,
+      LayerCameraSettingsKeys.focusDistance: focusDistance,
+      LayerCameraSettingsKeys.aperture: aperture,
+      LayerCameraSettingsKeys.fStop: fStop,
+      LayerCameraSettingsKeys.blurLevel: blurLevel,
+      LayerCameraSettingsKeys.position: position,
+      LayerCameraSettingsKeys.poi: poi,
     },
     extra: extra,
   );
@@ -788,20 +807,20 @@ final class LayerCommands {
     Object? poi,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.cameraSettings', <String, Object?>{
-    'layer': layer,
-    'name': name,
-    'type': type_,
-    'preset': preset,
-    'zoom': zoom,
-    'focalLength': focalLength,
-    'angleOfView': angleOfView,
-    'dof': dof,
-    'focusDistance': focusDistance,
-    'aperture': aperture,
-    'fStop': fStop,
-    'blurLevel': blurLevel,
-    'position': position,
-    'poi': poi,
+    LayerCameraSettingsKeys.layer: layer,
+    LayerCameraSettingsKeys.name: name,
+    LayerCameraSettingsKeys.type_: type_,
+    LayerCameraSettingsKeys.preset: preset,
+    LayerCameraSettingsKeys.zoom: zoom,
+    LayerCameraSettingsKeys.focalLength: focalLength,
+    LayerCameraSettingsKeys.angleOfView: angleOfView,
+    LayerCameraSettingsKeys.dof: dof,
+    LayerCameraSettingsKeys.focusDistance: focusDistance,
+    LayerCameraSettingsKeys.aperture: aperture,
+    LayerCameraSettingsKeys.fStop: fStop,
+    LayerCameraSettingsKeys.blurLevel: blurLevel,
+    LayerCameraSettingsKeys.position: position,
+    LayerCameraSettingsKeys.poi: poi,
   }, extra: extra);
 
   /// Casts Shadows.
@@ -820,7 +839,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.castsShadows',
-    <String, Object?>{'layers': layers, 'value': value},
+    <String, Object?>{
+      LayerCastsShadowsKeys.layers: layers,
+      LayerCastsShadowsKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -837,8 +859,8 @@ final class LayerCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.castsShadows', <String, Object?>{
-    'layers': layers,
-    'value': value,
+    LayerCastsShadowsKeys.layers: layers,
+    LayerCastsShadowsKeys.value: value,
   }, extra: extra);
 
   /// Center Anchor Point in Layer Content.
@@ -855,7 +877,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.centerAnchor',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerCenterAnchorKeys.layers: layers},
     extra: extra,
   );
 
@@ -870,7 +892,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.centerAnchor', <String, Object?>{
-    'layers': layers,
+    LayerCenterAnchorKeys.layers: layers,
   }, extra: extra);
 
   /// Layer Channels.
@@ -887,7 +909,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.channels',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{LayerChannelsKeys.layer: layer},
     extra: extra,
   );
 
@@ -902,7 +924,7 @@ final class LayerCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.channels', <String, Object?>{
-    'layer': layer,
+    LayerChannelsKeys.layer: layer,
   }, extra: extra);
 
   /// Create.
@@ -921,7 +943,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.create',
-    <String, Object?>{'op': op, 'layers': layers},
+    <String, Object?>{LayerCreateKeys.op: op, LayerCreateKeys.layers: layers},
     extra: extra,
   );
 
@@ -938,8 +960,8 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.create', <String, Object?>{
-    'op': op,
-    'layers': layers,
+    LayerCreateKeys.op: op,
+    LayerCreateKeys.layers: layers,
   }, extra: extra);
 
   /// Delete All Markers.
@@ -956,7 +978,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.deleteAllMarkers',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerDeleteAllMarkersKeys.layers: layers},
     extra: extra,
   );
 
@@ -971,7 +993,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.deleteAllMarkers', <String, Object?>{
-    'layers': layers,
+    LayerDeleteAllMarkersKeys.layers: layers,
   }, extra: extra);
 
   /// Distribute Layers.
@@ -990,7 +1012,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.distribute',
-    <String, Object?>{'mode': mode, 'layers': layers},
+    <String, Object?>{
+      LayerDistributeKeys.mode: mode,
+      LayerDistributeKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -1007,8 +1032,8 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.distribute', <String, Object?>{
-    'mode': mode,
-    'layers': layers,
+    LayerDistributeKeys.mode: mode,
+    LayerDistributeKeys.layers: layers,
   }, extra: extra);
 
   /// Enable Per-character 3D.
@@ -1029,7 +1054,11 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.enablePerChar3D',
-    <String, Object?>{'layer': layer, 'enabled': enabled, 'toggle': toggle},
+    <String, Object?>{
+      LayerEnablePerChar3DKeys.layer: layer,
+      LayerEnablePerChar3DKeys.enabled: enabled,
+      LayerEnablePerChar3DKeys.toggle: toggle,
+    },
     extra: extra,
   );
 
@@ -1048,9 +1077,9 @@ final class LayerCommands {
     bool? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.enablePerChar3D', <String, Object?>{
-    'layer': layer,
-    'enabled': enabled,
-    'toggle': toggle,
+    LayerEnablePerChar3DKeys.layer: layer,
+    LayerEnablePerChar3DKeys.enabled: enabled,
+    LayerEnablePerChar3DKeys.toggle: toggle,
   }, extra: extra);
 
   /// Enable Time Remapping.
@@ -1069,7 +1098,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.enableTimeRemap',
-    <String, Object?>{'layers': layers, 'value': value},
+    <String, Object?>{
+      LayerEnableTimeRemapKeys.layers: layers,
+      LayerEnableTimeRemapKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -1086,8 +1118,8 @@ final class LayerCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.enableTimeRemap', <String, Object?>{
-    'layers': layers,
-    'value': value,
+    LayerEnableTimeRemapKeys.layers: layers,
+    LayerEnableTimeRemapKeys.value: value,
   }, extra: extra);
 
   /// Environment Layer.
@@ -1106,7 +1138,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.environment',
-    <String, Object?>{'layers': layers, 'on': on},
+    <String, Object?>{
+      LayerEnvironmentKeys.layers: layers,
+      LayerEnvironmentKeys.on: on,
+    },
     extra: extra,
   );
 
@@ -1123,8 +1158,8 @@ final class LayerCommands {
     Object? on,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.environment', <String, Object?>{
-    'layers': layers,
-    'on': on,
+    LayerEnvironmentKeys.layers: layers,
+    LayerEnvironmentKeys.on: on,
   }, extra: extra);
 
   /// Enable/Disable Expressions.
@@ -1143,7 +1178,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.expressions',
-    <String, Object?>{'layers': layers, 'enabled': enabled},
+    <String, Object?>{
+      LayerExpressionsKeys.layers: layers,
+      LayerExpressionsKeys.enabled: enabled,
+    },
     extra: extra,
   );
 
@@ -1160,8 +1198,8 @@ final class LayerCommands {
     required bool enabled,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.expressions', <String, Object?>{
-    'layers': layers,
-    'enabled': enabled,
+    LayerExpressionsKeys.layers: layers,
+    LayerExpressionsKeys.enabled: enabled,
   }, extra: extra);
 
   /// Extend Selection to Next Layer.
@@ -1240,7 +1278,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.frameBlending',
-    <String, Object?>{'layers': layers, 'mode': mode},
+    <String, Object?>{
+      LayerFrameBlendingKeys.layers: layers,
+      LayerFrameBlendingKeys.mode: mode,
+    },
     extra: extra,
   );
 
@@ -1257,8 +1298,8 @@ final class LayerCommands {
     required LayerFrameBlendingMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.frameBlending', <String, Object?>{
-    'layers': layers,
-    'mode': mode,
+    LayerFrameBlendingKeys.layers: layers,
+    LayerFrameBlendingKeys.mode: mode,
   }, extra: extra);
 
   /// Freeze Frame.
@@ -1275,7 +1316,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.freezeFrame',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerFreezeFrameKeys.layers: layers},
     extra: extra,
   );
 
@@ -1290,7 +1331,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.freezeFrame', <String, Object?>{
-    'layers': layers,
+    LayerFreezeFrameKeys.layers: layers,
   }, extra: extra);
 
   /// Freeze On Last Frame.
@@ -1307,7 +1348,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.freezeOnLastFrame',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerFreezeOnLastFrameKeys.layers: layers},
     extra: extra,
   );
 
@@ -1322,7 +1363,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.freezeOnLastFrame', <String, Object?>{
-    'layers': layers,
+    LayerFreezeOnLastFrameKeys.layers: layers,
   }, extra: extra);
 
   /// Hide Other Video.
@@ -1339,7 +1380,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.hideOtherVideo',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerHideOtherVideoKeys.layers: layers},
     extra: extra,
   );
 
@@ -1354,7 +1395,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.hideOtherVideo', <String, Object?>{
-    'layers': layers,
+    LayerHideOtherVideoKeys.layers: layers,
   }, extra: extra);
 
   /// Light Settings.
@@ -1400,21 +1441,21 @@ final class LayerCommands {
     _engine,
     'layer.lightSettings',
     <String, Object?>{
-      'layer': layer,
-      'name': name,
-      'kind': kind,
-      'color': color,
-      'intensity': intensity,
-      'coneAngle': coneAngle,
-      'coneFeather': coneFeather,
-      'falloff': falloff,
-      'radius': radius,
-      'falloffDistance': falloffDistance,
-      'castsShadows': castsShadows,
-      'shadowDarkness': shadowDarkness,
-      'shadowDiffusion': shadowDiffusion,
-      'position': position,
-      'poi': poi,
+      LayerLightSettingsKeys.layer: layer,
+      LayerLightSettingsKeys.name: name,
+      LayerLightSettingsKeys.kind: kind,
+      LayerLightSettingsKeys.color: color,
+      LayerLightSettingsKeys.intensity: intensity,
+      LayerLightSettingsKeys.coneAngle: coneAngle,
+      LayerLightSettingsKeys.coneFeather: coneFeather,
+      LayerLightSettingsKeys.falloff: falloff,
+      LayerLightSettingsKeys.radius: radius,
+      LayerLightSettingsKeys.falloffDistance: falloffDistance,
+      LayerLightSettingsKeys.castsShadows: castsShadows,
+      LayerLightSettingsKeys.shadowDarkness: shadowDarkness,
+      LayerLightSettingsKeys.shadowDiffusion: shadowDiffusion,
+      LayerLightSettingsKeys.position: position,
+      LayerLightSettingsKeys.poi: poi,
     },
     extra: extra,
   );
@@ -1458,21 +1499,21 @@ final class LayerCommands {
     Object? poi,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.lightSettings', <String, Object?>{
-    'layer': layer,
-    'name': name,
-    'kind': kind,
-    'color': color,
-    'intensity': intensity,
-    'coneAngle': coneAngle,
-    'coneFeather': coneFeather,
-    'falloff': falloff,
-    'radius': radius,
-    'falloffDistance': falloffDistance,
-    'castsShadows': castsShadows,
-    'shadowDarkness': shadowDarkness,
-    'shadowDiffusion': shadowDiffusion,
-    'position': position,
-    'poi': poi,
+    LayerLightSettingsKeys.layer: layer,
+    LayerLightSettingsKeys.name: name,
+    LayerLightSettingsKeys.kind: kind,
+    LayerLightSettingsKeys.color: color,
+    LayerLightSettingsKeys.intensity: intensity,
+    LayerLightSettingsKeys.coneAngle: coneAngle,
+    LayerLightSettingsKeys.coneFeather: coneFeather,
+    LayerLightSettingsKeys.falloff: falloff,
+    LayerLightSettingsKeys.radius: radius,
+    LayerLightSettingsKeys.falloffDistance: falloffDistance,
+    LayerLightSettingsKeys.castsShadows: castsShadows,
+    LayerLightSettingsKeys.shadowDarkness: shadowDarkness,
+    LayerLightSettingsKeys.shadowDiffusion: shadowDiffusion,
+    LayerLightSettingsKeys.position: position,
+    LayerLightSettingsKeys.poi: poi,
   }, extra: extra);
 
   /// Lock Markers.
@@ -1491,7 +1532,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.markersLock',
-    <String, Object?>{'layers': layers, 'value': value},
+    <String, Object?>{
+      LayerMarkersLockKeys.layers: layers,
+      LayerMarkersLockKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -1508,8 +1552,8 @@ final class LayerCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.markersLock', <String, Object?>{
-    'layers': layers,
-    'value': value,
+    LayerMarkersLockKeys.layers: layers,
+    LayerMarkersLockKeys.value: value,
   }, extra: extra);
 
   /// Move Layers 1 Frame Earlier.
@@ -1526,7 +1570,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveEarlier',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerMoveEarlierKeys.layers: layers},
     extra: extra,
   );
 
@@ -1541,7 +1585,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveEarlier', <String, Object?>{
-    'layers': layers,
+    LayerMoveEarlierKeys.layers: layers,
   }, extra: extra);
 
   /// Move Layers 10 Frames Earlier.
@@ -1558,7 +1602,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveEarlier10',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerMoveEarlier10Keys.layers: layers},
     extra: extra,
   );
 
@@ -1573,7 +1617,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveEarlier10', <String, Object?>{
-    'layers': layers,
+    LayerMoveEarlier10Keys.layers: layers,
   }, extra: extra);
 
   /// Move Layer In Point to Beginning of Comp.
@@ -1590,7 +1634,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveInToStart',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerMoveInToStartKeys.layers: layers},
     extra: extra,
   );
 
@@ -1605,7 +1649,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveInToStart', <String, Object?>{
-    'layers': layers,
+    LayerMoveInToStartKeys.layers: layers,
   }, extra: extra);
 
   /// Move Layers 1 Frame Later.
@@ -1622,7 +1666,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveLater',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerMoveLaterKeys.layers: layers},
     extra: extra,
   );
 
@@ -1637,7 +1681,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveLater', <String, Object?>{
-    'layers': layers,
+    LayerMoveLaterKeys.layers: layers,
   }, extra: extra);
 
   /// Move Layers 10 Frames Later.
@@ -1654,7 +1698,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveLater10',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerMoveLater10Keys.layers: layers},
     extra: extra,
   );
 
@@ -1669,7 +1713,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveLater10', <String, Object?>{
-    'layers': layers,
+    LayerMoveLater10Keys.layers: layers,
   }, extra: extra);
 
   /// Move Layer Out Point to End of Comp.
@@ -1686,7 +1730,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.moveOutToEnd',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerMoveOutToEndKeys.layers: layers},
     extra: extra,
   );
 
@@ -1701,7 +1745,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.moveOutToEnd', <String, Object?>{
-    'layers': layers,
+    LayerMoveOutToEndKeys.layers: layers,
   }, extra: extra);
 
   /// 3D Primitive.
@@ -1751,23 +1795,23 @@ final class LayerCommands {
     _engine,
     'layer.new3dPrimitive',
     <String, Object?>{
-      'kind': kind,
-      'name': name,
-      'width': width,
-      'height': height,
-      'depth': depth,
-      'radius': radius,
-      'tubeRadius': tubeRadius,
-      'segments': segments,
-      'rings': rings,
-      'position': position,
-      'baseColor': baseColor,
-      'metallic': metallic,
-      'roughness': roughness,
-      'emissive': emissive,
-      'castsShadows': castsShadows,
-      'acceptsShadows': acceptsShadows,
-      'acceptsLights': acceptsLights,
+      LayerNew3dPrimitiveKeys.kind: kind,
+      LayerNew3dPrimitiveKeys.name: name,
+      LayerNew3dPrimitiveKeys.width: width,
+      LayerNew3dPrimitiveKeys.height: height,
+      LayerNew3dPrimitiveKeys.depth: depth,
+      LayerNew3dPrimitiveKeys.radius: radius,
+      LayerNew3dPrimitiveKeys.tubeRadius: tubeRadius,
+      LayerNew3dPrimitiveKeys.segments: segments,
+      LayerNew3dPrimitiveKeys.rings: rings,
+      LayerNew3dPrimitiveKeys.position: position,
+      LayerNew3dPrimitiveKeys.baseColor: baseColor,
+      LayerNew3dPrimitiveKeys.metallic: metallic,
+      LayerNew3dPrimitiveKeys.roughness: roughness,
+      LayerNew3dPrimitiveKeys.emissive: emissive,
+      LayerNew3dPrimitiveKeys.castsShadows: castsShadows,
+      LayerNew3dPrimitiveKeys.acceptsShadows: acceptsShadows,
+      LayerNew3dPrimitiveKeys.acceptsLights: acceptsLights,
     },
     extra: extra,
   );
@@ -1815,23 +1859,23 @@ final class LayerCommands {
     Object? acceptsLights,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.new3dPrimitive', <String, Object?>{
-    'kind': kind,
-    'name': name,
-    'width': width,
-    'height': height,
-    'depth': depth,
-    'radius': radius,
-    'tubeRadius': tubeRadius,
-    'segments': segments,
-    'rings': rings,
-    'position': position,
-    'baseColor': baseColor,
-    'metallic': metallic,
-    'roughness': roughness,
-    'emissive': emissive,
-    'castsShadows': castsShadows,
-    'acceptsShadows': acceptsShadows,
-    'acceptsLights': acceptsLights,
+    LayerNew3dPrimitiveKeys.kind: kind,
+    LayerNew3dPrimitiveKeys.name: name,
+    LayerNew3dPrimitiveKeys.width: width,
+    LayerNew3dPrimitiveKeys.height: height,
+    LayerNew3dPrimitiveKeys.depth: depth,
+    LayerNew3dPrimitiveKeys.radius: radius,
+    LayerNew3dPrimitiveKeys.tubeRadius: tubeRadius,
+    LayerNew3dPrimitiveKeys.segments: segments,
+    LayerNew3dPrimitiveKeys.rings: rings,
+    LayerNew3dPrimitiveKeys.position: position,
+    LayerNew3dPrimitiveKeys.baseColor: baseColor,
+    LayerNew3dPrimitiveKeys.metallic: metallic,
+    LayerNew3dPrimitiveKeys.roughness: roughness,
+    LayerNew3dPrimitiveKeys.emissive: emissive,
+    LayerNew3dPrimitiveKeys.castsShadows: castsShadows,
+    LayerNew3dPrimitiveKeys.acceptsShadows: acceptsShadows,
+    LayerNew3dPrimitiveKeys.acceptsLights: acceptsLights,
   }, extra: extra);
 
   /// Adjustment Layer.
@@ -1848,7 +1892,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.newAdjustment',
-    <String, Object?>{'name': name},
+    <String, Object?>{LayerNewAdjustmentKeys.name: name},
     extra: extra,
   );
 
@@ -1863,7 +1907,7 @@ final class LayerCommands {
     Object? name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.newAdjustment', <String, Object?>{
-    'name': name,
+    LayerNewAdjustmentKeys.name: name,
   }, extra: extra);
 
   /// Camera.
@@ -1907,20 +1951,20 @@ final class LayerCommands {
     _engine,
     'layer.newCamera',
     <String, Object?>{
-      'name': name,
-      'type': type_,
-      'preset': preset,
-      'zoom': zoom,
-      'focalLength': focalLength,
-      'angleOfView': angleOfView,
-      'dof': dof,
-      'focusDistance': focusDistance,
-      'aperture': aperture,
-      'fStop': fStop,
-      'blurLevel': blurLevel,
-      'lockToZoom': lockToZoom,
-      'position': position,
-      'poi': poi,
+      LayerNewCameraKeys.name: name,
+      LayerNewCameraKeys.type_: type_,
+      LayerNewCameraKeys.preset: preset,
+      LayerNewCameraKeys.zoom: zoom,
+      LayerNewCameraKeys.focalLength: focalLength,
+      LayerNewCameraKeys.angleOfView: angleOfView,
+      LayerNewCameraKeys.dof: dof,
+      LayerNewCameraKeys.focusDistance: focusDistance,
+      LayerNewCameraKeys.aperture: aperture,
+      LayerNewCameraKeys.fStop: fStop,
+      LayerNewCameraKeys.blurLevel: blurLevel,
+      LayerNewCameraKeys.lockToZoom: lockToZoom,
+      LayerNewCameraKeys.position: position,
+      LayerNewCameraKeys.poi: poi,
     },
     extra: extra,
   );
@@ -1962,20 +2006,20 @@ final class LayerCommands {
     Vec3? poi,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.newCamera', <String, Object?>{
-    'name': name,
-    'type': type_,
-    'preset': preset,
-    'zoom': zoom,
-    'focalLength': focalLength,
-    'angleOfView': angleOfView,
-    'dof': dof,
-    'focusDistance': focusDistance,
-    'aperture': aperture,
-    'fStop': fStop,
-    'blurLevel': blurLevel,
-    'lockToZoom': lockToZoom,
-    'position': position,
-    'poi': poi,
+    LayerNewCameraKeys.name: name,
+    LayerNewCameraKeys.type_: type_,
+    LayerNewCameraKeys.preset: preset,
+    LayerNewCameraKeys.zoom: zoom,
+    LayerNewCameraKeys.focalLength: focalLength,
+    LayerNewCameraKeys.angleOfView: angleOfView,
+    LayerNewCameraKeys.dof: dof,
+    LayerNewCameraKeys.focusDistance: focusDistance,
+    LayerNewCameraKeys.aperture: aperture,
+    LayerNewCameraKeys.fStop: fStop,
+    LayerNewCameraKeys.blurLevel: blurLevel,
+    LayerNewCameraKeys.lockToZoom: lockToZoom,
+    LayerNewCameraKeys.position: position,
+    LayerNewCameraKeys.poi: poi,
   }, extra: extra);
 
   /// Light.
@@ -2019,20 +2063,20 @@ final class LayerCommands {
     _engine,
     'layer.newLight',
     <String, Object?>{
-      'kind': kind,
-      'name': name,
-      'color': color,
-      'intensity': intensity,
-      'coneAngle': coneAngle,
-      'coneFeather': coneFeather,
-      'falloff': falloff,
-      'radius': radius,
-      'falloffDistance': falloffDistance,
-      'castsShadows': castsShadows,
-      'shadowDarkness': shadowDarkness,
-      'shadowDiffusion': shadowDiffusion,
-      'position': position,
-      'poi': poi,
+      LayerNewLightKeys.kind: kind,
+      LayerNewLightKeys.name: name,
+      LayerNewLightKeys.color: color,
+      LayerNewLightKeys.intensity: intensity,
+      LayerNewLightKeys.coneAngle: coneAngle,
+      LayerNewLightKeys.coneFeather: coneFeather,
+      LayerNewLightKeys.falloff: falloff,
+      LayerNewLightKeys.radius: radius,
+      LayerNewLightKeys.falloffDistance: falloffDistance,
+      LayerNewLightKeys.castsShadows: castsShadows,
+      LayerNewLightKeys.shadowDarkness: shadowDarkness,
+      LayerNewLightKeys.shadowDiffusion: shadowDiffusion,
+      LayerNewLightKeys.position: position,
+      LayerNewLightKeys.poi: poi,
     },
     extra: extra,
   );
@@ -2074,20 +2118,20 @@ final class LayerCommands {
     Vec3? poi,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.newLight', <String, Object?>{
-    'kind': kind,
-    'name': name,
-    'color': color,
-    'intensity': intensity,
-    'coneAngle': coneAngle,
-    'coneFeather': coneFeather,
-    'falloff': falloff,
-    'radius': radius,
-    'falloffDistance': falloffDistance,
-    'castsShadows': castsShadows,
-    'shadowDarkness': shadowDarkness,
-    'shadowDiffusion': shadowDiffusion,
-    'position': position,
-    'poi': poi,
+    LayerNewLightKeys.kind: kind,
+    LayerNewLightKeys.name: name,
+    LayerNewLightKeys.color: color,
+    LayerNewLightKeys.intensity: intensity,
+    LayerNewLightKeys.coneAngle: coneAngle,
+    LayerNewLightKeys.coneFeather: coneFeather,
+    LayerNewLightKeys.falloff: falloff,
+    LayerNewLightKeys.radius: radius,
+    LayerNewLightKeys.falloffDistance: falloffDistance,
+    LayerNewLightKeys.castsShadows: castsShadows,
+    LayerNewLightKeys.shadowDarkness: shadowDarkness,
+    LayerNewLightKeys.shadowDiffusion: shadowDiffusion,
+    LayerNewLightKeys.position: position,
+    LayerNewLightKeys.poi: poi,
   }, extra: extra);
 
   /// 3D Model Layer.
@@ -2115,12 +2159,12 @@ final class LayerCommands {
     _engine,
     'layer.newModel',
     <String, Object?>{
-      'item': item,
-      'path': path,
-      'name': name,
-      'time': time,
-      'index': index,
-      'position': position,
+      LayerNewModelKeys.item: item,
+      LayerNewModelKeys.path: path,
+      LayerNewModelKeys.name: name,
+      LayerNewModelKeys.time: time,
+      LayerNewModelKeys.index: index,
+      LayerNewModelKeys.position: position,
     },
     extra: extra,
   );
@@ -2146,12 +2190,12 @@ final class LayerCommands {
     Object? position,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.newModel', <String, Object?>{
-    'item': item,
-    'path': path,
-    'name': name,
-    'time': time,
-    'index': index,
-    'position': position,
+    LayerNewModelKeys.item: item,
+    LayerNewModelKeys.path: path,
+    LayerNewModelKeys.name: name,
+    LayerNewModelKeys.time: time,
+    LayerNewModelKeys.index: index,
+    LayerNewModelKeys.position: position,
   }, extra: extra);
 
   /// Null Object.
@@ -2168,7 +2212,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.newNull',
-    <String, Object?>{'name': name},
+    <String, Object?>{LayerNewNullKeys.name: name},
     extra: extra,
   );
 
@@ -2183,7 +2227,7 @@ final class LayerCommands {
     Object? name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.newNull', <String, Object?>{
-    'name': name,
+    LayerNewNullKeys.name: name,
   }, extra: extra);
 
   /// New 3D Primitive.
@@ -2233,23 +2277,23 @@ final class LayerCommands {
     _engine,
     'layer.newPrimitive',
     <String, Object?>{
-      'kind': kind,
-      'name': name,
-      'width': width,
-      'height': height,
-      'depth': depth,
-      'radius': radius,
-      'tubeRadius': tubeRadius,
-      'segments': segments,
-      'rings': rings,
-      'position': position,
-      'baseColor': baseColor,
-      'metallic': metallic,
-      'roughness': roughness,
-      'emissive': emissive,
-      'castsShadows': castsShadows,
-      'acceptsShadows': acceptsShadows,
-      'acceptsLights': acceptsLights,
+      LayerNewPrimitiveKeys.kind: kind,
+      LayerNewPrimitiveKeys.name: name,
+      LayerNewPrimitiveKeys.width: width,
+      LayerNewPrimitiveKeys.height: height,
+      LayerNewPrimitiveKeys.depth: depth,
+      LayerNewPrimitiveKeys.radius: radius,
+      LayerNewPrimitiveKeys.tubeRadius: tubeRadius,
+      LayerNewPrimitiveKeys.segments: segments,
+      LayerNewPrimitiveKeys.rings: rings,
+      LayerNewPrimitiveKeys.position: position,
+      LayerNewPrimitiveKeys.baseColor: baseColor,
+      LayerNewPrimitiveKeys.metallic: metallic,
+      LayerNewPrimitiveKeys.roughness: roughness,
+      LayerNewPrimitiveKeys.emissive: emissive,
+      LayerNewPrimitiveKeys.castsShadows: castsShadows,
+      LayerNewPrimitiveKeys.acceptsShadows: acceptsShadows,
+      LayerNewPrimitiveKeys.acceptsLights: acceptsLights,
     },
     extra: extra,
   );
@@ -2297,23 +2341,23 @@ final class LayerCommands {
     Object? acceptsLights,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.newPrimitive', <String, Object?>{
-    'kind': kind,
-    'name': name,
-    'width': width,
-    'height': height,
-    'depth': depth,
-    'radius': radius,
-    'tubeRadius': tubeRadius,
-    'segments': segments,
-    'rings': rings,
-    'position': position,
-    'baseColor': baseColor,
-    'metallic': metallic,
-    'roughness': roughness,
-    'emissive': emissive,
-    'castsShadows': castsShadows,
-    'acceptsShadows': acceptsShadows,
-    'acceptsLights': acceptsLights,
+    LayerNewPrimitiveKeys.kind: kind,
+    LayerNewPrimitiveKeys.name: name,
+    LayerNewPrimitiveKeys.width: width,
+    LayerNewPrimitiveKeys.height: height,
+    LayerNewPrimitiveKeys.depth: depth,
+    LayerNewPrimitiveKeys.radius: radius,
+    LayerNewPrimitiveKeys.tubeRadius: tubeRadius,
+    LayerNewPrimitiveKeys.segments: segments,
+    LayerNewPrimitiveKeys.rings: rings,
+    LayerNewPrimitiveKeys.position: position,
+    LayerNewPrimitiveKeys.baseColor: baseColor,
+    LayerNewPrimitiveKeys.metallic: metallic,
+    LayerNewPrimitiveKeys.roughness: roughness,
+    LayerNewPrimitiveKeys.emissive: emissive,
+    LayerNewPrimitiveKeys.castsShadows: castsShadows,
+    LayerNewPrimitiveKeys.acceptsShadows: acceptsShadows,
+    LayerNewPrimitiveKeys.acceptsLights: acceptsLights,
   }, extra: extra);
 
   /// Shape Layer.
@@ -2355,19 +2399,19 @@ final class LayerCommands {
     _engine,
     'layer.newShape',
     <String, Object?>{
-      'kind': kind,
-      'name': name,
-      'size': size,
-      'fill': fill,
-      'fillType': fillType,
-      'fillBlend': fillBlend,
-      'fillOpacity': fillOpacity,
-      'stroke': stroke,
-      'strokeType': strokeType,
-      'strokeBlend': strokeBlend,
-      'strokeOpacity': strokeOpacity,
-      'strokeWidth': strokeWidth,
-      'position': position,
+      LayerNewShapeKeys.kind: kind,
+      LayerNewShapeKeys.name: name,
+      LayerNewShapeKeys.size: size,
+      LayerNewShapeKeys.fill: fill,
+      LayerNewShapeKeys.fillType: fillType,
+      LayerNewShapeKeys.fillBlend: fillBlend,
+      LayerNewShapeKeys.fillOpacity: fillOpacity,
+      LayerNewShapeKeys.stroke: stroke,
+      LayerNewShapeKeys.strokeType: strokeType,
+      LayerNewShapeKeys.strokeBlend: strokeBlend,
+      LayerNewShapeKeys.strokeOpacity: strokeOpacity,
+      LayerNewShapeKeys.strokeWidth: strokeWidth,
+      LayerNewShapeKeys.position: position,
     },
     extra: extra,
   );
@@ -2407,19 +2451,19 @@ final class LayerCommands {
     Object? position,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.newShape', <String, Object?>{
-    'kind': kind,
-    'name': name,
-    'size': size,
-    'fill': fill,
-    'fillType': fillType,
-    'fillBlend': fillBlend,
-    'fillOpacity': fillOpacity,
-    'stroke': stroke,
-    'strokeType': strokeType,
-    'strokeBlend': strokeBlend,
-    'strokeOpacity': strokeOpacity,
-    'strokeWidth': strokeWidth,
-    'position': position,
+    LayerNewShapeKeys.kind: kind,
+    LayerNewShapeKeys.name: name,
+    LayerNewShapeKeys.size: size,
+    LayerNewShapeKeys.fill: fill,
+    LayerNewShapeKeys.fillType: fillType,
+    LayerNewShapeKeys.fillBlend: fillBlend,
+    LayerNewShapeKeys.fillOpacity: fillOpacity,
+    LayerNewShapeKeys.stroke: stroke,
+    LayerNewShapeKeys.strokeType: strokeType,
+    LayerNewShapeKeys.strokeBlend: strokeBlend,
+    LayerNewShapeKeys.strokeOpacity: strokeOpacity,
+    LayerNewShapeKeys.strokeWidth: strokeWidth,
+    LayerNewShapeKeys.position: position,
   }, extra: extra);
 
   /// Solid.
@@ -2445,11 +2489,11 @@ final class LayerCommands {
     _engine,
     'layer.newSolid',
     <String, Object?>{
-      'name': name,
-      'color': color,
-      'width': width,
-      'height': height,
-      'pixelAspect': pixelAspect,
+      LayerNewSolidKeys.name: name,
+      LayerNewSolidKeys.color: color,
+      LayerNewSolidKeys.width: width,
+      LayerNewSolidKeys.height: height,
+      LayerNewSolidKeys.pixelAspect: pixelAspect,
     },
     extra: extra,
   );
@@ -2473,11 +2517,11 @@ final class LayerCommands {
     Object? pixelAspect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.newSolid', <String, Object?>{
-    'name': name,
-    'color': color,
-    'width': width,
-    'height': height,
-    'pixelAspect': pixelAspect,
+    LayerNewSolidKeys.name: name,
+    LayerNewSolidKeys.color: color,
+    LayerNewSolidKeys.width: width,
+    LayerNewSolidKeys.height: height,
+    LayerNewSolidKeys.pixelAspect: pixelAspect,
   }, extra: extra);
 
   /// Text.
@@ -2571,46 +2615,46 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.newText', <String, Object?>{
-        'text': text,
-        'name': name,
-        'position': position,
-        'box': box,
-        'vertical': vertical,
-        'edit': edit,
-        'font': font,
-        'style': style,
-        'size': size,
-        'fill': fill,
-        'stroke': stroke,
-        'applyFill': applyFill,
-        'applyStroke': applyStroke,
-        'strokeWidth': strokeWidth,
-        'tracking': tracking,
-        'leading': leading,
-        'baselineShift': baselineShift,
-        'hScale': hScale,
-        'vScale': vScale,
-        'tsume': tsume,
-        'fauxBold': fauxBold,
-        'fauxItalic': fauxItalic,
-        'allCaps': allCaps,
-        'smallCaps': smallCaps,
-        'baseline': baseline,
-        'superscript': superscript,
-        'subscript': subscript,
-        'kerning': kerning,
-        'ligatures': ligatures,
-        'justify': justify,
-        'indentLeft': indentLeft,
-        'indentRight': indentRight,
-        'indentFirst': indentFirst,
-        'spaceBefore': spaceBefore,
-        'spaceAfter': spaceAfter,
-        'direction': direction,
-        'composer': composer,
-        'hangingPunctuation': hangingPunctuation,
-        'strokeOverFill': strokeOverFill,
-        'lineJoin': lineJoin,
+        LayerNewTextKeys.text: text,
+        LayerNewTextKeys.name: name,
+        LayerNewTextKeys.position: position,
+        LayerNewTextKeys.box: box,
+        LayerNewTextKeys.vertical: vertical,
+        LayerNewTextKeys.edit: edit,
+        LayerNewTextKeys.font: font,
+        LayerNewTextKeys.style: style,
+        LayerNewTextKeys.size: size,
+        LayerNewTextKeys.fill: fill,
+        LayerNewTextKeys.stroke: stroke,
+        LayerNewTextKeys.applyFill: applyFill,
+        LayerNewTextKeys.applyStroke: applyStroke,
+        LayerNewTextKeys.strokeWidth: strokeWidth,
+        LayerNewTextKeys.tracking: tracking,
+        LayerNewTextKeys.leading: leading,
+        LayerNewTextKeys.baselineShift: baselineShift,
+        LayerNewTextKeys.hScale: hScale,
+        LayerNewTextKeys.vScale: vScale,
+        LayerNewTextKeys.tsume: tsume,
+        LayerNewTextKeys.fauxBold: fauxBold,
+        LayerNewTextKeys.fauxItalic: fauxItalic,
+        LayerNewTextKeys.allCaps: allCaps,
+        LayerNewTextKeys.smallCaps: smallCaps,
+        LayerNewTextKeys.baseline: baseline,
+        LayerNewTextKeys.superscript: superscript,
+        LayerNewTextKeys.subscript: subscript,
+        LayerNewTextKeys.kerning: kerning,
+        LayerNewTextKeys.ligatures: ligatures,
+        LayerNewTextKeys.justify: justify,
+        LayerNewTextKeys.indentLeft: indentLeft,
+        LayerNewTextKeys.indentRight: indentRight,
+        LayerNewTextKeys.indentFirst: indentFirst,
+        LayerNewTextKeys.spaceBefore: spaceBefore,
+        LayerNewTextKeys.spaceAfter: spaceAfter,
+        LayerNewTextKeys.direction: direction,
+        LayerNewTextKeys.composer: composer,
+        LayerNewTextKeys.hangingPunctuation: hangingPunctuation,
+        LayerNewTextKeys.strokeOverFill: strokeOverFill,
+        LayerNewTextKeys.lineJoin: lineJoin,
       }, extra: extra);
 
   /// Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -2702,46 +2746,46 @@ final class LayerCommands {
     Object? lineJoin,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.newText', <String, Object?>{
-    'text': text,
-    'name': name,
-    'position': position,
-    'box': box,
-    'vertical': vertical,
-    'edit': edit,
-    'font': font,
-    'style': style,
-    'size': size,
-    'fill': fill,
-    'stroke': stroke,
-    'applyFill': applyFill,
-    'applyStroke': applyStroke,
-    'strokeWidth': strokeWidth,
-    'tracking': tracking,
-    'leading': leading,
-    'baselineShift': baselineShift,
-    'hScale': hScale,
-    'vScale': vScale,
-    'tsume': tsume,
-    'fauxBold': fauxBold,
-    'fauxItalic': fauxItalic,
-    'allCaps': allCaps,
-    'smallCaps': smallCaps,
-    'baseline': baseline,
-    'superscript': superscript,
-    'subscript': subscript,
-    'kerning': kerning,
-    'ligatures': ligatures,
-    'justify': justify,
-    'indentLeft': indentLeft,
-    'indentRight': indentRight,
-    'indentFirst': indentFirst,
-    'spaceBefore': spaceBefore,
-    'spaceAfter': spaceAfter,
-    'direction': direction,
-    'composer': composer,
-    'hangingPunctuation': hangingPunctuation,
-    'strokeOverFill': strokeOverFill,
-    'lineJoin': lineJoin,
+    LayerNewTextKeys.text: text,
+    LayerNewTextKeys.name: name,
+    LayerNewTextKeys.position: position,
+    LayerNewTextKeys.box: box,
+    LayerNewTextKeys.vertical: vertical,
+    LayerNewTextKeys.edit: edit,
+    LayerNewTextKeys.font: font,
+    LayerNewTextKeys.style: style,
+    LayerNewTextKeys.size: size,
+    LayerNewTextKeys.fill: fill,
+    LayerNewTextKeys.stroke: stroke,
+    LayerNewTextKeys.applyFill: applyFill,
+    LayerNewTextKeys.applyStroke: applyStroke,
+    LayerNewTextKeys.strokeWidth: strokeWidth,
+    LayerNewTextKeys.tracking: tracking,
+    LayerNewTextKeys.leading: leading,
+    LayerNewTextKeys.baselineShift: baselineShift,
+    LayerNewTextKeys.hScale: hScale,
+    LayerNewTextKeys.vScale: vScale,
+    LayerNewTextKeys.tsume: tsume,
+    LayerNewTextKeys.fauxBold: fauxBold,
+    LayerNewTextKeys.fauxItalic: fauxItalic,
+    LayerNewTextKeys.allCaps: allCaps,
+    LayerNewTextKeys.smallCaps: smallCaps,
+    LayerNewTextKeys.baseline: baseline,
+    LayerNewTextKeys.superscript: superscript,
+    LayerNewTextKeys.subscript: subscript,
+    LayerNewTextKeys.kerning: kerning,
+    LayerNewTextKeys.ligatures: ligatures,
+    LayerNewTextKeys.justify: justify,
+    LayerNewTextKeys.indentLeft: indentLeft,
+    LayerNewTextKeys.indentRight: indentRight,
+    LayerNewTextKeys.indentFirst: indentFirst,
+    LayerNewTextKeys.spaceBefore: spaceBefore,
+    LayerNewTextKeys.spaceAfter: spaceAfter,
+    LayerNewTextKeys.direction: direction,
+    LayerNewTextKeys.composer: composer,
+    LayerNewTextKeys.hangingPunctuation: hangingPunctuation,
+    LayerNewTextKeys.strokeOverFill: strokeOverFill,
+    LayerNewTextKeys.lineJoin: lineJoin,
   }, extra: extra);
 
   /// Nudge Layers.
@@ -2762,10 +2806,10 @@ final class LayerCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'layer.nudge', <String, Object?>{
-    'x': x,
-    'y': y,
-    'layers': layers,
-    'merge': merge,
+    LayerNudgeKeys.x: x,
+    LayerNudgeKeys.y: y,
+    LayerNudgeKeys.layers: layers,
+    LayerNudgeKeys.merge: merge,
   }, extra: extra);
 
   /// Nudge Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -2785,10 +2829,10 @@ final class LayerCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.nudge', <String, Object?>{
-    'x': x,
-    'y': y,
-    'layers': layers,
-    'merge': merge,
+    LayerNudgeKeys.x: x,
+    LayerNudgeKeys.y: y,
+    LayerNudgeKeys.layers: layers,
+    LayerNudgeKeys.merge: merge,
   }, extra: extra);
 
   /// Open Layer.
@@ -2805,7 +2849,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.openLayer',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{LayerOpenLayerKeys.layer: layer},
     extra: extra,
   );
 
@@ -2820,7 +2864,7 @@ final class LayerCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.openLayer', <String, Object?>{
-    'layer': layer,
+    LayerOpenLayerKeys.layer: layer,
   }, extra: extra);
 
   /// Pre-compose.
@@ -2846,11 +2890,11 @@ final class LayerCommands {
     _engine,
     'layer.precompose',
     <String, Object?>{
-      'layers': layers,
-      'name': name,
-      'mode': mode,
-      'adjustDuration': adjustDuration,
-      'open': open,
+      LayerPrecomposeKeys.layers: layers,
+      LayerPrecomposeKeys.name: name,
+      LayerPrecomposeKeys.mode: mode,
+      LayerPrecomposeKeys.adjustDuration: adjustDuration,
+      LayerPrecomposeKeys.open: open,
     },
     extra: extra,
   );
@@ -2874,11 +2918,11 @@ final class LayerCommands {
     Object? open,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.precompose', <String, Object?>{
-    'layers': layers,
-    'name': name,
-    'mode': mode,
-    'adjustDuration': adjustDuration,
-    'open': open,
+    LayerPrecomposeKeys.layers: layers,
+    LayerPrecomposeKeys.name: name,
+    LayerPrecomposeKeys.mode: mode,
+    LayerPrecomposeKeys.adjustDuration: adjustDuration,
+    LayerPrecomposeKeys.open: open,
   }, extra: extra);
 
   /// Quality.
@@ -2894,12 +2938,11 @@ final class LayerCommands {
     Object? layers,
     required LayerQualityQuality quality,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'layer.quality',
-    <String, Object?>{'layers': layers, 'quality': quality},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'layer.quality', <String, Object?>{
+        LayerQualityKeys.layers: layers,
+        LayerQualityKeys.quality: quality,
+      }, extra: extra);
 
   /// Quality. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -2914,8 +2957,8 @@ final class LayerCommands {
     required LayerQualityQuality quality,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.quality', <String, Object?>{
-    'layers': layers,
-    'quality': quality,
+    LayerQualityKeys.layers: layers,
+    LayerQualityKeys.quality: quality,
   }, extra: extra);
 
   /// Quick Offset.
@@ -2939,10 +2982,10 @@ final class LayerCommands {
     _engine,
     'layer.quickOffset',
     <String, Object?>{
-      'delta': delta,
-      'layers': layers,
-      'merge': merge,
-      'fromStart': fromStart,
+      LayerQuickOffsetKeys.delta: delta,
+      LayerQuickOffsetKeys.layers: layers,
+      LayerQuickOffsetKeys.merge: merge,
+      LayerQuickOffsetKeys.fromStart: fromStart,
     },
     extra: extra,
   );
@@ -2964,10 +3007,10 @@ final class LayerCommands {
     bool? fromStart,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.quickOffset', <String, Object?>{
-    'delta': delta,
-    'layers': layers,
-    'merge': merge,
-    'fromStart': fromStart,
+    LayerQuickOffsetKeys.delta: delta,
+    LayerQuickOffsetKeys.layers: layers,
+    LayerQuickOffsetKeys.merge: merge,
+    LayerQuickOffsetKeys.fromStart: fromStart,
   }, extra: extra);
 
   /// Quick Set Anchor.
@@ -2986,7 +3029,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.quickSetAnchor',
-    <String, Object?>{'point': point, 'layers': layers},
+    <String, Object?>{
+      LayerQuickSetAnchorKeys.point: point,
+      LayerQuickSetAnchorKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -3003,8 +3049,8 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.quickSetAnchor', <String, Object?>{
-    'point': point,
-    'layers': layers,
+    LayerQuickSetAnchorKeys.point: point,
+    LayerQuickSetAnchorKeys.layers: layers,
   }, extra: extra);
 
   /// Rename.
@@ -3023,7 +3069,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.rename',
-    <String, Object?>{'layer': layer, 'name': name},
+    <String, Object?>{LayerRenameKeys.layer: layer, LayerRenameKeys.name: name},
     extra: extra,
   );
 
@@ -3040,8 +3086,8 @@ final class LayerCommands {
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.rename', <String, Object?>{
-    'layer': layer,
-    'name': name,
+    LayerRenameKeys.layer: layer,
+    LayerRenameKeys.name: name,
   }, extra: extra);
 
   /// Replace Layer Source.
@@ -3067,11 +3113,11 @@ final class LayerCommands {
     _engine,
     'layer.replaceSource',
     <String, Object?>{
-      'comp': comp,
-      'layers': layers,
-      'layer': layer,
-      'item': item,
-      'fixExpressions': fixExpressions,
+      LayerReplaceSourceKeys.comp: comp,
+      LayerReplaceSourceKeys.layers: layers,
+      LayerReplaceSourceKeys.layer: layer,
+      LayerReplaceSourceKeys.item: item,
+      LayerReplaceSourceKeys.fixExpressions: fixExpressions,
     },
     extra: extra,
   );
@@ -3095,11 +3141,11 @@ final class LayerCommands {
     bool? fixExpressions,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.replaceSource', <String, Object?>{
-    'comp': comp,
-    'layers': layers,
-    'layer': layer,
-    'item': item,
-    'fixExpressions': fixExpressions,
+    LayerReplaceSourceKeys.comp: comp,
+    LayerReplaceSourceKeys.layers: layers,
+    LayerReplaceSourceKeys.layer: layer,
+    LayerReplaceSourceKeys.item: item,
+    LayerReplaceSourceKeys.fixExpressions: fixExpressions,
   }, extra: extra);
 
   /// Reset Camera Pose at Current Time.
@@ -3123,10 +3169,10 @@ final class LayerCommands {
     _engine,
     'layer.resetCameraPose',
     <String, Object?>{
-      'layer': layer,
-      'comp': comp,
-      'time': time,
-      'frame': frame,
+      LayerResetCameraPoseKeys.layer: layer,
+      LayerResetCameraPoseKeys.comp: comp,
+      LayerResetCameraPoseKeys.time: time,
+      LayerResetCameraPoseKeys.frame: frame,
     },
     extra: extra,
   );
@@ -3148,10 +3194,10 @@ final class LayerCommands {
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.resetCameraPose', <String, Object?>{
-    'layer': layer,
-    'comp': comp,
-    'time': time,
-    'frame': frame,
+    LayerResetCameraPoseKeys.layer: layer,
+    LayerResetCameraPoseKeys.comp: comp,
+    LayerResetCameraPoseKeys.time: time,
+    LayerResetCameraPoseKeys.frame: frame,
   }, extra: extra);
 
   /// Reveal Expression Errors.
@@ -3168,7 +3214,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.revealExpressionErrors',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{LayerRevealExpressionErrorsKeys.comp: comp},
     extra: extra,
   );
 
@@ -3184,7 +3230,7 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'layer.revealExpressionErrors',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{LayerRevealExpressionErrorsKeys.comp: comp},
     extra: extra,
   );
 
@@ -3202,7 +3248,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.revealInFinder',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{LayerRevealInFinderKeys.layer: layer},
     extra: extra,
   );
 
@@ -3217,7 +3263,7 @@ final class LayerCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.revealInFinder', <String, Object?>{
-    'layer': layer,
+    LayerRevealInFinderKeys.layer: layer,
   }, extra: extra);
 
   /// Reveal Layer Source in Project.
@@ -3234,7 +3280,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.revealSource',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerRevealSourceKeys.layers: layers},
     extra: extra,
   );
 
@@ -3249,7 +3295,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.revealSource', <String, Object?>{
-    'layers': layers,
+    LayerRevealSourceKeys.layers: layers,
   }, extra: extra);
 
   /// Sampling.
@@ -3270,7 +3316,11 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.sampling',
-    <String, Object?>{'layers': layers, 'sampling': sampling, 'toggle': toggle},
+    <String, Object?>{
+      LayerSamplingKeys.layers: layers,
+      LayerSamplingKeys.sampling: sampling,
+      LayerSamplingKeys.toggle: toggle,
+    },
     extra: extra,
   );
 
@@ -3289,9 +3339,9 @@ final class LayerCommands {
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.sampling', <String, Object?>{
-    'layers': layers,
-    'sampling': sampling,
-    'toggle': toggle,
+    LayerSamplingKeys.layers: layers,
+    LayerSamplingKeys.sampling: sampling,
+    LayerSamplingKeys.toggle: toggle,
   }, extra: extra);
 
   /// Scene Edit Detection.
@@ -3315,10 +3365,10 @@ final class LayerCommands {
     _engine,
     'layer.sceneEditDetection',
     <String, Object?>{
-      'layer': layer,
-      'mode': mode,
-      'threshold': threshold,
-      'wait': wait,
+      LayerSceneEditDetectionKeys.layer: layer,
+      LayerSceneEditDetectionKeys.mode: mode,
+      LayerSceneEditDetectionKeys.threshold: threshold,
+      LayerSceneEditDetectionKeys.wait: wait,
     },
     extra: extra,
   );
@@ -3341,10 +3391,10 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.step('layer.sceneEditDetection', <String, Object?>{
-        'layer': layer,
-        'mode': mode,
-        'threshold': threshold,
-        'wait': wait,
+        LayerSceneEditDetectionKeys.layer: layer,
+        LayerSceneEditDetectionKeys.mode: mode,
+        LayerSceneEditDetectionKeys.threshold: threshold,
+        LayerSceneEditDetectionKeys.wait: wait,
       }, extra: extra);
 
   /// Select Layers.
@@ -3362,12 +3412,12 @@ final class LayerCommands {
     Object? add,
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'layer.select',
-    <String, Object?>{'layers': layers, 'add': add, 'toggle': toggle},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'layer.select', <String, Object?>{
+        LayerSelectKeys.layers: layers,
+        LayerSelectKeys.add: add,
+        LayerSelectKeys.toggle: toggle,
+      }, extra: extra);
 
   /// Select Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -3384,9 +3434,9 @@ final class LayerCommands {
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.select', <String, Object?>{
-    'layers': layers,
-    'add': add,
-    'toggle': toggle,
+    LayerSelectKeys.layers: layers,
+    LayerSelectKeys.add: add,
+    LayerSelectKeys.toggle: toggle,
   }, extra: extra);
 
   /// Select Next Layer.
@@ -3403,7 +3453,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.selectNext',
-    <String, Object?>{'add': add},
+    <String, Object?>{LayerSelectNextKeys.add: add},
     extra: extra,
   );
 
@@ -3418,7 +3468,7 @@ final class LayerCommands {
     Object? add,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.selectNext', <String, Object?>{
-    'add': add,
+    LayerSelectNextKeys.add: add,
   }, extra: extra);
 
   /// Select Previous Layer.
@@ -3435,7 +3485,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.selectPrevious',
-    <String, Object?>{'add': add},
+    <String, Object?>{LayerSelectPreviousKeys.add: add},
     extra: extra,
   );
 
@@ -3450,7 +3500,7 @@ final class LayerCommands {
     Object? add,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.selectPrevious', <String, Object?>{
-    'add': add,
+    LayerSelectPreviousKeys.add: add,
   }, extra: extra);
 
   /// Sequence Layers.
@@ -3474,10 +3524,10 @@ final class LayerCommands {
     _engine,
     'layer.sequence',
     <String, Object?>{
-      'layers': layers,
-      'overlap': overlap,
-      'duration': duration,
-      'transition': transition,
+      LayerSequenceKeys.layers: layers,
+      LayerSequenceKeys.overlap: overlap,
+      LayerSequenceKeys.duration: duration,
+      LayerSequenceKeys.transition: transition,
     },
     extra: extra,
   );
@@ -3499,10 +3549,10 @@ final class LayerCommands {
     LayerSequenceTransition? transition,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.sequence', <String, Object?>{
-    'layers': layers,
-    'overlap': overlap,
-    'duration': duration,
-    'transition': transition,
+    LayerSequenceKeys.layers: layers,
+    LayerSequenceKeys.overlap: overlap,
+    LayerSequenceKeys.duration: duration,
+    LayerSequenceKeys.transition: transition,
   }, extra: extra);
 
   /// Blending Mode.
@@ -3523,7 +3573,11 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.setBlendMode',
-    <String, Object?>{'layers': layers, 'mode': mode, 'step': step},
+    <String, Object?>{
+      LayerSetBlendModeKeys.layers: layers,
+      LayerSetBlendModeKeys.mode: mode,
+      LayerSetBlendModeKeys.step: step,
+    },
     extra: extra,
   );
 
@@ -3542,9 +3596,9 @@ final class LayerCommands {
     Object? step,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.setBlendMode', <String, Object?>{
-    'layers': layers,
-    'mode': mode,
-    'step': step,
+    LayerSetBlendModeKeys.layers: layers,
+    LayerSetBlendModeKeys.mode: mode,
+    LayerSetBlendModeKeys.step: step,
   }, extra: extra);
 
   /// Layer Comment.
@@ -3563,7 +3617,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.setComment',
-    <String, Object?>{'layers': layers, 'comment': comment},
+    <String, Object?>{
+      LayerSetCommentKeys.layers: layers,
+      LayerSetCommentKeys.comment: comment,
+    },
     extra: extra,
   );
 
@@ -3580,8 +3637,8 @@ final class LayerCommands {
     required Object comment,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.setComment', <String, Object?>{
-    'layers': layers,
-    'comment': comment,
+    LayerSetCommentKeys.layers: layers,
+    LayerSetCommentKeys.comment: comment,
   }, extra: extra);
 
   /// Mask Mode.
@@ -3603,10 +3660,10 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.setMask', <String, Object?>{
-        'layer': layer,
-        'mask': mask,
-        'mode': mode,
-        'inverted': inverted,
+        LayerSetMaskKeys.layer: layer,
+        LayerSetMaskKeys.mask: mask,
+        LayerSetMaskKeys.mode: mode,
+        LayerSetMaskKeys.inverted: inverted,
       }, extra: extra);
 
   /// Mask Mode. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -3626,10 +3683,10 @@ final class LayerCommands {
     Object? inverted,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.setMask', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'mode': mode,
-    'inverted': inverted,
+    LayerSetMaskKeys.layer: layer,
+    LayerSetMaskKeys.mask: mask,
+    LayerSetMaskKeys.mode: mode,
+    LayerSetMaskKeys.inverted: inverted,
   }, extra: extra);
 
   /// Parent.
@@ -3651,9 +3708,9 @@ final class LayerCommands {
     _engine,
     'layer.setParent',
     <String, Object?>{
-      'layers': layers,
-      'parent': parent,
-      'compensate': compensate,
+      LayerSetParentKeys.layers: layers,
+      LayerSetParentKeys.parent: parent,
+      LayerSetParentKeys.compensate: compensate,
     },
     extra: extra,
   );
@@ -3673,9 +3730,9 @@ final class LayerCommands {
     bool? compensate,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.setParent', <String, Object?>{
-    'layers': layers,
-    'parent': parent,
-    'compensate': compensate,
+    LayerSetParentKeys.layers: layers,
+    LayerSetParentKeys.parent: parent,
+    LayerSetParentKeys.compensate: compensate,
   }, extra: extra);
 
   /// Layer Switch.
@@ -3701,11 +3758,11 @@ final class LayerCommands {
     _engine,
     'layer.setSwitch',
     <String, Object?>{
-      'layers': layers,
-      'switch': switch_,
-      'value': value,
-      'merge': merge,
-      'others': others,
+      LayerSetSwitchKeys.layers: layers,
+      LayerSetSwitchKeys.switch_: switch_,
+      LayerSetSwitchKeys.value: value,
+      LayerSetSwitchKeys.merge: merge,
+      LayerSetSwitchKeys.others: others,
     },
     extra: extra,
   );
@@ -3729,11 +3786,11 @@ final class LayerCommands {
     Object? others,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.setSwitch', <String, Object?>{
-    'layers': layers,
-    'switch': switch_,
-    'value': value,
-    'merge': merge,
-    'others': others,
+    LayerSetSwitchKeys.layers: layers,
+    LayerSetSwitchKeys.switch_: switch_,
+    LayerSetSwitchKeys.value: value,
+    LayerSetSwitchKeys.merge: merge,
+    LayerSetSwitchKeys.others: others,
   }, extra: extra);
 
   /// Edit Text.
@@ -3895,80 +3952,80 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.setText', <String, Object?>{
-        'layer': layer,
-        'selected': selected,
-        'layers': layers,
-        'range': range,
-        'text': text,
-        'font': font,
-        'style': style,
-        'size': size,
-        'fill': fill,
-        'stroke': stroke,
-        'applyFill': applyFill,
-        'applyStroke': applyStroke,
-        'strokeWidth': strokeWidth,
-        'tracking': tracking,
-        'leading': leading,
-        'baselineShift': baselineShift,
-        'hScale': hScale,
-        'vScale': vScale,
-        'tsume': tsume,
-        'fauxBold': fauxBold,
-        'fauxItalic': fauxItalic,
-        'allCaps': allCaps,
-        'smallCaps': smallCaps,
-        'baseline': baseline,
-        'superscript': superscript,
-        'subscript': subscript,
-        'kerning': kerning,
-        'ligatures': ligatures,
-        'discretionaryLigatures': discretionaryLigatures,
-        'contextualAlternates': contextualAlternates,
-        'stylisticAlternates': stylisticAlternates,
-        'stylisticSets': stylisticSets,
-        'ss01': ss01,
-        'ss02': ss02,
-        'ss03': ss03,
-        'ss04': ss04,
-        'ss05': ss05,
-        'ss06': ss06,
-        'ss07': ss07,
-        'ss08': ss08,
-        'ss09': ss09,
-        'ss10': ss10,
-        'ss11': ss11,
-        'ss12': ss12,
-        'ss13': ss13,
-        'ss14': ss14,
-        'ss15': ss15,
-        'ss16': ss16,
-        'ss17': ss17,
-        'ss18': ss18,
-        'ss19': ss19,
-        'ss20': ss20,
-        'swash': swash,
-        'titling': titling,
-        'ordinals': ordinals,
-        'fractions': fractions,
-        'allSmallCaps': allSmallCaps,
-        'figureStyle': figureStyle,
-        'figureWidth': figureWidth,
-        'figures': figures,
-        'variations': variations,
-        'justify': justify,
-        'indentLeft': indentLeft,
-        'indentRight': indentRight,
-        'indentFirst': indentFirst,
-        'spaceBefore': spaceBefore,
-        'spaceAfter': spaceAfter,
-        'direction': direction,
-        'composer': composer,
-        'hangingPunctuation': hangingPunctuation,
-        'strokeOverFill': strokeOverFill,
-        'lineJoin': lineJoin,
-        'box': box,
-        'vertical': vertical,
+        LayerSetTextKeys.layer: layer,
+        LayerSetTextKeys.selected: selected,
+        LayerSetTextKeys.layers: layers,
+        LayerSetTextKeys.range: range,
+        LayerSetTextKeys.text: text,
+        LayerSetTextKeys.font: font,
+        LayerSetTextKeys.style: style,
+        LayerSetTextKeys.size: size,
+        LayerSetTextKeys.fill: fill,
+        LayerSetTextKeys.stroke: stroke,
+        LayerSetTextKeys.applyFill: applyFill,
+        LayerSetTextKeys.applyStroke: applyStroke,
+        LayerSetTextKeys.strokeWidth: strokeWidth,
+        LayerSetTextKeys.tracking: tracking,
+        LayerSetTextKeys.leading: leading,
+        LayerSetTextKeys.baselineShift: baselineShift,
+        LayerSetTextKeys.hScale: hScale,
+        LayerSetTextKeys.vScale: vScale,
+        LayerSetTextKeys.tsume: tsume,
+        LayerSetTextKeys.fauxBold: fauxBold,
+        LayerSetTextKeys.fauxItalic: fauxItalic,
+        LayerSetTextKeys.allCaps: allCaps,
+        LayerSetTextKeys.smallCaps: smallCaps,
+        LayerSetTextKeys.baseline: baseline,
+        LayerSetTextKeys.superscript: superscript,
+        LayerSetTextKeys.subscript: subscript,
+        LayerSetTextKeys.kerning: kerning,
+        LayerSetTextKeys.ligatures: ligatures,
+        LayerSetTextKeys.discretionaryLigatures: discretionaryLigatures,
+        LayerSetTextKeys.contextualAlternates: contextualAlternates,
+        LayerSetTextKeys.stylisticAlternates: stylisticAlternates,
+        LayerSetTextKeys.stylisticSets: stylisticSets,
+        LayerSetTextKeys.ss01: ss01,
+        LayerSetTextKeys.ss02: ss02,
+        LayerSetTextKeys.ss03: ss03,
+        LayerSetTextKeys.ss04: ss04,
+        LayerSetTextKeys.ss05: ss05,
+        LayerSetTextKeys.ss06: ss06,
+        LayerSetTextKeys.ss07: ss07,
+        LayerSetTextKeys.ss08: ss08,
+        LayerSetTextKeys.ss09: ss09,
+        LayerSetTextKeys.ss10: ss10,
+        LayerSetTextKeys.ss11: ss11,
+        LayerSetTextKeys.ss12: ss12,
+        LayerSetTextKeys.ss13: ss13,
+        LayerSetTextKeys.ss14: ss14,
+        LayerSetTextKeys.ss15: ss15,
+        LayerSetTextKeys.ss16: ss16,
+        LayerSetTextKeys.ss17: ss17,
+        LayerSetTextKeys.ss18: ss18,
+        LayerSetTextKeys.ss19: ss19,
+        LayerSetTextKeys.ss20: ss20,
+        LayerSetTextKeys.swash: swash,
+        LayerSetTextKeys.titling: titling,
+        LayerSetTextKeys.ordinals: ordinals,
+        LayerSetTextKeys.fractions: fractions,
+        LayerSetTextKeys.allSmallCaps: allSmallCaps,
+        LayerSetTextKeys.figureStyle: figureStyle,
+        LayerSetTextKeys.figureWidth: figureWidth,
+        LayerSetTextKeys.figures: figures,
+        LayerSetTextKeys.variations: variations,
+        LayerSetTextKeys.justify: justify,
+        LayerSetTextKeys.indentLeft: indentLeft,
+        LayerSetTextKeys.indentRight: indentRight,
+        LayerSetTextKeys.indentFirst: indentFirst,
+        LayerSetTextKeys.spaceBefore: spaceBefore,
+        LayerSetTextKeys.spaceAfter: spaceAfter,
+        LayerSetTextKeys.direction: direction,
+        LayerSetTextKeys.composer: composer,
+        LayerSetTextKeys.hangingPunctuation: hangingPunctuation,
+        LayerSetTextKeys.strokeOverFill: strokeOverFill,
+        LayerSetTextKeys.lineJoin: lineJoin,
+        LayerSetTextKeys.box: box,
+        LayerSetTextKeys.vertical: vertical,
       }, extra: extra);
 
   /// Edit Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -4128,80 +4185,80 @@ final class LayerCommands {
     Object? vertical,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.setText', <String, Object?>{
-    'layer': layer,
-    'selected': selected,
-    'layers': layers,
-    'range': range,
-    'text': text,
-    'font': font,
-    'style': style,
-    'size': size,
-    'fill': fill,
-    'stroke': stroke,
-    'applyFill': applyFill,
-    'applyStroke': applyStroke,
-    'strokeWidth': strokeWidth,
-    'tracking': tracking,
-    'leading': leading,
-    'baselineShift': baselineShift,
-    'hScale': hScale,
-    'vScale': vScale,
-    'tsume': tsume,
-    'fauxBold': fauxBold,
-    'fauxItalic': fauxItalic,
-    'allCaps': allCaps,
-    'smallCaps': smallCaps,
-    'baseline': baseline,
-    'superscript': superscript,
-    'subscript': subscript,
-    'kerning': kerning,
-    'ligatures': ligatures,
-    'discretionaryLigatures': discretionaryLigatures,
-    'contextualAlternates': contextualAlternates,
-    'stylisticAlternates': stylisticAlternates,
-    'stylisticSets': stylisticSets,
-    'ss01': ss01,
-    'ss02': ss02,
-    'ss03': ss03,
-    'ss04': ss04,
-    'ss05': ss05,
-    'ss06': ss06,
-    'ss07': ss07,
-    'ss08': ss08,
-    'ss09': ss09,
-    'ss10': ss10,
-    'ss11': ss11,
-    'ss12': ss12,
-    'ss13': ss13,
-    'ss14': ss14,
-    'ss15': ss15,
-    'ss16': ss16,
-    'ss17': ss17,
-    'ss18': ss18,
-    'ss19': ss19,
-    'ss20': ss20,
-    'swash': swash,
-    'titling': titling,
-    'ordinals': ordinals,
-    'fractions': fractions,
-    'allSmallCaps': allSmallCaps,
-    'figureStyle': figureStyle,
-    'figureWidth': figureWidth,
-    'figures': figures,
-    'variations': variations,
-    'justify': justify,
-    'indentLeft': indentLeft,
-    'indentRight': indentRight,
-    'indentFirst': indentFirst,
-    'spaceBefore': spaceBefore,
-    'spaceAfter': spaceAfter,
-    'direction': direction,
-    'composer': composer,
-    'hangingPunctuation': hangingPunctuation,
-    'strokeOverFill': strokeOverFill,
-    'lineJoin': lineJoin,
-    'box': box,
-    'vertical': vertical,
+    LayerSetTextKeys.layer: layer,
+    LayerSetTextKeys.selected: selected,
+    LayerSetTextKeys.layers: layers,
+    LayerSetTextKeys.range: range,
+    LayerSetTextKeys.text: text,
+    LayerSetTextKeys.font: font,
+    LayerSetTextKeys.style: style,
+    LayerSetTextKeys.size: size,
+    LayerSetTextKeys.fill: fill,
+    LayerSetTextKeys.stroke: stroke,
+    LayerSetTextKeys.applyFill: applyFill,
+    LayerSetTextKeys.applyStroke: applyStroke,
+    LayerSetTextKeys.strokeWidth: strokeWidth,
+    LayerSetTextKeys.tracking: tracking,
+    LayerSetTextKeys.leading: leading,
+    LayerSetTextKeys.baselineShift: baselineShift,
+    LayerSetTextKeys.hScale: hScale,
+    LayerSetTextKeys.vScale: vScale,
+    LayerSetTextKeys.tsume: tsume,
+    LayerSetTextKeys.fauxBold: fauxBold,
+    LayerSetTextKeys.fauxItalic: fauxItalic,
+    LayerSetTextKeys.allCaps: allCaps,
+    LayerSetTextKeys.smallCaps: smallCaps,
+    LayerSetTextKeys.baseline: baseline,
+    LayerSetTextKeys.superscript: superscript,
+    LayerSetTextKeys.subscript: subscript,
+    LayerSetTextKeys.kerning: kerning,
+    LayerSetTextKeys.ligatures: ligatures,
+    LayerSetTextKeys.discretionaryLigatures: discretionaryLigatures,
+    LayerSetTextKeys.contextualAlternates: contextualAlternates,
+    LayerSetTextKeys.stylisticAlternates: stylisticAlternates,
+    LayerSetTextKeys.stylisticSets: stylisticSets,
+    LayerSetTextKeys.ss01: ss01,
+    LayerSetTextKeys.ss02: ss02,
+    LayerSetTextKeys.ss03: ss03,
+    LayerSetTextKeys.ss04: ss04,
+    LayerSetTextKeys.ss05: ss05,
+    LayerSetTextKeys.ss06: ss06,
+    LayerSetTextKeys.ss07: ss07,
+    LayerSetTextKeys.ss08: ss08,
+    LayerSetTextKeys.ss09: ss09,
+    LayerSetTextKeys.ss10: ss10,
+    LayerSetTextKeys.ss11: ss11,
+    LayerSetTextKeys.ss12: ss12,
+    LayerSetTextKeys.ss13: ss13,
+    LayerSetTextKeys.ss14: ss14,
+    LayerSetTextKeys.ss15: ss15,
+    LayerSetTextKeys.ss16: ss16,
+    LayerSetTextKeys.ss17: ss17,
+    LayerSetTextKeys.ss18: ss18,
+    LayerSetTextKeys.ss19: ss19,
+    LayerSetTextKeys.ss20: ss20,
+    LayerSetTextKeys.swash: swash,
+    LayerSetTextKeys.titling: titling,
+    LayerSetTextKeys.ordinals: ordinals,
+    LayerSetTextKeys.fractions: fractions,
+    LayerSetTextKeys.allSmallCaps: allSmallCaps,
+    LayerSetTextKeys.figureStyle: figureStyle,
+    LayerSetTextKeys.figureWidth: figureWidth,
+    LayerSetTextKeys.figures: figures,
+    LayerSetTextKeys.variations: variations,
+    LayerSetTextKeys.justify: justify,
+    LayerSetTextKeys.indentLeft: indentLeft,
+    LayerSetTextKeys.indentRight: indentRight,
+    LayerSetTextKeys.indentFirst: indentFirst,
+    LayerSetTextKeys.spaceBefore: spaceBefore,
+    LayerSetTextKeys.spaceAfter: spaceAfter,
+    LayerSetTextKeys.direction: direction,
+    LayerSetTextKeys.composer: composer,
+    LayerSetTextKeys.hangingPunctuation: hangingPunctuation,
+    LayerSetTextKeys.strokeOverFill: strokeOverFill,
+    LayerSetTextKeys.lineJoin: lineJoin,
+    LayerSetTextKeys.box: box,
+    LayerSetTextKeys.vertical: vertical,
   }, extra: extra);
 
   /// Track Matte.
@@ -4225,10 +4282,10 @@ final class LayerCommands {
     _engine,
     'layer.setTrackMatte',
     <String, Object?>{
-      'layers': layers,
-      'layer': layer,
-      'matte': matte,
-      'kind': kind,
+      LayerSetTrackMatteKeys.layers: layers,
+      LayerSetTrackMatteKeys.layer: layer,
+      LayerSetTrackMatteKeys.matte: matte,
+      LayerSetTrackMatteKeys.kind: kind,
     },
     extra: extra,
   );
@@ -4250,10 +4307,10 @@ final class LayerCommands {
     LayerSetTrackMatteKind? kind,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.setTrackMatte', <String, Object?>{
-    'layers': layers,
-    'layer': layer,
-    'matte': matte,
-    'kind': kind,
+    LayerSetTrackMatteKeys.layers: layers,
+    LayerSetTrackMatteKeys.layer: layer,
+    LayerSetTrackMatteKeys.matte: matte,
+    LayerSetTrackMatteKeys.kind: kind,
   }, extra: extra);
 
   /// Transform Value.
@@ -4274,7 +4331,11 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.setTransform',
-    <String, Object?>{'layers': layers, 'prop': prop, 'value': value},
+    <String, Object?>{
+      LayerSetTransformKeys.layers: layers,
+      LayerSetTransformKeys.prop: prop,
+      LayerSetTransformKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -4293,9 +4354,9 @@ final class LayerCommands {
     required Object value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.setTransform', <String, Object?>{
-    'layers': layers,
-    'prop': prop,
-    'value': value,
+    LayerSetTransformKeys.layers: layers,
+    LayerSetTransformKeys.prop: prop,
+    LayerSetTransformKeys.value: value,
   }, extra: extra);
 
   /// Layer Settings.
@@ -4325,13 +4386,13 @@ final class LayerCommands {
     _engine,
     'layer.settings',
     <String, Object?>{
-      'layer': layer,
-      'name': name,
-      'color': color,
-      'width': width,
-      'height': height,
-      'pixelAspect': pixelAspect,
-      'affectAll': affectAll,
+      LayerSettingsKeys.layer: layer,
+      LayerSettingsKeys.name: name,
+      LayerSettingsKeys.color: color,
+      LayerSettingsKeys.width: width,
+      LayerSettingsKeys.height: height,
+      LayerSettingsKeys.pixelAspect: pixelAspect,
+      LayerSettingsKeys.affectAll: affectAll,
     },
     extra: extra,
   );
@@ -4359,13 +4420,13 @@ final class LayerCommands {
     bool? affectAll,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.settings', <String, Object?>{
-    'layer': layer,
-    'name': name,
-    'color': color,
-    'width': width,
-    'height': height,
-    'pixelAspect': pixelAspect,
-    'affectAll': affectAll,
+    LayerSettingsKeys.layer: layer,
+    LayerSettingsKeys.name: name,
+    LayerSettingsKeys.color: color,
+    LayerSettingsKeys.width: width,
+    LayerSettingsKeys.height: height,
+    LayerSettingsKeys.pixelAspect: pixelAspect,
+    LayerSettingsKeys.affectAll: affectAll,
   }, extra: extra);
 
   /// Show All Video.
@@ -4382,7 +4443,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.showAllVideo',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{LayerShowAllVideoKeys.comp: comp},
     extra: extra,
   );
 
@@ -4397,7 +4458,7 @@ final class LayerCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.showAllVideo', <String, Object?>{
-    'comp': comp,
+    LayerShowAllVideoKeys.comp: comp,
   }, extra: extra);
 
   /// Slip Edit.
@@ -4418,10 +4479,10 @@ final class LayerCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'layer.slip', <String, Object?>{
-    'layers': layers,
-    'delta': delta,
-    'frames': frames,
-    'merge': merge,
+    LayerSlipKeys.layers: layers,
+    LayerSlipKeys.delta: delta,
+    LayerSlipKeys.frames: frames,
+    LayerSlipKeys.merge: merge,
   }, extra: extra);
 
   /// Slip Edit. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -4441,10 +4502,10 @@ final class LayerCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.slip', <String, Object?>{
-    'layers': layers,
-    'delta': delta,
-    'frames': frames,
-    'merge': merge,
+    LayerSlipKeys.layers: layers,
+    LayerSlipKeys.delta: delta,
+    LayerSlipKeys.frames: frames,
+    LayerSlipKeys.merge: merge,
   }, extra: extra);
 
   /// Slip Edit 1 Frame Earlier.
@@ -4461,7 +4522,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.slipBack',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerSlipBackKeys.layers: layers},
     extra: extra,
   );
 
@@ -4476,7 +4537,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.slipBack', <String, Object?>{
-    'layers': layers,
+    LayerSlipBackKeys.layers: layers,
   }, extra: extra);
 
   /// Slip Edit 1 Frame Later.
@@ -4493,7 +4554,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.slipForward',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerSlipForwardKeys.layers: layers},
     extra: extra,
   );
 
@@ -4508,7 +4569,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.slipForward', <String, Object?>{
-    'layers': layers,
+    LayerSlipForwardKeys.layers: layers,
   }, extra: extra);
 
   /// Stretch Layer In Point to Current Time.
@@ -4525,7 +4586,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.stretchInToTime',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStretchInToTimeKeys.layers: layers},
     extra: extra,
   );
 
@@ -4540,7 +4601,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.stretchInToTime', <String, Object?>{
-    'layers': layers,
+    LayerStretchInToTimeKeys.layers: layers,
   }, extra: extra);
 
   /// Stretch Layer Out Point to Current Time.
@@ -4557,7 +4618,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.stretchOutToTime',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStretchOutToTimeKeys.layers: layers},
     extra: extra,
   );
 
@@ -4572,7 +4633,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.stretchOutToTime', <String, Object?>{
-    'layers': layers,
+    LayerStretchOutToTimeKeys.layers: layers,
   }, extra: extra);
 
   /// Time-Reverse Layer.
@@ -4589,7 +4650,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.timeReverse',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerTimeReverseKeys.layers: layers},
     extra: extra,
   );
 
@@ -4604,7 +4665,7 @@ final class LayerCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.timeReverse', <String, Object?>{
-    'layers': layers,
+    LayerTimeReverseKeys.layers: layers,
   }, extra: extra);
 
   /// Time Stretch.
@@ -4630,11 +4691,11 @@ final class LayerCommands {
     _engine,
     'layer.timeStretch',
     <String, Object?>{
-      'layers': layers,
-      'percent': percent,
-      'duration': duration,
-      'hold': hold,
-      'op': op,
+      LayerTimeStretchKeys.layers: layers,
+      LayerTimeStretchKeys.percent: percent,
+      LayerTimeStretchKeys.duration: duration,
+      LayerTimeStretchKeys.hold: hold,
+      LayerTimeStretchKeys.op: op,
     },
     extra: extra,
   );
@@ -4658,11 +4719,11 @@ final class LayerCommands {
     Object? op,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.timeStretch', <String, Object?>{
-    'layers': layers,
-    'percent': percent,
-    'duration': duration,
-    'hold': hold,
-    'op': op,
+    LayerTimeStretchKeys.layers: layers,
+    LayerTimeStretchKeys.percent: percent,
+    LayerTimeStretchKeys.duration: duration,
+    LayerTimeStretchKeys.hold: hold,
+    LayerTimeStretchKeys.op: op,
   }, extra: extra);
 
   /// Layer Timing.
@@ -4694,15 +4755,15 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.timing', <String, Object?>{
-        'layers': layers,
-        'op': op,
-        'delta': delta,
-        'start': start,
-        'in': in_,
-        'out': out,
-        'inDelta': inDelta,
-        'outDelta': outDelta,
-        'merge': merge,
+        LayerTimingKeys.layers: layers,
+        LayerTimingKeys.op: op,
+        LayerTimingKeys.delta: delta,
+        LayerTimingKeys.start: start,
+        LayerTimingKeys.in_: in_,
+        LayerTimingKeys.out: out,
+        LayerTimingKeys.inDelta: inDelta,
+        LayerTimingKeys.outDelta: outDelta,
+        LayerTimingKeys.merge: merge,
       }, extra: extra);
 
   /// Layer Timing. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -4732,15 +4793,15 @@ final class LayerCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.timing', <String, Object?>{
-    'layers': layers,
-    'op': op,
-    'delta': delta,
-    'start': start,
-    'in': in_,
-    'out': out,
-    'inDelta': inDelta,
-    'outDelta': outDelta,
-    'merge': merge,
+    LayerTimingKeys.layers: layers,
+    LayerTimingKeys.op: op,
+    LayerTimingKeys.delta: delta,
+    LayerTimingKeys.start: start,
+    LayerTimingKeys.in_: in_,
+    LayerTimingKeys.out: out,
+    LayerTimingKeys.inDelta: inDelta,
+    LayerTimingKeys.outDelta: outDelta,
+    LayerTimingKeys.merge: merge,
   }, extra: extra);
 
   /// Track Matte.
@@ -4759,7 +4820,10 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.trackMatte',
-    <String, Object?>{'layers': layers, 'op': op},
+    <String, Object?>{
+      LayerTrackMatteKeys.layers: layers,
+      LayerTrackMatteKeys.op: op,
+    },
     extra: extra,
   );
 
@@ -4776,8 +4840,8 @@ final class LayerCommands {
     required LayerTrackMatteOp op,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.trackMatte', <String, Object?>{
-    'layers': layers,
-    'op': op,
+    LayerTrackMatteKeys.layers: layers,
+    LayerTrackMatteKeys.op: op,
   }, extra: extra);
 
   /// Transform.
@@ -4803,11 +4867,11 @@ final class LayerCommands {
     _engine,
     'layer.transform',
     <String, Object?>{
-      'layer': layer,
-      'layers': layers,
-      'op': op,
-      'delta': delta,
-      'merge': merge,
+      LayerTransformKeys.layer: layer,
+      LayerTransformKeys.layers: layers,
+      LayerTransformKeys.op: op,
+      LayerTransformKeys.delta: delta,
+      LayerTransformKeys.merge: merge,
     },
     extra: extra,
   );
@@ -4831,11 +4895,11 @@ final class LayerCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.transform', <String, Object?>{
-    'layer': layer,
-    'layers': layers,
-    'op': op,
-    'delta': delta,
-    'merge': merge,
+    LayerTransformKeys.layer: layer,
+    LayerTransformKeys.layers: layers,
+    LayerTransformKeys.op: op,
+    LayerTransformKeys.delta: delta,
+    LayerTransformKeys.merge: merge,
   }, extra: extra);
 
   /// Layer Property Tree.
@@ -4856,10 +4920,10 @@ final class LayerCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'layer.tree', <String, Object?>{
-    'layer': layer,
-    'comp': comp,
-    'depth': depth,
-    'time': time,
+    LayerTreeKeys.layer: layer,
+    LayerTreeKeys.comp: comp,
+    LayerTreeKeys.depth: depth,
+    LayerTreeKeys.time: time,
   }, extra: extra);
 
   /// Layer Property Tree. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -4879,10 +4943,10 @@ final class LayerCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.tree', <String, Object?>{
-    'layer': layer,
-    'comp': comp,
-    'depth': depth,
-    'time': time,
+    LayerTreeKeys.layer: layer,
+    LayerTreeKeys.comp: comp,
+    LayerTreeKeys.depth: depth,
+    LayerTreeKeys.time: time,
   }, extra: extra);
 
   /// Unlock All Layers.
@@ -4899,7 +4963,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.unlockAll',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{LayerUnlockAllKeys.comp: comp},
     extra: extra,
   );
 
@@ -4914,7 +4978,7 @@ final class LayerCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.unlockAll', <String, Object?>{
-    'comp': comp,
+    LayerUnlockAllKeys.comp: comp,
   }, extra: extra);
 
   /// Un-precompose.
@@ -4935,7 +4999,11 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.unprecompose',
-    <String, Object?>{'layer': layer, 'force': force, 'dryRun': dryRun},
+    <String, Object?>{
+      LayerUnprecomposeKeys.layer: layer,
+      LayerUnprecomposeKeys.force: force,
+      LayerUnprecomposeKeys.dryRun: dryRun,
+    },
     extra: extra,
   );
 
@@ -4954,9 +5022,9 @@ final class LayerCommands {
     Object? dryRun,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.unprecompose', <String, Object?>{
-    'layer': layer,
-    'force': force,
-    'dryRun': dryRun,
+    LayerUnprecomposeKeys.layer: layer,
+    LayerUnprecomposeKeys.force: force,
+    LayerUnprecomposeKeys.dryRun: dryRun,
   }, extra: extra);
 
   /// Update Markers From Source.
@@ -4973,7 +5041,7 @@ final class LayerCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.updateMarkersFromSource',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerUpdateMarkersFromSourceKeys.layers: layers},
     extra: extra,
   );
 
@@ -4989,7 +5057,7 @@ final class LayerCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'layer.updateMarkersFromSource',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerUpdateMarkersFromSourceKeys.layers: layers},
     extra: extra,
   );
 }

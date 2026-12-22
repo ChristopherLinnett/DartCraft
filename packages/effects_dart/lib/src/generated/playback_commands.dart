@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'playback_settings_commands.dart';
 
 /// The `playback` commands.
@@ -32,7 +33,7 @@ final class PlaybackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'playback.audio',
-    <String, Object?>{'value': value},
+    <String, Object?>{PlaybackAudioKeys.value: value},
     extra: extra,
   );
 
@@ -47,7 +48,7 @@ final class PlaybackCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('playback.audio', <String, Object?>{
-    'value': value,
+    PlaybackAudioKeys.value: value,
   }, extra: extra);
 
   /// Cache Frames When Idle.
@@ -64,7 +65,7 @@ final class PlaybackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'playback.cacheWhenIdle',
-    <String, Object?>{'value': value},
+    <String, Object?>{PlaybackCacheWhenIdleKeys.value: value},
     extra: extra,
   );
 
@@ -79,7 +80,7 @@ final class PlaybackCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('playback.cacheWhenIdle', <String, Object?>{
-    'value': value,
+    PlaybackCacheWhenIdleKeys.value: value,
   }, extra: extra);
 
   /// Scrub Audio.
@@ -96,7 +97,7 @@ final class PlaybackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'playback.scrubAudio',
-    <String, Object?>{'time': time},
+    <String, Object?>{PlaybackScrubAudioKeys.time: time},
     extra: extra,
   );
 
@@ -111,7 +112,7 @@ final class PlaybackCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('playback.scrubAudio', <String, Object?>{
-    'time': time,
+    PlaybackScrubAudioKeys.time: time,
   }, extra: extra);
 
   /// Play Current Preview.
@@ -128,7 +129,7 @@ final class PlaybackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'playback.toggle',
-    <String, Object?>{'shortcut': shortcut},
+    <String, Object?>{PlaybackToggleKeys.shortcut: shortcut},
     extra: extra,
   );
 
@@ -143,7 +144,7 @@ final class PlaybackCommands {
     PlaybackToggleShortcut? shortcut,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('playback.toggle', <String, Object?>{
-    'shortcut': shortcut,
+    PlaybackToggleKeys.shortcut: shortcut,
   }, extra: extra);
 }
 

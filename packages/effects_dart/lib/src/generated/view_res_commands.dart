@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `view.res` commands.
 final class ViewResCommands {
@@ -26,7 +27,7 @@ final class ViewResCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.res.auto',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{ViewResAutoKeys.comp: comp},
     extra: extra,
   );
 
@@ -41,7 +42,7 @@ final class ViewResCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.res.auto', <String, Object?>{
-    'comp': comp,
+    ViewResAutoKeys.comp: comp,
   }, extra: extra);
 
   /// Custom.
@@ -60,7 +61,10 @@ final class ViewResCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.res.custom',
-    <String, Object?>{'factor': factor, 'comp': comp},
+    <String, Object?>{
+      ViewResCustomKeys.factor: factor,
+      ViewResCustomKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -77,8 +81,8 @@ final class ViewResCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.res.custom', <String, Object?>{
-    'factor': factor,
-    'comp': comp,
+    ViewResCustomKeys.factor: factor,
+    ViewResCustomKeys.comp: comp,
   }, extra: extra);
 
   /// Full.
@@ -95,7 +99,7 @@ final class ViewResCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.res.full',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{ViewResFullKeys.comp: comp},
     extra: extra,
   );
 
@@ -110,7 +114,7 @@ final class ViewResCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.res.full', <String, Object?>{
-    'comp': comp,
+    ViewResFullKeys.comp: comp,
   }, extra: extra);
 
   /// Half.
@@ -127,7 +131,7 @@ final class ViewResCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.res.half',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{ViewResHalfKeys.comp: comp},
     extra: extra,
   );
 
@@ -142,7 +146,7 @@ final class ViewResCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.res.half', <String, Object?>{
-    'comp': comp,
+    ViewResHalfKeys.comp: comp,
   }, extra: extra);
 
   /// Quarter.
@@ -159,7 +163,7 @@ final class ViewResCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.res.quarter',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{ViewResQuarterKeys.comp: comp},
     extra: extra,
   );
 
@@ -174,7 +178,7 @@ final class ViewResCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.res.quarter', <String, Object?>{
-    'comp': comp,
+    ViewResQuarterKeys.comp: comp,
   }, extra: extra);
 
   /// Third.
@@ -191,7 +195,7 @@ final class ViewResCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'view.res.third',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{ViewResThirdKeys.comp: comp},
     extra: extra,
   );
 
@@ -206,6 +210,6 @@ final class ViewResCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.res.third', <String, Object?>{
-    'comp': comp,
+    ViewResThirdKeys.comp: comp,
   }, extra: extra);
 }

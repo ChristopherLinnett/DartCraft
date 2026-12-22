@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'edit_history_commands.dart';
 
 /// The `edit` commands.
@@ -28,7 +29,7 @@ final class EditCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.clear', <String, Object?>{
-    'layers': layers,
+    EditClearKeys.layers: layers,
   }, extra: extra);
 
   /// Clear. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -42,7 +43,7 @@ final class EditCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.clear', <String, Object?>{
-    'layers': layers,
+    EditClearKeys.layers: layers,
   }, extra: extra);
 
   /// Copy.
@@ -57,7 +58,7 @@ final class EditCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.copy', <String, Object?>{
-    'layers': layers,
+    EditCopyKeys.layers: layers,
   }, extra: extra);
 
   /// Copy. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -71,7 +72,7 @@ final class EditCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.copy', <String, Object?>{
-    'layers': layers,
+    EditCopyKeys.layers: layers,
   }, extra: extra);
 
   /// Copy Expression Only.
@@ -118,7 +119,7 @@ final class EditCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.copyWithPropertyLinks',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EditCopyWithPropertyLinksKeys.layers: layers},
     extra: extra,
   );
 
@@ -134,7 +135,7 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'edit.copyWithPropertyLinks',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EditCopyWithPropertyLinksKeys.layers: layers},
     extra: extra,
   );
 
@@ -152,7 +153,7 @@ final class EditCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.copyWithRelativePropertyLinks',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EditCopyWithRelativePropertyLinksKeys.layers: layers},
     extra: extra,
   );
 
@@ -168,7 +169,7 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'edit.copyWithRelativePropertyLinks',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EditCopyWithRelativePropertyLinksKeys.layers: layers},
     extra: extra,
   );
 
@@ -184,7 +185,7 @@ final class EditCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.cut', <String, Object?>{
-    'layers': layers,
+    EditCutKeys.layers: layers,
   }, extra: extra);
 
   /// Cut. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -198,7 +199,7 @@ final class EditCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.cut', <String, Object?>{
-    'layers': layers,
+    EditCutKeys.layers: layers,
   }, extra: extra);
 
   /// Deselect All.
@@ -247,7 +248,10 @@ final class EditCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.duplicate',
-    <String, Object?>{'layers': layers, 'merge': merge},
+    <String, Object?>{
+      EditDuplicateKeys.layers: layers,
+      EditDuplicateKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -264,8 +268,8 @@ final class EditCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.duplicate', <String, Object?>{
-    'layers': layers,
-    'merge': merge,
+    EditDuplicateKeys.layers: layers,
+    EditDuplicateKeys.merge: merge,
   }, extra: extra);
 
   /// Extract Work Area.
@@ -282,7 +286,7 @@ final class EditCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.extractWorkArea',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EditExtractWorkAreaKeys.layers: layers},
     extra: extra,
   );
 
@@ -297,7 +301,7 @@ final class EditCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.extractWorkArea', <String, Object?>{
-    'layers': layers,
+    EditExtractWorkAreaKeys.layers: layers,
   }, extra: extra);
 
   /// History. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -315,9 +319,9 @@ final class EditCommands {
     Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.history', <String, Object?>{
-    'steps': steps,
-    'redo': redo,
-    'expect': expect,
+    EditHistoryKeys.steps: steps,
+    EditHistoryKeys.redo: redo,
+    EditHistoryKeys.expect: expect,
   }, extra: extra);
 
   /// Label.
@@ -338,10 +342,10 @@ final class EditCommands {
     Object? target,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.label', <String, Object?>{
-    'label': label,
-    'layers': layers,
-    'keys': keys,
-    'target': target,
+    EditLabelKeys.label: label,
+    EditLabelKeys.layers: layers,
+    EditLabelKeys.keys: keys,
+    EditLabelKeys.target: target,
   }, extra: extra);
 
   /// Label. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -361,10 +365,10 @@ final class EditCommands {
     Object? target,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.label', <String, Object?>{
-    'label': label,
-    'layers': layers,
-    'keys': keys,
-    'target': target,
+    EditLabelKeys.label: label,
+    EditLabelKeys.layers: layers,
+    EditLabelKeys.keys: keys,
+    EditLabelKeys.target: target,
   }, extra: extra);
 
   /// Lift Work Area.
@@ -381,7 +385,7 @@ final class EditCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.liftWorkArea',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EditLiftWorkAreaKeys.layers: layers},
     extra: extra,
   );
 
@@ -396,7 +400,7 @@ final class EditCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.liftWorkArea', <String, Object?>{
-    'layers': layers,
+    EditLiftWorkAreaKeys.layers: layers,
   }, extra: extra);
 
   /// Paste.
@@ -450,10 +454,10 @@ final class EditCommands {
     _engine,
     'edit.pasteReversedKeyframes',
     <String, Object?>{
-      'layers': layers,
-      'prop': prop,
-      'path': path,
-      'time': time,
+      EditPasteReversedKeyframesKeys.layers: layers,
+      EditPasteReversedKeyframesKeys.prop: prop,
+      EditPasteReversedKeyframesKeys.path: path,
+      EditPasteReversedKeyframesKeys.time: time,
     },
     extra: extra,
   );
@@ -477,10 +481,10 @@ final class EditCommands {
   }) => GeneratedCommandEntry.step(
     'edit.pasteReversedKeyframes',
     <String, Object?>{
-      'layers': layers,
-      'prop': prop,
-      'path': path,
-      'time': time,
+      EditPasteReversedKeyframesKeys.layers: layers,
+      EditPasteReversedKeyframesKeys.prop: prop,
+      EditPasteReversedKeyframesKeys.path: path,
+      EditPasteReversedKeyframesKeys.time: time,
     },
     extra: extra,
   );
@@ -500,12 +504,12 @@ final class EditCommands {
     Object? name,
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'edit.pasteSvg',
-    <String, Object?>{'svg': svg, 'name': name, 'comp': comp},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'edit.pasteSvg', <String, Object?>{
+        EditPasteSvgKeys.svg: svg,
+        EditPasteSvgKeys.name: name,
+        EditPasteSvgKeys.comp: comp,
+      }, extra: extra);
 
   /// Paste SVG as Shapes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -522,9 +526,9 @@ final class EditCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.pasteSvg', <String, Object?>{
-    'svg': svg,
-    'name': name,
-    'comp': comp,
+    EditPasteSvgKeys.svg: svg,
+    EditPasteSvgKeys.name: name,
+    EditPasteSvgKeys.comp: comp,
   }, extra: extra);
 
   /// Paste Text Formatting Only.
@@ -541,7 +545,7 @@ final class EditCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.pasteTextFormattingOnly',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{EditPasteTextFormattingOnlyKeys.layer: layer},
     extra: extra,
   );
 
@@ -557,7 +561,7 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'edit.pasteTextFormattingOnly',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{EditPasteTextFormattingOnlyKeys.layer: layer},
     extra: extra,
   );
 
@@ -575,7 +579,7 @@ final class EditCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.pasteTextMatchFormatting',
-    <String, Object?>{'text': text},
+    <String, Object?>{EditPasteTextMatchFormattingKeys.text: text},
     extra: extra,
   );
 
@@ -591,7 +595,7 @@ final class EditCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'edit.pasteTextMatchFormatting',
-    <String, Object?>{'text': text},
+    <String, Object?>{EditPasteTextMatchFormattingKeys.text: text},
     extra: extra,
   );
 
@@ -607,7 +611,7 @@ final class EditCommands {
     Object? what,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.purge', <String, Object?>{
-    'what': what,
+    EditPurgeKeys.what: what,
   }, extra: extra);
 
   /// Purge. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -621,7 +625,7 @@ final class EditCommands {
     Object? what,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.purge', <String, Object?>{
-    'what': what,
+    EditPurgeKeys.what: what,
   }, extra: extra);
 
   /// Undo.
@@ -668,8 +672,8 @@ final class EditCommands {
     Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.redo', <String, Object?>{
-    'steps': steps,
-    'expect': expect,
+    EditRedoKeys.steps: steps,
+    EditRedoKeys.expect: expect,
   }, extra: extra);
 
   /// Redo. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -685,8 +689,8 @@ final class EditCommands {
     Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.redo', <String, Object?>{
-    'steps': steps,
-    'expect': expect,
+    EditRedoKeys.steps: steps,
+    EditRedoKeys.expect: expect,
   }, extra: extra);
 
   /// Select All.
@@ -763,7 +767,7 @@ final class EditCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'edit.splitLayer',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EditSplitLayerKeys.layers: layers},
     extra: extra,
   );
 
@@ -778,7 +782,7 @@ final class EditCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.splitLayer', <String, Object?>{
-    'layers': layers,
+    EditSplitLayerKeys.layers: layers,
   }, extra: extra);
 
   /// Undo.
@@ -795,8 +799,8 @@ final class EditCommands {
     Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.undo', <String, Object?>{
-    'steps': steps,
-    'expect': expect,
+    EditUndoKeys.steps: steps,
+    EditUndoKeys.expect: expect,
   }, extra: extra);
 
   /// Undo. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -812,8 +816,8 @@ final class EditCommands {
     Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.undo', <String, Object?>{
-    'steps': steps,
-    'expect': expect,
+    EditUndoKeys.steps: steps,
+    EditUndoKeys.expect: expect,
   }, extra: extra);
 }
 

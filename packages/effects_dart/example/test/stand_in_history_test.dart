@@ -3,9 +3,11 @@
 // engine: its branches, and its states in order, `>` before one for each branch it lies in, `*` after
 // the one the document is in and `+` after one a redo reaches.
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_refusals.dart' show recordedAs;
 import 'stand_in_engine.dart';
 
@@ -95,31 +97,44 @@ void main() {
       recordedAs(command, 'invalid parameters for `$command`: $reason'),
     );
 
-    for (final String command in <String>[
-      EngineCommandIds.editUndo,
-      EngineCommandIds.editRedo,
-      EngineCommandIds.editHistoryGoto,
+    for (final (String command, SentParams params) in <(String, SentParams)>[
+      (
+        EngineCommandIds.editUndo,
+        SentParams(<String, Object?>{EditUndoKeys.expect: original}),
+      ),
+      (
+        EngineCommandIds.editRedo,
+        SentParams(<String, Object?>{EditRedoKeys.expect: original}),
+      ),
+      (
+        EngineCommandIds.editHistoryGoto,
+        SentParams(<String, Object?>{
+          EditHistoryGotoKeys.id: original,
+          EditHistoryGotoKeys.expect: original,
+        }),
+      ),
     ]) {
       expect(
-        () => history.command(command, <String, Object?>{
-          'id': original,
-          'expect': original,
-        }),
+        () => history.command(command, params),
         refusedIn(command, StandInHistory.elsewhere(original, solid)),
       );
       expect(listed(history), '0: Original, New Solid*');
     }
     expect(
-      () => history.command(EngineCommandIds.editHistoryGoto, <String, Object?>{
-        'id': 'sNone',
-      }),
+      () => history.command(
+        EngineCommandIds.editHistoryGoto,
+        SentParams(<String, Object?>{EditHistoryGotoKeys.id: 'sNone'}),
+      ),
       refusedIn(EngineCommandIds.editHistoryGoto, 'no history state `sNone`'),
     );
     expect(
-      history.command(EngineCommandIds.editHistoryGoto, <String, Object?>{
-        'id': original,
-        'expect': solid,
-      }),
+      history.command(
+        EngineCommandIds.editHistoryGoto,
+        SentParams(<String, Object?>{
+          EditHistoryGotoKeys.id: original,
+          EditHistoryGotoKeys.expect: solid,
+        }),
+      ),
       <String, Object?>{'label': 'Original'},
     );
     expect(listed(history), '0: Original*, New Solid+');

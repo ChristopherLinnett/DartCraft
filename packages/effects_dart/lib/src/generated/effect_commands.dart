@@ -7,6 +7,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'effect_helpers_commands.dart';
 import 'effect_plugins_commands.dart';
 
@@ -36,12 +37,11 @@ final class EffectCommands {
     required ItemReference effect,
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'effect.apply',
-    <String, Object?>{'effect': effect, 'layers': layers},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'effect.apply', <String, Object?>{
+        EffectApplyKeys.effect: effect,
+        EffectApplyKeys.layers: layers,
+      }, extra: extra);
 
   /// Apply Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -56,8 +56,8 @@ final class EffectCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.apply', <String, Object?>{
-    'effect': effect,
-    'layers': layers,
+    EffectApplyKeys.effect: effect,
+    EffectApplyKeys.layers: layers,
   }, extra: extra);
 
   /// Last Effect.
@@ -74,7 +74,7 @@ final class EffectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.applyLast',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EffectApplyLastKeys.layers: layers},
     extra: extra,
   );
 
@@ -89,7 +89,7 @@ final class EffectCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.applyLast', <String, Object?>{
-    'layers': layers,
+    EffectApplyLastKeys.layers: layers,
   }, extra: extra);
 
   /// Copy Effects.
@@ -108,9 +108,9 @@ final class EffectCommands {
     Object? effects,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'effect.copy', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'effects': effects,
+    EffectCopyKeys.layer: layer,
+    EffectCopyKeys.effect: effect,
+    EffectCopyKeys.effects: effects,
   }, extra: extra);
 
   /// Copy Effects. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -128,9 +128,9 @@ final class EffectCommands {
     Object? effects,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.copy', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'effects': effects,
+    EffectCopyKeys.layer: layer,
+    EffectCopyKeys.effect: effect,
+    EffectCopyKeys.effects: effects,
   }, extra: extra);
 
   /// Cryptomatte At.
@@ -160,13 +160,13 @@ final class EffectCommands {
     _engine,
     'effect.cryptomatteAt',
     <String, Object?>{
-      'layer': layer,
-      'effect': effect,
-      'x': x,
-      'y': y,
-      'scale': scale,
-      'time': time,
-      'probeOnly': probeOnly,
+      EffectCryptomatteAtKeys.layer: layer,
+      EffectCryptomatteAtKeys.effect: effect,
+      EffectCryptomatteAtKeys.x: x,
+      EffectCryptomatteAtKeys.y: y,
+      EffectCryptomatteAtKeys.scale: scale,
+      EffectCryptomatteAtKeys.time: time,
+      EffectCryptomatteAtKeys.probeOnly: probeOnly,
     },
     extra: extra,
   );
@@ -194,13 +194,13 @@ final class EffectCommands {
     bool? probeOnly,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.cryptomatteAt', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'x': x,
-    'y': y,
-    'scale': scale,
-    'time': time,
-    'probeOnly': probeOnly,
+    EffectCryptomatteAtKeys.layer: layer,
+    EffectCryptomatteAtKeys.effect: effect,
+    EffectCryptomatteAtKeys.x: x,
+    EffectCryptomatteAtKeys.y: y,
+    EffectCryptomatteAtKeys.scale: scale,
+    EffectCryptomatteAtKeys.time: time,
+    EffectCryptomatteAtKeys.probeOnly: probeOnly,
   }, extra: extra);
 
   /// Duplicate Effect.
@@ -219,7 +219,10 @@ final class EffectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.duplicate',
-    <String, Object?>{'layer': layer, 'effect': effect},
+    <String, Object?>{
+      EffectDuplicateKeys.layer: layer,
+      EffectDuplicateKeys.effect: effect,
+    },
     extra: extra,
   );
 
@@ -236,8 +239,8 @@ final class EffectCommands {
     required Object effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.duplicate', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    EffectDuplicateKeys.layer: layer,
+    EffectDuplicateKeys.effect: effect,
   }, extra: extra);
 
   /// Edit Dropdown Menu.
@@ -261,10 +264,10 @@ final class EffectCommands {
     _engine,
     'effect.editDropdown',
     <String, Object?>{
-      'layer': layer,
-      'path': path,
-      'prop': prop,
-      'items': items,
+      EffectEditDropdownKeys.layer: layer,
+      EffectEditDropdownKeys.path: path,
+      EffectEditDropdownKeys.prop: prop,
+      EffectEditDropdownKeys.items: items,
     },
     extra: extra,
   );
@@ -286,10 +289,10 @@ final class EffectCommands {
     required Object items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.editDropdown', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'items': items,
+    EffectEditDropdownKeys.layer: layer,
+    EffectEditDropdownKeys.path: path,
+    EffectEditDropdownKeys.prop: prop,
+    EffectEditDropdownKeys.items: items,
   }, extra: extra);
 
   /// List Effects.
@@ -304,7 +307,7 @@ final class EffectCommands {
     Object? filter,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'effect.list', <String, Object?>{
-    'filter': filter,
+    EffectListKeys.filter: filter,
   }, extra: extra);
 
   /// List Effects. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -318,7 +321,7 @@ final class EffectCommands {
     Object? filter,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.list', <String, Object?>{
-    'filter': filter,
+    EffectListKeys.filter: filter,
   }, extra: extra);
 
   /// Manage Effects.
@@ -365,7 +368,7 @@ final class EffectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.paste',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EffectPasteKeys.layers: layers},
     extra: extra,
   );
 
@@ -380,7 +383,7 @@ final class EffectCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.paste', <String, Object?>{
-    'layers': layers,
+    EffectPasteKeys.layers: layers,
   }, extra: extra);
 
   /// Pick Effect Colour.
@@ -410,13 +413,13 @@ final class EffectCommands {
     _engine,
     'effect.pickColor',
     <String, Object?>{
-      'layer': layer,
-      'effect': effect,
-      'param': param,
-      'x': x,
-      'y': y,
-      'average': average,
-      'time': time,
+      EffectPickColorKeys.layer: layer,
+      EffectPickColorKeys.effect: effect,
+      EffectPickColorKeys.param: param,
+      EffectPickColorKeys.x: x,
+      EffectPickColorKeys.y: y,
+      EffectPickColorKeys.average: average,
+      EffectPickColorKeys.time: time,
     },
     extra: extra,
   );
@@ -444,13 +447,13 @@ final class EffectCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.pickColor', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'param': param,
-    'x': x,
-    'y': y,
-    'average': average,
-    'time': time,
+    EffectPickColorKeys.layer: layer,
+    EffectPickColorKeys.effect: effect,
+    EffectPickColorKeys.param: param,
+    EffectPickColorKeys.x: x,
+    EffectPickColorKeys.y: y,
+    EffectPickColorKeys.average: average,
+    EffectPickColorKeys.time: time,
   }, extra: extra);
 
   /// Pick Cryptomatte.
@@ -482,14 +485,14 @@ final class EffectCommands {
     _engine,
     'effect.pickCryptomatte',
     <String, Object?>{
-      'layer': layer,
-      'effect': effect,
-      'x': x,
-      'y': y,
-      'mode': mode,
-      'scale': scale,
-      'time': time,
-      'probeOnly': probeOnly,
+      EffectPickCryptomatteKeys.layer: layer,
+      EffectPickCryptomatteKeys.effect: effect,
+      EffectPickCryptomatteKeys.x: x,
+      EffectPickCryptomatteKeys.y: y,
+      EffectPickCryptomatteKeys.mode: mode,
+      EffectPickCryptomatteKeys.scale: scale,
+      EffectPickCryptomatteKeys.time: time,
+      EffectPickCryptomatteKeys.probeOnly: probeOnly,
     },
     extra: extra,
   );
@@ -519,14 +522,14 @@ final class EffectCommands {
     Object? probeOnly,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.pickCryptomatte', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'x': x,
-    'y': y,
-    'mode': mode,
-    'scale': scale,
-    'time': time,
-    'probeOnly': probeOnly,
+    EffectPickCryptomatteKeys.layer: layer,
+    EffectPickCryptomatteKeys.effect: effect,
+    EffectPickCryptomatteKeys.x: x,
+    EffectPickCryptomatteKeys.y: y,
+    EffectPickCryptomatteKeys.mode: mode,
+    EffectPickCryptomatteKeys.scale: scale,
+    EffectPickCryptomatteKeys.time: time,
+    EffectPickCryptomatteKeys.probeOnly: probeOnly,
   }, extra: extra);
 
   /// Remove Effect.
@@ -542,12 +545,11 @@ final class EffectCommands {
     Object? layer,
     required ItemReference effect,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'effect.remove',
-    <String, Object?>{'layer': layer, 'effect': effect},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'effect.remove', <String, Object?>{
+        EffectRemoveKeys.layer: layer,
+        EffectRemoveKeys.effect: effect,
+      }, extra: extra);
 
   /// Remove Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -562,8 +564,8 @@ final class EffectCommands {
     required ItemReference effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.remove', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    EffectRemoveKeys.layer: layer,
+    EffectRemoveKeys.effect: effect,
   }, extra: extra);
 
   /// Remove All.
@@ -580,7 +582,7 @@ final class EffectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.removeAll',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{EffectRemoveAllKeys.layers: layers},
     extra: extra,
   );
 
@@ -595,7 +597,7 @@ final class EffectCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.removeAll', <String, Object?>{
-    'layers': layers,
+    EffectRemoveAllKeys.layers: layers,
   }, extra: extra);
 
   /// Reorder Effect.
@@ -616,7 +618,11 @@ final class EffectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.reorder',
-    <String, Object?>{'layer': layer, 'effect': effect, 'index': index},
+    <String, Object?>{
+      EffectReorderKeys.layer: layer,
+      EffectReorderKeys.effect: effect,
+      EffectReorderKeys.index: index,
+    },
     extra: extra,
   );
 
@@ -635,9 +641,9 @@ final class EffectCommands {
     required Object index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.reorder', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'index': index,
+    EffectReorderKeys.layer: layer,
+    EffectReorderKeys.effect: effect,
+    EffectReorderKeys.index: index,
   }, extra: extra);
 
   /// Reset Effect.
@@ -653,12 +659,11 @@ final class EffectCommands {
     Object? layer,
     required Object effect,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'effect.reset',
-    <String, Object?>{'layer': layer, 'effect': effect},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'effect.reset', <String, Object?>{
+        EffectResetKeys.layer: layer,
+        EffectResetKeys.effect: effect,
+      }, extra: extra);
 
   /// Reset Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -673,8 +678,8 @@ final class EffectCommands {
     required Object effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.reset', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    EffectResetKeys.layer: layer,
+    EffectResetKeys.effect: effect,
   }, extra: extra);
 
   /// Effect Label.
@@ -695,7 +700,11 @@ final class EffectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.setLabel',
-    <String, Object?>{'layer': layer, 'effect': effect, 'label': label},
+    <String, Object?>{
+      EffectSetLabelKeys.layer: layer,
+      EffectSetLabelKeys.effect: effect,
+      EffectSetLabelKeys.label: label,
+    },
     extra: extra,
   );
 
@@ -714,9 +723,9 @@ final class EffectCommands {
     required Object label,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.setLabel', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'label': label,
+    EffectSetLabelKeys.layer: layer,
+    EffectSetLabelKeys.effect: effect,
+    EffectSetLabelKeys.label: label,
   }, extra: extra);
 
   /// Swap Tint Colors.
@@ -737,7 +746,11 @@ final class EffectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.swapTintColors',
-    <String, Object?>{'comp': comp, 'layer': layer, 'effect': effect},
+    <String, Object?>{
+      EffectSwapTintColorsKeys.comp: comp,
+      EffectSwapTintColorsKeys.layer: layer,
+      EffectSwapTintColorsKeys.effect: effect,
+    },
     extra: extra,
   );
 
@@ -756,9 +769,9 @@ final class EffectCommands {
     ItemReference? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.swapTintColors', <String, Object?>{
-    'comp': comp,
-    'layer': layer,
-    'effect': effect,
+    EffectSwapTintColorsKeys.comp: comp,
+    EffectSwapTintColorsKeys.layer: layer,
+    EffectSwapTintColorsKeys.effect: effect,
   }, extra: extra);
 
   /// Toggle Effect.
@@ -776,12 +789,12 @@ final class EffectCommands {
     required Object effect,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'effect.toggle',
-    <String, Object?>{'layer': layer, 'effect': effect, 'value': value},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'effect.toggle', <String, Object?>{
+        EffectToggleKeys.layer: layer,
+        EffectToggleKeys.effect: effect,
+        EffectToggleKeys.value: value,
+      }, extra: extra);
 
   /// Toggle Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -798,9 +811,9 @@ final class EffectCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.toggle', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'value': value,
+    EffectToggleKeys.layer: layer,
+    EffectToggleKeys.effect: effect,
+    EffectToggleKeys.value: value,
   }, extra: extra);
 
   /// Effect Warning.
@@ -821,7 +834,11 @@ final class EffectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.warning',
-    <String, Object?>{'layer': layer, 'effect': effect, 'time': time},
+    <String, Object?>{
+      EffectWarningKeys.layer: layer,
+      EffectWarningKeys.effect: effect,
+      EffectWarningKeys.time: time,
+    },
     extra: extra,
   );
 
@@ -840,9 +857,9 @@ final class EffectCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.warning', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'time': time,
+    EffectWarningKeys.layer: layer,
+    EffectWarningKeys.effect: effect,
+    EffectWarningKeys.time: time,
   }, extra: extra);
 }
 

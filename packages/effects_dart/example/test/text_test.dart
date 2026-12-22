@@ -8,9 +8,11 @@
 // and a layer's tree is answered as the whole layer.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/card_asset.dart';
 import 'package:effects_dart_example/editor/common/editor_environment.dart';
@@ -39,6 +41,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../test/support/sent_params.dart';
 import '../integration_test/card_rows.dart';
 import '../integration_test/recorded_refusals.dart';
 import '../integration_test/timeline_steps.dart';
@@ -432,9 +435,25 @@ void main() {
     }
   }
 
-  /// The parameters a request carries: those of the command it names, or its own where it names none.
-  Map<String, Object?> given(String method, Map<String, Object?> params) =>
-      method == 'exec' ? params['params']! as Map<String, Object?> : params;
+  /// The parameters the command a request names was sent with, and none where it names no command:
+  /// a call that is no command, as a template's open is, is read by its own parameters.
+  SentParams given(String method, Map<String, Object?> params) => SentParams(
+    method == 'exec'
+        ? params['params']! as Map<String, Object?>
+        : const <String, Object?>{},
+  );
+
+  /// The parameters of each request [engine] was sent that is the command [command], as the engine
+  /// reads them: the JSON [sentOf] holds them as.
+  List<SentParams> paramsOf(StandInEngine engine, String command) =>
+      <SentParams>[
+        for (final String line in sentOf(engine, command))
+          SentParams(
+            (jsonDecode(line.substring('exec '.length))!
+                    as Map<String, Object?>)['params']!
+                as Map<String, Object?>,
+          ),
+      ];
 
   /// [value] as the engine is sent it.
   Object? plain(Object? value) =>
@@ -625,14 +644,14 @@ void main() {
     /// [refusedWrite].
     StandInEngine newsEngine({int? active = openComp}) => StandInEngine(
       (String method, Map<String, Object?> request) {
-        final (String command, Map<String, Object?> params) = (
+        final (String command, SentParams params) = (
           asked(method, request),
           given(method, request),
         );
         if (command == EngineCommandIds.layerSetText) {
           final CraftException? denied = refusedWrite;
           if (denied != null) throw denied;
-          final String text = params['text']! as String;
+          final String text = params[LayerSetTextKeys.text]! as String;
           // What the call answers and what the project holds afterwards are one thing: a
           // call held up answers the text, and the text is there, when it ends.
           Future<Object?> answer() async {
@@ -803,7 +822,7 @@ void main() {
               made = openComp;
               return <String, Object?>{'comp': openComp};
             case EngineCommandIds.layerNewText:
-              final Object? comp = given(method, request)['comp'];
+              final Object? comp = given(method, request).composition;
               if (made != null && comp == made) names = <String>['Text'];
               return <String, Object?>{'layer': textLayer};
           }
@@ -867,7 +886,19 @@ void main() {
         expect(batches, hasLength(1));
         expect(batches.single, contains(EngineCommandIds.compNew));
         expect(batches.single, contains(EngineCommandIds.layerNewText));
-        expect(batches.single, contains(r'"comp":"$1.comp"'));
+        final List<Object?> steps =
+            paramsOf(
+                  engine,
+                  EngineCommandIds.engineBatch,
+                ).single[EngineBatchKeys.steps]!
+                as List<Object?>;
+        expect(
+          SentParams(
+            (steps.last! as Map<String, Object?>)['params']!
+                as Map<String, Object?>,
+          ),
+          containsPair(EffectsEngine.compositionKey, r'$1.comp'),
+        );
         expect(batches.single, contains(addTextWords));
         expect(sentOf(engine, EngineCommandIds.compNew), isEmpty);
         expect(sentOf(engine, EngineCommandIds.layerNewText), isEmpty);
@@ -994,12 +1025,12 @@ void main() {
 
       expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
       expect(
-        sentOf(engine, EngineCommandIds.layerSetText).single,
+        paramsOf(engine, EngineCommandIds.layerSetText).single,
         allOf(
-          contains('"text":"Big news, then"'),
-          contains('"layer":$textLayer'),
-          contains('"comp":$openComp'),
-          isNot(contains('"range"')),
+          containsPair(LayerSetTextKeys.text, 'Big news, then'),
+          containsPair(LayerSetTextKeys.layer, textLayer),
+          containsPair(EffectsEngine.compositionKey, openComp),
+          isNot(contains(LayerSetTextKeys.range)),
         ),
       );
       expect(engineText, 'Big news, then');
@@ -1033,8 +1064,8 @@ void main() {
         await settle(tester);
         expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
         expect(
-          sentOf(engine, EngineCommandIds.layerSetText).single,
-          contains('"text":"Written on the check"'),
+          paramsOf(engine, EngineCommandIds.layerSetText).single,
+          containsPair(LayerSetTextKeys.text, 'Written on the check'),
         );
 
         await tester.tap(fieldOf(textLayer));
@@ -1157,8 +1188,8 @@ void main() {
       await settle(tester);
       expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(1));
       expect(
-        sentOf(engine, EngineCommandIds.layerSetText).single,
-        contains('"text":"Typed, not yet written"'),
+        paramsOf(engine, EngineCommandIds.layerSetText).single,
+        containsPair(LayerSetTextKeys.text, 'Typed, not yet written'),
       );
       await session.document.dispose();
     });
@@ -1217,8 +1248,8 @@ void main() {
         await tester.tap(find.text('Templates'));
         await settle(tester);
         expect(
-          sentOf(engine, EngineCommandIds.layerSetText).single,
-          contains('"text":"Left by a tap"'),
+          paramsOf(engine, EngineCommandIds.layerSetText).single,
+          containsPair(LayerSetTextKeys.text, 'Left by a tap'),
         );
         await session.document.dispose();
       },
@@ -1248,8 +1279,8 @@ void main() {
         await settle(tester);
 
         expect(
-          sentOf(engine, EngineCommandIds.layerSetText).single,
-          contains('"text":"Left by a press ended"'),
+          paramsOf(engine, EngineCommandIds.layerSetText).single,
+          containsPair(LayerSetTextKeys.text, 'Left by a press ended'),
         );
         await session.document.dispose();
       },
@@ -1333,8 +1364,8 @@ void main() {
         await tester.sendEventToBinding(leaving.up());
         await settle(tester);
         expect(
-          sentOf(engine, EngineCommandIds.layerSetText).single,
-          contains('"text":"Typed after"'),
+          paramsOf(engine, EngineCommandIds.layerSetText).single,
+          containsPair(LayerSetTextKeys.text, 'Typed after'),
         );
         await session.document.dispose();
       },
@@ -1496,8 +1527,8 @@ void main() {
           await tester.sendEventToBinding(tap.up());
           await settle(tester);
           expect(
-            sentOf(engine, EngineCommandIds.layerSetText).single,
-            contains('"text":"After a press"'),
+            paramsOf(engine, EngineCommandIds.layerSetText).single,
+            containsPair(LayerSetTextKeys.text, 'After a press'),
           );
           await session.document.dispose();
         },
@@ -1683,8 +1714,8 @@ void main() {
         await settle(tester);
         expect(sentOf(engine, EngineCommandIds.layerSetText), hasLength(2));
         expect(
-          sentOf(engine, EngineCommandIds.layerSetText).last,
-          contains('"text":"Big news"'),
+          paramsOf(engine, EngineCommandIds.layerSetText).last,
+          containsPair(LayerSetTextKeys.text, 'Big news'),
         );
         await session.document.dispose();
       },
@@ -1720,8 +1751,8 @@ void main() {
         await tapIt(tester, find.byTooltip('Write it'));
         await settle(tester);
         expect(
-          sentOf(engine, EngineCommandIds.layerSetText).single,
-          contains('"text":"Typed over what is held"'),
+          paramsOf(engine, EngineCommandIds.layerSetText).single,
+          containsPair(LayerSetTextKeys.text, 'Typed over what is held'),
         );
         await session.document.dispose();
       },
@@ -1800,8 +1831,8 @@ void main() {
         await tapIt(tester, find.byTooltip('Write it'));
         await settle(tester);
         expect(
-          sentOf(engine, EngineCommandIds.layerSetText).single,
-          contains('"text":"Big news"'),
+          paramsOf(engine, EngineCommandIds.layerSetText).single,
+          containsPair(LayerSetTextKeys.text, 'Big news'),
         );
         expect(engineText, 'Big news');
         await session.document.dispose();
@@ -2413,7 +2444,10 @@ void main() {
       // The write names the layer its own field stands under: the draft could have
       // been sent to no other layer than this field's.
       expect(writes.single, contains('Half writ'));
-      expect(writes.single, contains('"layer":$textLayer'));
+      expect(
+        paramsOf(engine, EngineCommandIds.layerSetText).single,
+        containsPair(LayerSetTextKeys.layer, textLayer),
+      );
       // The dirty query — the reading of the project that answered it changed, the one
       // that opened the dialog — stands recorded apart from the write, in the line
       // order the engine was sent: the write came before it. A write sent after that
@@ -2532,8 +2566,8 @@ void main() {
         contains('Later'),
       );
       expect(
-        sentOf(engine, EngineCommandIds.layerSetText).single,
-        contains('"layer":3'),
+        paramsOf(engine, EngineCommandIds.layerSetText).single,
+        containsPair(LayerSetTextKeys.layer, 3),
         reason: 'the held write named no layer, or another field\'s',
       );
       await tester.binding.handlePopRoute();
@@ -2863,14 +2897,14 @@ void main() {
     /// that made it.
     StandInEngine cardEngine() => StandInEngine(
       (String method, Map<String, Object?> request) {
-        final (String command, Map<String, Object?> params) = (
+        final (String command, SentParams params) = (
           asked(method, request),
           given(method, request),
         );
         whenAsked(command);
         // The engine's own door of a template, which is no command of the facade.
         if (command == 'template.open') {
-          pathsOpened.add(params['template']! as String);
+          pathsOpened.add(request['template']! as String);
           if (openRefused case final CraftException denied) throw denied;
           Object? took([Object? _]) {
             openSteps.forEach(history.edit);
@@ -2886,9 +2920,15 @@ void main() {
         }
         // A control is read and set on the layer of an instance alone, named in its composition:
         // what the engine answers a layer that holds none, as the text layer of another.
+        final Object? layer = switch (command) {
+          EngineCommandIds.essentialInstance =>
+            params[EssentialInstanceKeys.layer],
+          EngineCommandIds.essentialSet => params[EssentialSetKeys.layer],
+          _ => null,
+        };
         if ((command == EngineCommandIds.essentialInstance ||
                 command == EngineCommandIds.essentialSet) &&
-            (plain(params['comp']), plain(params['layer'])) != (7, 8)) {
+            (plain(params.composition), plain(layer)) != (7, 8)) {
           throw invalidFor(
             command,
             'the layer is not a precomp with Essential Properties',
@@ -2907,13 +2947,15 @@ void main() {
         if (command == EngineCommandIds.essentialSet) {
           // The control is named by a reference, as every such call names one: its plain
           // name is what the answers of controls go by.
-          final Object? named = plain(params['control']);
-          final Object? written = plain(params['value'] ?? params['item']);
+          final Object? named = plain(params[EssentialSetKeys.control]);
+          final Object? written = plain(
+            params[EssentialSetKeys.value] ?? params[EssentialSetKeys.item],
+          );
           // A fill held up takes what it takes when it ends, and answers nothing until then:
           // an answer held back that took nothing would let a test see a fill the engine
           // never made, and show a value the engine was never given.
           Object? took([Object? _]) {
-            if (params['item'] != null &&
+            if (params[EssentialSetKeys.item] != null &&
                 (mediaSetRefused || !stepsNow().contains('Import'))) {
               throw invalidFor(
                 command,
@@ -3137,8 +3179,11 @@ void main() {
 
         expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
         expect(
-          sentOf(engine, EngineCommandIds.essentialSet).single,
-          allOf(contains('Headline'), contains('"value":"Happy birthday"')),
+          paramsOf(engine, EngineCommandIds.essentialSet).single,
+          allOf(
+            containsPair(EssentialSetKeys.control, 'Headline'),
+            containsPair(EssentialSetKeys.value, 'Happy birthday'),
+          ),
         );
         expect(askedOfInstance(engine), <String>[
           EngineCommandIds.essentialInstance,
@@ -3161,7 +3206,7 @@ void main() {
               layer: textLayer,
               control: ItemReference.name('Headline'),
               value: 'Elsewhere',
-              extra: <String, Object?>{'comp': openComp},
+              extra: <String, Object?>{EffectsEngine.compositionKey: openComp},
             ),
           ),
         );
@@ -3224,8 +3269,8 @@ void main() {
 
       expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
       expect(
-        sentOf(engine, EngineCommandIds.essentialSet).single,
-        contains(r'"value":"Big news\ndrops today, written"'),
+        paramsOf(engine, EngineCommandIds.essentialSet).single,
+        containsPair(EssentialSetKeys.value, 'Big news\ndrops today, written'),
       );
       await session.document.dispose();
     });
@@ -3240,14 +3285,14 @@ void main() {
 
         await fill(tester, 'Accent Color', '#ff000080');
         expect(
-          sentOf(engine, EngineCommandIds.essentialSet).single,
-          contains('"value":"#ff000080"'),
+          paramsOf(engine, EngineCommandIds.essentialSet).single,
+          containsPair(EssentialSetKeys.value, '#ff000080'),
         );
 
         await fill(tester, 'Steps', '9');
         expect(
-          sentOf(engine, EngineCommandIds.essentialSet).last,
-          contains('"value":9'),
+          paramsOf(engine, EngineCommandIds.essentialSet).last,
+          containsPair(EssentialSetKeys.value, 9),
         );
 
         // What is no number, and what JSON has none for, goes as it was written, for the engine to
@@ -3263,8 +3308,8 @@ void main() {
           await settle(tester);
           await fill(tester, 'Steps', text);
           expect(
-            sentOf(engine, EngineCommandIds.essentialSet).last,
-            contains('"value":"$text"'),
+            paramsOf(engine, EngineCommandIds.essentialSet).last,
+            containsPair(EssentialSetKeys.value, text),
           );
         }
         await session.document.dispose();
@@ -3301,8 +3346,8 @@ void main() {
       );
       expect(sentOf(engine, EngineCommandIds.essentialSet), hasLength(1));
       expect(
-        sentOf(engine, EngineCommandIds.essentialSet).single,
-        contains('"item":5'),
+        paramsOf(engine, EngineCommandIds.essentialSet).single,
+        containsPair(EssentialSetKeys.item, 5),
       );
       expect(shownIn(tester, fieldNamed('Photo')), '5');
 

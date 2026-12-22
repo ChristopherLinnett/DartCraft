@@ -66,10 +66,10 @@ Future<void> tour(EffectsEngine engine, void Function(String line) say) async {
 
   // A key the typed parameters do not cover goes through as it is, and the
   // engine checks it as it checks every key: here the composition to act in,
-  // which the engine takes on every command.
+  // which the engine takes on every command, by the name the package gives it.
   await engine.layer.addMask(
     layer: layer,
-    extra: <String, Object?>{'comp': comp},
+    extra: <String, Object?>{EffectsEngine.compositionKey: comp},
   );
   say('masked the layer again, naming its composition in an extra key');
 

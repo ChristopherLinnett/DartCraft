@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `edit.history` commands.
 final class EditHistoryCommands {
@@ -27,12 +28,12 @@ final class EditHistoryCommands {
     num? redo,
     Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'edit.history',
-    <String, Object?>{'steps': steps, 'redo': redo, 'expect': expect},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'edit.history', <String, Object?>{
+        EditHistoryKeys.steps: steps,
+        EditHistoryKeys.redo: redo,
+        EditHistoryKeys.expect: expect,
+      }, extra: extra);
 
   /// Go to History State.
   ///
@@ -55,10 +56,10 @@ final class EditHistoryCommands {
     _engine,
     'edit.history.goto',
     <String, Object?>{
-      'index': index,
-      'id': id,
-      'steps': steps,
-      'expect': expect,
+      EditHistoryGotoKeys.index: index,
+      EditHistoryGotoKeys.id: id,
+      EditHistoryGotoKeys.steps: steps,
+      EditHistoryGotoKeys.expect: expect,
     },
     extra: extra,
   );
@@ -80,10 +81,10 @@ final class EditHistoryCommands {
     Object? expect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.history.goto', <String, Object?>{
-    'index': index,
-    'id': id,
-    'steps': steps,
-    'expect': expect,
+    EditHistoryGotoKeys.index: index,
+    EditHistoryGotoKeys.id: id,
+    EditHistoryGotoKeys.steps: steps,
+    EditHistoryGotoKeys.expect: expect,
   }, extra: extra);
 
   /// History.

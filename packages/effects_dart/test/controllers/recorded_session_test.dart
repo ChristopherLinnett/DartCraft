@@ -2,6 +2,7 @@
 // one it recorded next, and a round only with what was read at that point, and refuses a command
 // the engine refused as the SDKs refuse it, as the parent's host command line answered.
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,20 +15,20 @@ import '../support/recorded_engine.dart';
 import '../support/recorded_session.dart';
 
 /// The command the case `move by` of the timeline's session recorded, and its parameters.
-const String moveCommand = 'layer.timing';
+const String moveCommand = EngineCommandIds.layerTiming;
 const Map<String, Object?> moveParams = <String, Object?>{
-  'layers': <int>[4, 28],
-  'delta': 1.5,
-  'comp': 1,
+  LayerTimingKeys.layers: <int>[4, 28],
+  LayerTimingKeys.delta: 1.5,
+  EffectsEngine.compositionKey: 1,
 };
 
 /// The parameters of the first call of the case `drag a move`, with [key] as its step's key.
 Map<String, Object?> dragParams(String key, {double delta = 0.2}) =>
     <String, Object?>{
-      'layers': <int>[4, 28],
-      'delta': delta,
-      'merge': key,
-      'comp': 1,
+      LayerTimingKeys.layers: <int>[4, 28],
+      LayerTimingKeys.delta: delta,
+      LayerTimingKeys.merge: key,
+      EffectsEngine.compositionKey: 1,
     };
 
 void main() {
@@ -56,7 +57,7 @@ void main() {
       throwsA(isA<TestFailure>()),
       reason: 'the case recorded an undo that was not sent',
     );
-    await document.engine.exec('edit.undo');
+    await document.engine.exec(EngineCommandIds.editUndo);
     await settle();
     expect(layers.value, before);
     session.expectDone();
@@ -65,7 +66,7 @@ void main() {
   test('a command that is not the next one recorded, by its id or by a '
       'parameter, is refused naming the line', () async {
     await expectLater(
-      document.engine.exec('layer.arrange', params: moveParams),
+      document.engine.exec(EngineCommandIds.layerArrange, params: moveParams),
       throwsA(
         isA<TestFailure>().having(
           (TestFailure failure) => failure.message,
@@ -80,7 +81,7 @@ void main() {
     await expectLater(
       document.engine.exec(
         moveCommand,
-        params: <String, Object?>{...moveParams, 'delta': 1.25},
+        params: <String, Object?>{...moveParams, LayerTimingKeys.delta: 1.25},
       ),
       throwsA(isA<TestFailure>()),
     );
@@ -89,9 +90,9 @@ void main() {
 
   test('a command sent when the case holds no more is refused', () async {
     await document.engine.exec(moveCommand, params: moveParams);
-    await document.engine.exec('edit.undo');
+    await document.engine.exec(EngineCommandIds.editUndo);
     await expectLater(
-      document.engine.exec('edit.undo'),
+      document.engine.exec(EngineCommandIds.editUndo),
       throwsA(
         isA<TestFailure>().having(
           (TestFailure failure) => failure.message,
@@ -117,9 +118,9 @@ void main() {
     final Future<Object?> refused = document.engine.exec(
       moveCommand,
       params: <String, Object?>{
-        'layers': <int>[999],
-        'delta': 1,
-        'comp': 1,
+        LayerTimingKeys.layers: <int>[999],
+        LayerTimingKeys.delta: 1,
+        EffectsEngine.compositionKey: 1,
       },
     );
     await expectLater(refused, throwsA(refusedAsRecorded(session)));
@@ -213,9 +214,9 @@ void main() {
       document.engine.exec(
         moveCommand,
         params: <String, Object?>{
-          'layers': <int>[999],
-          'delta': 1,
-          'comp': 1,
+          LayerTimingKeys.layers: <int>[999],
+          LayerTimingKeys.delta: 1,
+          EffectsEngine.compositionKey: 1,
         },
       ),
       throwsA(anything),

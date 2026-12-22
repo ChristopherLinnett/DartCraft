@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `layer.mask` commands.
 final class LayerMaskCommands {
@@ -32,7 +33,11 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.featherFalloff',
-    <String, Object?>{'layer': layer, 'mask': mask, 'mode': mode},
+    <String, Object?>{
+      LayerMaskFeatherFalloffKeys.layer: layer,
+      LayerMaskFeatherFalloffKeys.mask: mask,
+      LayerMaskFeatherFalloffKeys.mode: mode,
+    },
     extra: extra,
   );
 
@@ -50,11 +55,12 @@ final class LayerMaskCommands {
     Object? mask,
     required LayerMaskFeatherFalloffMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'layer.mask.featherFalloff',
-    <String, Object?>{'layer': layer, 'mask': mask, 'mode': mode},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.step('layer.mask.featherFalloff', <String, Object?>{
+        LayerMaskFeatherFalloffKeys.layer: layer,
+        LayerMaskFeatherFalloffKeys.mask: mask,
+        LayerMaskFeatherFalloffKeys.mode: mode,
+      }, extra: extra);
 
   /// Hide Locked Masks.
   ///
@@ -70,7 +76,7 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.hideLocked',
-    <String, Object?>{'value': value},
+    <String, Object?>{LayerMaskHideLockedKeys.value: value},
     extra: extra,
   );
 
@@ -85,7 +91,7 @@ final class LayerMaskCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.hideLocked', <String, Object?>{
-    'value': value,
+    LayerMaskHideLockedKeys.value: value,
   }, extra: extra);
 
   /// Inverted.
@@ -106,7 +112,11 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.invert',
-    <String, Object?>{'layer': layer, 'mask': mask, 'value': value},
+    <String, Object?>{
+      LayerMaskInvertKeys.layer: layer,
+      LayerMaskInvertKeys.mask: mask,
+      LayerMaskInvertKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -125,9 +135,9 @@ final class LayerMaskCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.invert', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'value': value,
+    LayerMaskInvertKeys.layer: layer,
+    LayerMaskInvertKeys.mask: mask,
+    LayerMaskInvertKeys.value: value,
   }, extra: extra);
 
   /// Locked.
@@ -148,7 +158,11 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.lock',
-    <String, Object?>{'layer': layer, 'mask': mask, 'value': value},
+    <String, Object?>{
+      LayerMaskLockKeys.layer: layer,
+      LayerMaskLockKeys.mask: mask,
+      LayerMaskLockKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -167,9 +181,9 @@ final class LayerMaskCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.lock', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'value': value,
+    LayerMaskLockKeys.layer: layer,
+    LayerMaskLockKeys.mask: mask,
+    LayerMaskLockKeys.value: value,
   }, extra: extra);
 
   /// Lock Other Masks.
@@ -188,7 +202,10 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.lockOthers',
-    <String, Object?>{'layer': layer, 'mask': mask},
+    <String, Object?>{
+      LayerMaskLockOthersKeys.layer: layer,
+      LayerMaskLockOthersKeys.mask: mask,
+    },
     extra: extra,
   );
 
@@ -205,8 +222,8 @@ final class LayerMaskCommands {
     Object? mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.lockOthers', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
+    LayerMaskLockOthersKeys.layer: layer,
+    LayerMaskLockOthersKeys.mask: mask,
   }, extra: extra);
 
   /// Mask Mode.
@@ -227,7 +244,11 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.mode',
-    <String, Object?>{'layer': layer, 'mask': mask, 'mode': mode},
+    <String, Object?>{
+      LayerMaskModeKeys.layer: layer,
+      LayerMaskModeKeys.mask: mask,
+      LayerMaskModeKeys.mode: mode,
+    },
     extra: extra,
   );
 
@@ -246,9 +267,9 @@ final class LayerMaskCommands {
     required LayerMaskModeMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.mode', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'mode': mode,
+    LayerMaskModeKeys.layer: layer,
+    LayerMaskModeKeys.mask: mask,
+    LayerMaskModeKeys.mode: mode,
   }, extra: extra);
 
   /// Motion Blur.
@@ -269,7 +290,11 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.motionBlur',
-    <String, Object?>{'layer': layer, 'mask': mask, 'mode': mode},
+    <String, Object?>{
+      LayerMaskMotionBlurKeys.layer: layer,
+      LayerMaskMotionBlurKeys.mask: mask,
+      LayerMaskMotionBlurKeys.mode: mode,
+    },
     extra: extra,
   );
 
@@ -288,9 +313,9 @@ final class LayerMaskCommands {
     required LayerMaskMotionBlurMode mode,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.motionBlur', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'mode': mode,
+    LayerMaskMotionBlurKeys.layer: layer,
+    LayerMaskMotionBlurKeys.mask: mask,
+    LayerMaskMotionBlurKeys.mode: mode,
   }, extra: extra);
 
   /// Remove Mask.
@@ -309,7 +334,10 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.remove',
-    <String, Object?>{'layer': layer, 'mask': mask},
+    <String, Object?>{
+      LayerMaskRemoveKeys.layer: layer,
+      LayerMaskRemoveKeys.mask: mask,
+    },
     extra: extra,
   );
 
@@ -326,8 +354,8 @@ final class LayerMaskCommands {
     Object? mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.remove', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
+    LayerMaskRemoveKeys.layer: layer,
+    LayerMaskRemoveKeys.mask: mask,
   }, extra: extra);
 
   /// Remove All Masks.
@@ -344,7 +372,7 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.removeAll',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerMaskRemoveAllKeys.layers: layers},
     extra: extra,
   );
 
@@ -359,7 +387,7 @@ final class LayerMaskCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.removeAll', <String, Object?>{
-    'layers': layers,
+    LayerMaskRemoveAllKeys.layers: layers,
   }, extra: extra);
 
   /// Reset Mask.
@@ -378,7 +406,10 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.reset',
-    <String, Object?>{'layer': layer, 'mask': mask},
+    <String, Object?>{
+      LayerMaskResetKeys.layer: layer,
+      LayerMaskResetKeys.mask: mask,
+    },
     extra: extra,
   );
 
@@ -395,8 +426,8 @@ final class LayerMaskCommands {
     Object? mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.reset', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
+    LayerMaskResetKeys.layer: layer,
+    LayerMaskResetKeys.mask: mask,
   }, extra: extra);
 
   /// Select Next Mask.
@@ -413,7 +444,7 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.selectNext',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{LayerMaskSelectNextKeys.layer: layer},
     extra: extra,
   );
 
@@ -428,7 +459,7 @@ final class LayerMaskCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.selectNext', <String, Object?>{
-    'layer': layer,
+    LayerMaskSelectNextKeys.layer: layer,
   }, extra: extra);
 
   /// Select Previous Mask.
@@ -445,7 +476,7 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.selectPrevious',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{LayerMaskSelectPreviousKeys.layer: layer},
     extra: extra,
   );
 
@@ -461,7 +492,7 @@ final class LayerMaskCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'layer.mask.selectPrevious',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{LayerMaskSelectPreviousKeys.layer: layer},
     extra: extra,
   );
 
@@ -486,10 +517,10 @@ final class LayerMaskCommands {
     _engine,
     'layer.mask.set',
     <String, Object?>{
-      'layer': layer,
-      'mask': mask,
-      'field': field,
-      'value': value,
+      LayerMaskSetKeys.layer: layer,
+      LayerMaskSetKeys.mask: mask,
+      LayerMaskSetKeys.field: field,
+      LayerMaskSetKeys.value: value,
     },
     extra: extra,
   );
@@ -511,10 +542,10 @@ final class LayerMaskCommands {
     required Object value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.set', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'field': field,
-    'value': value,
+    LayerMaskSetKeys.layer: layer,
+    LayerMaskSetKeys.mask: mask,
+    LayerMaskSetKeys.field: field,
+    LayerMaskSetKeys.value: value,
   }, extra: extra);
 
   /// Mask Shape.
@@ -538,10 +569,10 @@ final class LayerMaskCommands {
     _engine,
     'layer.mask.shape',
     <String, Object?>{
-      'layer': layer,
-      'mask': mask,
-      'rect': rect,
-      'shape': shape,
+      LayerMaskShapeKeys.layer: layer,
+      LayerMaskShapeKeys.mask: mask,
+      LayerMaskShapeKeys.rect: rect,
+      LayerMaskShapeKeys.shape: shape,
     },
     extra: extra,
   );
@@ -563,10 +594,10 @@ final class LayerMaskCommands {
     LayerMaskShapeShape? shape,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.shape', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'rect': rect,
-    'shape': shape,
+    LayerMaskShapeKeys.layer: layer,
+    LayerMaskShapeKeys.mask: mask,
+    LayerMaskShapeKeys.rect: rect,
+    LayerMaskShapeKeys.shape: shape,
   }, extra: extra);
 
   /// Unlock All Masks.
@@ -583,7 +614,7 @@ final class LayerMaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.unlockAll',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerMaskUnlockAllKeys.layers: layers},
     extra: extra,
   );
 
@@ -598,7 +629,7 @@ final class LayerMaskCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.unlockAll', <String, Object?>{
-    'layers': layers,
+    LayerMaskUnlockAllKeys.layers: layers,
   }, extra: extra);
 }
 

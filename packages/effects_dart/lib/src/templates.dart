@@ -199,11 +199,15 @@ final class TemplateInstance {
     );
   }
 
-  /// The composition the instance's layer is named in. A layer is named within a composition, and
-  /// one left out is read in the document's active one, which the next open, or any call that
-  /// opens another composition, changes: an instance named without it would set another card's
-  /// control, or none.
-  Map<String, Object?> get _place => <String, Object?>{'comp': comp};
+  /// The composition the instance's layer is named in, which every call on the instance names: among
+  /// the extra keys of a command ([EffectsEngine.compositionKey]), and over the request of
+  /// `template.setMedia`, as the parent's own instance names it. A layer is named within a
+  /// composition, and one left out is read in the document's active one, which the next open, or any
+  /// call that opens another composition, changes: an instance named without it would set another
+  /// card's control, or none.
+  Map<String, Object?> get _place => <String, Object?>{
+    EffectsEngine.compositionKey: comp,
+  };
 }
 
 /// A control of an opened template, as the engine's `essential.instance` lists it.

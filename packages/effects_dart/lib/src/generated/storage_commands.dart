@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `storage` commands.
 final class StorageCommands {
@@ -28,7 +29,7 @@ final class StorageCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'storage.clear',
-    <String, Object?>{'what': what},
+    <String, Object?>{StorageClearKeys.what: what},
     extra: extra,
   );
 
@@ -43,7 +44,7 @@ final class StorageCommands {
     required StorageClearWhat what,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('storage.clear', <String, Object?>{
-    'what': what,
+    StorageClearKeys.what: what,
   }, extra: extra);
 
   /// Browser Storage.

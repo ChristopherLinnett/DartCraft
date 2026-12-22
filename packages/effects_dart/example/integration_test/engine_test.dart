@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/main.dart';
 import 'package:effects_dart_example/tour.dart';
@@ -106,9 +107,9 @@ void main() {
           engine.exec(
             EngineCommandIds.compNew,
             params: <String, Object?>{
-              'name': 'First',
-              'width': 640,
-              'height': 360,
+              CompNewKeys.name: 'First',
+              CompNewKeys.width: 640,
+              CompNewKeys.height: 360,
             },
           ),
           'the made composition',
@@ -118,7 +119,7 @@ void main() {
       final Object? read = await answered(
         engine.exec(
           EngineCommandIds.compInfo,
-          params: <String, Object?>{'comp': comp},
+          params: <String, Object?>{CompInfoKeys.comp: comp},
         ),
         'the composition info',
       );
@@ -145,11 +146,11 @@ void main() {
         engine.run(const <RunStep>[
           RunStep(
             EngineCommandIds.compNew,
-            params: <String, Object?>{'name': 'Run'},
+            params: <String, Object?>{CompNewKeys.name: 'Run'},
           ),
           RunStep(
             EngineCommandIds.layerNewSolid,
-            params: <String, Object?>{'name': 'Made by a run'},
+            params: <String, Object?>{LayerNewSolidKeys.name: 'Made by a run'},
           ),
         ]),
         'the run of steps',

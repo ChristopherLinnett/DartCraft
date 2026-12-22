@@ -5,10 +5,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/recorded_session.dart';
+import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_refusals.dart';
 import '../integration_test/refusal_kind.dart';
 import 'timeline_fake.dart';
@@ -179,28 +181,36 @@ Future<List<String>> replay(
     commandsIn++;
     // What the command did is read by the round after it, and no read before it counts for it.
     readsIn.clear();
-    final Map<String, Object?> params =
-        arguments['params']! as Map<String, Object?>;
+    final String command = arguments['id']! as String;
+    final SentParams params = SentParams(
+      arguments['params']! as Map<String, Object?>,
+    );
     Object? given;
     bool refused = false;
     try {
-      given = fake.run(arguments['id']! as String, <String, Object?>{
-        // The ids of the history's states are the engine's, which the model does not give out, so
-        // the state an undo names as the one it expects is left out of what the model is sent.
-        for (final MapEntry<String, Object?>(:String key, :Object? value)
-            in params.entries)
-          if (key != 'expect') key: value,
-        if (params['steps'] case final List<Object?> batch)
-          'steps': <RunStep>[
-            for (final Object? step in batch)
-              RunStep(
-                (step! as Map<String, Object?>)['command']! as String,
-                params:
-                    (step as Map<String, Object?>)['params']!
-                        as Map<String, Object?>,
-              ),
-          ],
-      });
+      given = fake.run(
+        command,
+        SentParams(<String, Object?>{
+          // The ids of the history's states are the engine's, which the model does not give out, so
+          // the state an undo names as the one it expects is left out of what the model is sent.
+          for (final MapEntry<String, Object?>(:String key, :Object? value)
+              in params.entries)
+            if (command != EngineCommandIds.editUndo ||
+                key != EditUndoKeys.expect)
+              key: value,
+          if (command == EngineCommandIds.engineBatch)
+            if (params[EngineBatchKeys.steps] case final List<Object?> batch)
+              EngineBatchKeys.steps: <RunStep>[
+                for (final Object? step in batch)
+                  RunStep(
+                    (step! as Map<String, Object?>)['command']! as String,
+                    params:
+                        (step as Map<String, Object?>)['params']!
+                            as Map<String, Object?>,
+                  ),
+              ],
+        }),
+      );
     } on CraftException catch (refusal) {
       given = asRefusal(refusal).toJson();
       refused = true;
@@ -284,13 +294,15 @@ void main() {
 
   test('a step is folded into the one before, and into no other', () {
     final FakeComposition fake = FakeComposition.named(<String>['A']);
-    void move(double by, String merge) =>
-        fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-          'layers': <int>[4],
-          'delta': by,
-          'merge': merge,
-          'comp': FakeComposition.id,
-        });
+    void move(double by, String merge) => fake.run(
+      EngineCommandIds.layerTiming,
+      SentParams(<String, Object?>{
+        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.delta: by,
+        LayerTimingKeys.merge: merge,
+        EffectsEngine.compositionKey: FakeComposition.id,
+      }),
+    );
     move(1, 'one');
     expect(fake.steps, 1);
     move(1, 'one');
@@ -306,63 +318,77 @@ void main() {
   test('a batch is taken back whole when a step of it is refused', () async {
     final FakeComposition fake = FakeComposition.named(<String>['A', 'B'])
       ..selected = <int>[4];
-    fake.run(EngineCommandIds.timeSet, <String, Object?>{'time': 5});
-    fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-      'layers': <int>[4],
-      'delta': 1,
-    });
+    fake.run(
+      EngineCommandIds.timeSet,
+      SentParams(<String, Object?>{TimeSetKeys.time: 5}),
+    );
+    fake.run(
+      EngineCommandIds.layerTiming,
+      SentParams(<String, Object?>{
+        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.delta: 1,
+      }),
+    );
     final Map<String, Object?> before = await readsOf(fake);
     final int nextLayer = fake.nextLayer;
 
     // Each step before the refused one changes another part of what the engine holds.
     final CraftException refusal = refusalOf(
-      () => fake.run(EngineCommandIds.engineBatch, <String, Object?>{
-        'label': 'Many',
-        'steps': <RunStep>[
-          for (final (String command, Map<String, Object?> params)
-              in <(String, Map<String, Object?>)>[
-                (
-                  EngineCommandIds.layerTiming,
-                  <String, Object?>{
-                    'layers': <int>[4],
-                    'delta': 2,
-                  },
-                ),
-                (
-                  EngineCommandIds.editSplitLayer,
-                  <String, Object?>{
-                    'layers': <int>[28],
-                  },
-                ),
-                (
-                  EngineCommandIds.layerSelect,
-                  <String, Object?>{
-                    'layers': <int>[28],
-                  },
-                ),
-                (EngineCommandIds.timeSet, <String, Object?>{'time': 7}),
-                (
-                  EngineCommandIds.layerArrange,
-                  <String, Object?>{
-                    'layers': <int>[4],
-                    'index': 3,
-                  },
-                ),
-                (
-                  EngineCommandIds.fileSaveAs,
-                  <String, Object?>{'path': '/other.ecproj'},
-                ),
-                (
-                  EngineCommandIds.layerTiming,
-                  <String, Object?>{
-                    'layers': <int>[4, 999],
-                    'delta': 1,
-                  },
-                ),
-              ])
-            RunStep(command, params: params),
-        ],
-      }),
+      () => fake.run(
+        EngineCommandIds.engineBatch,
+        SentParams(<String, Object?>{
+          EngineBatchKeys.label: 'Many',
+          EngineBatchKeys.steps: <RunStep>[
+            for (final (String command, SentParams params)
+                in <(String, SentParams)>[
+                  (
+                    EngineCommandIds.layerTiming,
+                    SentParams(<String, Object?>{
+                      LayerTimingKeys.layers: <int>[4],
+                      LayerTimingKeys.delta: 2,
+                    }),
+                  ),
+                  (
+                    EngineCommandIds.editSplitLayer,
+                    SentParams(<String, Object?>{
+                      EditSplitLayerKeys.layers: <int>[28],
+                    }),
+                  ),
+                  (
+                    EngineCommandIds.layerSelect,
+                    SentParams(<String, Object?>{
+                      LayerSelectKeys.layers: <int>[28],
+                    }),
+                  ),
+                  (
+                    EngineCommandIds.timeSet,
+                    SentParams(<String, Object?>{TimeSetKeys.time: 7}),
+                  ),
+                  (
+                    EngineCommandIds.layerArrange,
+                    SentParams(<String, Object?>{
+                      LayerArrangeKeys.layers: <int>[4],
+                      LayerArrangeKeys.index: 3,
+                    }),
+                  ),
+                  (
+                    EngineCommandIds.fileSaveAs,
+                    SentParams(<String, Object?>{
+                      FileSaveAsKeys.path: '/other.ecproj',
+                    }),
+                  ),
+                  (
+                    EngineCommandIds.layerTiming,
+                    SentParams(<String, Object?>{
+                      LayerTimingKeys.layers: <int>[4, 999],
+                      LayerTimingKeys.delta: 1,
+                    }),
+                  ),
+                ])
+              RunStep(command, params: params),
+          ],
+        }),
+      ),
     );
     expect(
       refusal,
@@ -375,22 +401,27 @@ void main() {
     expect(await readsOf(fake), before);
     expect(fake.nextLayer, nextLayer);
     // The next step is one of its own, over what stood before.
-    fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-      'layers': <int>[4],
-      'delta': 1,
-    });
+    fake.run(
+      EngineCommandIds.layerTiming,
+      SentParams(<String, Object?>{
+        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.delta: 1,
+      }),
+    );
     expect(fake.steps, 2);
     expect(fake.layer(4).inPoint, 2);
   });
 
   test('an undo gives back the ids the step had taken', () {
     final FakeComposition fake = FakeComposition.named(<String>['A'])..time = 5;
-    Object? split() =>
-        fake.run(EngineCommandIds.editSplitLayer, <String, Object?>{
-          'layers': <int>[4],
-        });
+    Object? split() => fake.run(
+      EngineCommandIds.editSplitLayer,
+      SentParams(<String, Object?>{
+        EditSplitLayerKeys.layers: <int>[4],
+      }),
+    );
     final Object? made = split();
-    fake.run(EngineCommandIds.editUndo, <String, Object?>{});
+    fake.run(EngineCommandIds.editUndo, SentParams(<String, Object?>{}));
     expect(split(), made);
   });
 
@@ -401,9 +432,12 @@ void main() {
       FakeLayer(27, 'Live'),
     ])..time = 5;
     expect(fake.nextLayer, 27);
-    fake.run(EngineCommandIds.editSplitLayer, <String, Object?>{
-      'layers': <int>[27],
-    });
+    fake.run(
+      EngineCommandIds.editSplitLayer,
+      SentParams(<String, Object?>{
+        EditSplitLayerKeys.layers: <int>[27],
+      }),
+    );
     expect(
       <int>{for (final FakeLayer layer in fake.layers) layer.id},
       hasLength(2),
@@ -420,10 +454,13 @@ void main() {
     expect(() => fake.selected.add(5), throwsUnsupportedError);
     expect(
       refusalOf(
-        () => fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-          'layers': <int>[4, 999],
-          'delta': 2,
-        }),
+        () => fake.run(
+          EngineCommandIds.layerTiming,
+          SentParams(<String, Object?>{
+            LayerTimingKeys.layers: <int>[4, 999],
+            LayerTimingKeys.delta: 2,
+          }),
+        ),
       ),
       recordedAs(
         EngineCommandIds.layerTiming,
@@ -454,10 +491,13 @@ void main() {
     // nothing: a state is published only once its answer is whole.
     expect(
       refusalOf(
-        () => fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-          'layers': <int>[4, 999],
-          'delta': 2,
-        }),
+        () => fake.run(
+          EngineCommandIds.layerTiming,
+          SentParams(<String, Object?>{
+            LayerTimingKeys.layers: <int>[4, 999],
+            LayerTimingKeys.delta: 2,
+          }),
+        ),
       ),
       recordedAs(
         EngineCommandIds.layerTiming,
@@ -472,24 +512,27 @@ void main() {
     // included, of the composition and of the selection alike.
     expect(
       refusalOf(
-        () => fake.run(EngineCommandIds.engineBatch, <String, Object?>{
-          'label': 'Two',
-          'steps': <RunStep>[
-            RunStep(
-              EngineCommandIds.layerTiming,
-              params: <String, Object?>{
-                'layers': <int>[4],
-                'delta': 2,
-              },
-            ),
-            RunStep(
-              EngineCommandIds.editSplitLayer,
-              params: <String, Object?>{
-                'layers': <int>[999],
-              },
-            ),
-          ],
-        }),
+        () => fake.run(
+          EngineCommandIds.engineBatch,
+          SentParams(<String, Object?>{
+            EngineBatchKeys.label: 'Two',
+            EngineBatchKeys.steps: <RunStep>[
+              RunStep(
+                EngineCommandIds.layerTiming,
+                params: <String, Object?>{
+                  LayerTimingKeys.layers: <int>[4],
+                  LayerTimingKeys.delta: 2,
+                },
+              ),
+              RunStep(
+                EngineCommandIds.editSplitLayer,
+                params: <String, Object?>{
+                  EditSplitLayerKeys.layers: <int>[999],
+                },
+              ),
+            ],
+          }),
+        ),
       ),
       recordedAs(
         EngineCommandIds.engineBatch,
@@ -502,10 +545,13 @@ void main() {
     expect(fake.selected, selection);
     // An accepted command answers a new state; what was kept of the old one still stands as it
     // was, moved by nothing.
-    fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-      'layers': <int>[4],
-      'delta': 2,
-    });
+    fake.run(
+      EngineCommandIds.layerTiming,
+      SentParams(<String, Object?>{
+        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.delta: 2,
+      }),
+    );
     expect((kept.inPoint, kept.outPoint, kept.start), (0.0, 10.0, 0.0));
     expect(fake.layer(4).inPoint, 2);
     expect(fake.layers, isNot(listed));
@@ -520,47 +566,47 @@ void main() {
     // `4.0` reaches an engine as `1` or `4`: the engine's command line refuses either as none, and
     // no timeline meets that refusal, so the stand-in takes either as no part of what it stands
     // in for, before the command of it can move a layer of the state.
-    for (final (String command, Map<String, Object?> params, String what)
-        in <(String, Map<String, Object?>, String)>[
+    for (final (String command, SentParams params, String what)
+        in <(String, SentParams, String)>[
           (
             EngineCommandIds.layerTiming,
-            <String, Object?>{
-              'layers': <int>[4],
-              'delta': 1,
-              'comp': 1.0,
-            },
+            SentParams(<String, Object?>{
+              LayerTimingKeys.layers: <int>[4],
+              LayerTimingKeys.delta: 1,
+              EffectsEngine.compositionKey: 1.0,
+            }),
             'a composition named by 1.0, a whole number written as a real',
           ),
           (
             EngineCommandIds.layerArrange,
-            <String, Object?>{
-              'layers': <int>[4],
-              'index': 2,
-              'comp': 1.0,
-            },
+            SentParams(<String, Object?>{
+              LayerArrangeKeys.layers: <int>[4],
+              LayerArrangeKeys.index: 2,
+              EffectsEngine.compositionKey: 1.0,
+            }),
             'a composition named by 1.0, a whole number written as a real',
           ),
-          for (final (String command, Map<String, Object?> params)
-              in <(String, Map<String, Object?>)>[
+          for (final (String command, SentParams params)
+              in <(String, SentParams)>[
                 (
                   EngineCommandIds.layerTiming,
-                  <String, Object?>{
-                    'layers': <Object?>[4.0],
-                    'delta': 1,
-                  },
+                  SentParams(<String, Object?>{
+                    LayerTimingKeys.layers: <Object?>[4.0],
+                    LayerTimingKeys.delta: 1,
+                  }),
                 ),
                 (
                   EngineCommandIds.layerArrange,
-                  <String, Object?>{
-                    'layers': <Object?>[4.0],
-                    'index': 2,
-                  },
+                  SentParams(<String, Object?>{
+                    LayerArrangeKeys.layers: <Object?>[4.0],
+                    LayerArrangeKeys.index: 2,
+                  }),
                 ),
                 (
                   EngineCommandIds.editSplitLayer,
-                  <String, Object?>{
-                    'layers': <Object?>[4.0],
-                  },
+                  SentParams(<String, Object?>{
+                    EditSplitLayerKeys.layers: <Object?>[4.0],
+                  }),
                 ),
               ])
             (
@@ -579,8 +625,10 @@ void main() {
     // which is refused as the SDKs refuse a time that is none.
     expect(
       refusalOf(
-        () =>
-            fake.run(EngineCommandIds.timeSet, <String, Object?>{'time': '5'}),
+        () => fake.run(
+          EngineCommandIds.timeSet,
+          SentParams(<String, Object?>{TimeSetKeys.time: '5'}),
+        ),
       ),
       recordedAs(
         EngineCommandIds.timeSet,
@@ -590,27 +638,40 @@ void main() {
     expect(await readsOf(fake), before);
     // A place is read whole or not at all, and a `to` of no word the engine knows is none:
     // measured to be answered made, the default taking the layer to the front, not refused.
-    void arrange(Map<String, Object?> place) =>
-        fake.run(EngineCommandIds.layerArrange, <String, Object?>{
-          'layers': <int>[28],
-          ...place,
-        });
+    void arrange(SentParams place) => fake.run(
+      EngineCommandIds.layerArrange,
+      SentParams(<String, Object?>{
+        LayerArrangeKeys.layers: <int>[28],
+        ...place,
+      }),
+    );
     List<int> ids() => <int>[for (final FakeLayer one in fake.layers) one.id];
-    arrange(<String, Object?>{'index': 2.0, 'to': 'front'});
+    arrange(
+      SentParams(<String, Object?>{
+        LayerArrangeKeys.index: 2.0,
+        LayerArrangeKeys.to: 'front',
+      }),
+    );
     expect(ids(), <int>[28, 4, 52]);
-    arrange(<String, Object?>{'to': 'middle'});
+    arrange(SentParams(<String, Object?>{LayerArrangeKeys.to: 'middle'}));
     // No word the engine knows is no place either, and the default stands.
     expect(ids(), <int>[28, 4, 52]);
     // A whole index is a place, counted from the top of what the engine lists.
-    arrange(<String, Object?>{'index': 2});
+    arrange(SentParams(<String, Object?>{LayerArrangeKeys.index: 2}));
     expect(ids(), <int>[4, 28, 52]);
     // The selection drops what it cannot read, which the engine was measured to do beside a
     // live id, and a lone id reads as the one-element list.
-    fake.run(EngineCommandIds.layerSelect, <String, Object?>{
-      'layers': <Object?>[4.0, 28],
-    });
+    fake.run(
+      EngineCommandIds.layerSelect,
+      SentParams(<String, Object?>{
+        LayerSelectKeys.layers: <Object?>[4.0, 28],
+      }),
+    );
     expect(fake.selected, <int>[28]);
-    fake.run(EngineCommandIds.layerSelect, <String, Object?>{'layers': 4});
+    fake.run(
+      EngineCommandIds.layerSelect,
+      SentParams(<String, Object?>{LayerSelectKeys.layers: 4}),
+    );
     expect(fake.selected, <int>[4]);
   });
 
@@ -620,39 +681,43 @@ void main() {
     final Map<String, Object?> before = await readsOf(fake);
     // A key no timeline sends fails the test that sent it: the engine's refusal of a key it does
     // not know lists every key the command takes, which the stand-in does not hold.
-    for (final (String command, Map<String, Object?> params, String keys)
-        in <(String, Map<String, Object?>, String)>[
+    for (final (String command, SentParams params, String keys)
+        in <(String, SentParams, String)>[
           (
             EngineCommandIds.layerTiming,
-            <String, Object?>{
-              'layers': <int>[4],
+            SentParams(<String, Object?>{
+              LayerTimingKeys.layers: <int>[4],
               'outdelta': 1,
-            },
+            }),
             '`outdelta`',
           ),
           (
             EngineCommandIds.layerTiming,
-            <String, Object?>{
-              'layers': <int>[4],
-              'delta': 1,
+            SentParams(<String, Object?>{
+              LayerTimingKeys.layers: <int>[4],
+              LayerTimingKeys.delta: 1,
               'by': 1,
-            },
+            }),
             '`by`',
           ),
           (
             EngineCommandIds.layerArrange,
-            <String, Object?>{
-              'layers': <int>[4],
-              'place': 1,
-            },
-            '`place`',
+            SentParams(<String, Object?>{
+              LayerArrangeKeys.layers: <int>[4],
+              'spot': 1,
+            }),
+            '`spot`',
           ),
           (
             EngineCommandIds.timeSet,
-            <String, Object?>{'seconds': 1},
+            SentParams(<String, Object?>{'seconds': 1}),
             '`seconds`',
           ),
-          (EngineCommandIds.layerSelect, <String, Object?>{'ids': 4}, '`ids`'),
+          (
+            EngineCommandIds.layerSelect,
+            SentParams(<String, Object?>{'ids': 4}),
+            '`ids`',
+          ),
         ]) {
       expect(
         () => fake.run(command, params),
@@ -660,23 +725,23 @@ void main() {
       );
     }
     // A composition or a layer that is none is refused as the SDKs refuse it.
-    for (final (String command, Map<String, Object?> params, String words)
-        in <(String, Map<String, Object?>, String)>[
+    for (final (String command, SentParams params, String words)
+        in <(String, SentParams, String)>[
           (
             EngineCommandIds.layerTiming,
-            <String, Object?>{
-              'layers': <int>[4],
-              'delta': 1,
-              'comp': 99,
-            },
+            SentParams(<String, Object?>{
+              LayerTimingKeys.layers: <int>[4],
+              LayerTimingKeys.delta: 1,
+              EffectsEngine.compositionKey: 99,
+            }),
             'no composition 99',
           ),
           (
             EngineCommandIds.layerArrange,
-            <String, Object?>{
-              'layers': <int>[4, 999],
-              'to': 'back',
-            },
+            SentParams(<String, Object?>{
+              LayerArrangeKeys.layers: <int>[4, 999],
+              LayerArrangeKeys.to: 'back',
+            }),
             'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
           ),
         ]) {
@@ -692,49 +757,62 @@ void main() {
       'changes nothing, the steps ahead of the history included', () async {
     final FakeComposition fake = FakeComposition.named(<String>['A', 'B'])
       ..time = 5;
-    void move(double by) =>
-        fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-          'layers': <int>[4],
-          'delta': by,
-        });
+    void move(double by) => fake.run(
+      EngineCommandIds.layerTiming,
+      SentParams(<String, Object?>{
+        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.delta: by,
+      }),
+    );
     move(1);
     move(1);
-    fake.run(EngineCommandIds.editUndo, <String, Object?>{});
+    fake.run(EngineCommandIds.editUndo, SentParams(<String, Object?>{}));
     // The history now has a step ahead of its cursor, which a refusal must leave there.
     final Map<String, Object?> before = await readsOf(fake);
-    RunStep step(String command, [Map<String, Object?>? params]) =>
-        RunStep(command, params: params ?? const <String, Object?>{});
-    Map<String, Object?> batch(List<RunStep> steps) => <String, Object?>{
-      'label': 'Many',
-      'steps': steps,
-    };
-    for (final (String what, String command, Map<String, Object?> params)
-        in <(String, String, Map<String, Object?>)>[
+    RunStep step(String command, [SentParams? params]) => RunStep(
+      command,
+      params: params ?? const SentParams(<String, Object?>{}),
+    );
+    SentParams batch(List<RunStep> steps) => SentParams(<String, Object?>{
+      EngineBatchKeys.label: 'Many',
+      EngineBatchKeys.steps: steps,
+    });
+    for (final (String what, String command, SentParams params)
+        in <(String, String, SentParams)>[
           (
             '`edit.undo` as a step of a batch',
             EngineCommandIds.engineBatch,
             batch(<RunStep>[
               step(EngineCommandIds.editUndo),
-              step(EngineCommandIds.editSplitLayer, <String, Object?>{
-                'layers': <int>[999],
-              }),
+              step(
+                EngineCommandIds.editSplitLayer,
+                SentParams(<String, Object?>{
+                  EditSplitLayerKeys.layers: <int>[999],
+                }),
+              ),
             ]),
           ),
           (
             '`engine.batch` as a step of a batch',
             EngineCommandIds.engineBatch,
             batch(<RunStep>[
-              step(EngineCommandIds.layerTiming, <String, Object?>{
-                'layers': <int>[28],
-                'delta': 1,
-              }),
+              step(
+                EngineCommandIds.layerTiming,
+                SentParams(<String, Object?>{
+                  LayerTimingKeys.layers: <int>[28],
+                  LayerTimingKeys.delta: 1,
+                }),
+              ),
               step(
                 EngineCommandIds.engineBatch,
                 batch(<RunStep>[
-                  step(EngineCommandIds.layerTiming, <String, Object?>{
-                    'layers': <int>[4],
-                    'delta': 1,
-                  }),
+                  step(
+                    EngineCommandIds.layerTiming,
+                    SentParams(<String, Object?>{
+                      LayerTimingKeys.layers: <int>[4],
+                      LayerTimingKeys.delta: 1,
+                    }),
+                  ),
                 ]),
               ),
             ]),
@@ -742,31 +820,34 @@ void main() {
           (
             'a `layer.timing` that names no time',
             EngineCommandIds.layerTiming,
-            <String, Object?>{
-              'layers': <int>[4],
-            },
+            SentParams(<String, Object?>{
+              LayerTimingKeys.layers: <int>[4],
+            }),
           ),
           (
             '`layer.select` without layers',
             EngineCommandIds.layerSelect,
-            <String, Object?>{},
+            SentParams(<String, Object?>{}),
           ),
           (
             'the command `edit.redo`',
             EngineCommandIds.editRedo,
-            <String, Object?>{},
+            SentParams(<String, Object?>{}),
           ),
         ]) {
       expect(() => fake.run(command, params), throwsA(unsent(what)));
       expect(await readsOf(fake), before, reason: what);
     }
     expect(
-      () => fake.run(EngineCommandIds.editSplitLayer, <String, Object?>{}),
+      () => fake.run(
+        EngineCommandIds.editSplitLayer,
+        SentParams(<String, Object?>{}),
+      ),
       throwsA(isNot(isA<CraftException>())),
       reason: 'no refusal, since the engine was heard to give none to it',
     );
     // The cursor stands where it stood: the next undo takes the one step left behind it back.
-    fake.run(EngineCommandIds.editUndo, <String, Object?>{});
+    fake.run(EngineCommandIds.editUndo, SentParams(<String, Object?>{}));
     expect(fake.steps, 0);
     expect(fake.layer(4).inPoint, 0);
   });
@@ -775,10 +856,10 @@ void main() {
       'one', () async {
     final FakeComposition fake = FakeComposition.named(<String>['A'])..time = 5;
     final Map<String, Object?> before = await readsOf(fake);
-    for (final Map<String, Object?> params in <Map<String, Object?>>[
-      <String, Object?>{},
-      <String, Object?>{'time': null},
-      <String, Object?>{'time': '5'},
+    for (final SentParams params in <SentParams>[
+      const SentParams(<String, Object?>{}),
+      const SentParams(<String, Object?>{TimeSetKeys.time: null}),
+      const SentParams(<String, Object?>{TimeSetKeys.time: '5'}),
     ]) {
       expect(
         refusalOf(() => fake.run(EngineCommandIds.timeSet, params)),
@@ -791,33 +872,46 @@ void main() {
       );
       expect(await readsOf(fake), before, reason: '$params');
     }
-    fake.run(EngineCommandIds.timeSet, <String, Object?>{'time': 0});
+    fake.run(
+      EngineCommandIds.timeSet,
+      SentParams(<String, Object?>{TimeSetKeys.time: 0}),
+    );
     expect(fake.time, 0);
   });
 
   test('a split leaves selected what it made, which may be nothing', () {
     final FakeComposition fake = FakeComposition.named(<String>['A', 'B'])
       ..selected = <int>[28];
-    Object? split() =>
-        fake.run(EngineCommandIds.editSplitLayer, <String, Object?>{
-          'layers': <int>[4],
-        });
+    Object? split() => fake.run(
+      EngineCommandIds.editSplitLayer,
+      SentParams(<String, Object?>{
+        EditSplitLayerKeys.layers: <int>[4],
+      }),
+    );
     expect(split(), isEmpty);
     expect(fake.selected, isEmpty);
     fake.time = 5;
     expect(split(), hasLength(1));
     expect(fake.selected, <int>[fake.layers.first.id]);
     // Nor does the engine select a layer it does not hold.
-    fake.run(EngineCommandIds.layerSelect, <String, Object?>{
-      'layers': <int>[4, 999],
-    });
+    fake.run(
+      EngineCommandIds.layerSelect,
+      SentParams(<String, Object?>{
+        LayerSelectKeys.layers: <int>[4, 999],
+      }),
+    );
     expect(fake.selected, <int>[4]);
   });
 
   test('the undo of the state a project starts in is refused, as the engine refuses it', () {
     final FakeComposition fake = FakeComposition.named(<String>['A']);
     expect(
-      refusalOf(() => fake.run(EngineCommandIds.editUndo, <String, Object?>{})),
+      refusalOf(
+        () => fake.run(
+          EngineCommandIds.editUndo,
+          SentParams(<String, Object?>{}),
+        ),
+      ),
       recordedAs(
         EngineCommandIds.editUndo,
         'command `edit.undo` is not available right now: nothing to undo',
@@ -841,17 +935,20 @@ void main() {
     }
 
     CraftException undoNaming(String expected) => refusalOf(
-      () => fake.run(EngineCommandIds.editUndo, <String, Object?>{
-        'expect': expected,
+      () => fake.run(
+        EngineCommandIds.editUndo,
+        SentParams(<String, Object?>{EditUndoKeys.expect: expected}),
+      ),
+    );
+    void move(double by) => fake.run(
+      EngineCommandIds.layerTiming,
+      SentParams(<String, Object?>{
+        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.delta: by,
+        LayerTimingKeys.merge: 'one',
+        EffectsEngine.compositionKey: FakeComposition.id,
       }),
     );
-    void move(double by) =>
-        fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-          'layers': <int>[4],
-          'delta': by,
-          'merge': 'one',
-          'comp': FakeComposition.id,
-        });
 
     // The engine's words, measured with its own command line, name the refusal the recordings
     // hold the SDKs giving: the stand-in counts its states from its first as a fresh engine does,
@@ -876,7 +973,10 @@ void main() {
     expect(<String>{first, moved, folded}, hasLength(3));
     expect(undoNaming(moved), refusedFor(moved, folded));
     expect((fake.steps, fake.layer(4).inPoint), (1, 2));
-    fake.run(EngineCommandIds.editUndo, <String, Object?>{'expect': folded});
+    fake.run(
+      EngineCommandIds.editUndo,
+      SentParams(<String, Object?>{EditUndoKeys.expect: folded}),
+    );
     expect((fake.steps, fake.layer(4).inPoint, await now()), (0, 0, first));
   });
 

@@ -7,6 +7,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'file_scripts_commands.dart';
 
 /// The `file` commands.
@@ -35,7 +36,10 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.applyInterpretation',
-    <String, Object?>{'items': items, 'item': item},
+    <String, Object?>{
+      FileApplyInterpretationKeys.items: items,
+      FileApplyInterpretationKeys.item: item,
+    },
     extra: extra,
   );
 
@@ -51,11 +55,11 @@ final class FileCommands {
     Object? items,
     Object? item,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'file.applyInterpretation',
-    <String, Object?>{'items': items, 'item': item},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.step('file.applyInterpretation', <String, Object?>{
+        FileApplyInterpretationKeys.items: items,
+        FileApplyInterpretationKeys.item: item,
+      }, extra: extra);
 
   /// Check Output File.
   ///
@@ -71,7 +75,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.checkOutput',
-    <String, Object?>{'path': path},
+    <String, Object?>{FileCheckOutputKeys.path: path},
     extra: extra,
   );
 
@@ -86,7 +90,7 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.checkOutput', <String, Object?>{
-    'path': path,
+    FileCheckOutputKeys.path: path,
   }, extra: extra);
 
   /// Clear Recent Projects.
@@ -161,7 +165,7 @@ final class FileCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'file.close', <String, Object?>{
-    'comp': comp,
+    FileCloseKeys.comp: comp,
   }, extra: extra);
 
   /// Close. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -175,7 +179,7 @@ final class FileCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.close', <String, Object?>{
-    'comp': comp,
+    FileCloseKeys.comp: comp,
   }, extra: extra);
 
   /// Close Project.
@@ -222,7 +226,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.collectFiles',
-    <String, Object?>{'folder': folder},
+    <String, Object?>{FileCollectFilesKeys.folder: folder},
     extra: extra,
   );
 
@@ -237,7 +241,7 @@ final class FileCommands {
     required Object folder,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.collectFiles', <String, Object?>{
-    'folder': folder,
+    FileCollectFilesKeys.folder: folder,
   }, extra: extra);
 
   /// Consolidate All Footage.
@@ -295,12 +299,12 @@ final class FileCommands {
     _engine,
     'file.createProxy',
     <String, Object?>{
-      'kind': kind,
-      'comp': comp,
-      'item': item,
-      'path': path,
-      'output': output,
-      'resolution': resolution,
+      FileCreateProxyKeys.kind: kind,
+      FileCreateProxyKeys.comp: comp,
+      FileCreateProxyKeys.item: item,
+      FileCreateProxyKeys.path: path,
+      FileCreateProxyKeys.output: output,
+      FileCreateProxyKeys.resolution: resolution,
     },
     extra: extra,
   );
@@ -326,12 +330,12 @@ final class FileCommands {
     Object? resolution,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.createProxy', <String, Object?>{
-    'kind': kind,
-    'comp': comp,
-    'item': item,
-    'path': path,
-    'output': output,
-    'resolution': resolution,
+    FileCreateProxyKeys.kind: kind,
+    FileCreateProxyKeys.comp: comp,
+    FileCreateProxyKeys.item: item,
+    FileCreateProxyKeys.path: path,
+    FileCreateProxyKeys.output: output,
+    FileCreateProxyKeys.resolution: resolution,
   }, extra: extra);
 
   /// Cycle Project Bit Depth.
@@ -383,9 +387,9 @@ final class FileCommands {
     _engine,
     'file.exportAep',
     <String, Object?>{
-      'path': path,
-      'allowLosses': allowLosses,
-      'dryRun': dryRun,
+      FileExportAepKeys.path: path,
+      FileExportAepKeys.allowLosses: allowLosses,
+      FileExportAepKeys.dryRun: dryRun,
     },
     extra: extra,
   );
@@ -405,9 +409,9 @@ final class FileCommands {
     bool? dryRun,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.exportAep', <String, Object?>{
-    'path': path,
-    'allowLosses': allowLosses,
-    'dryRun': dryRun,
+    FileExportAepKeys.path: path,
+    FileExportAepKeys.allowLosses: allowLosses,
+    FileExportAepKeys.dryRun: dryRun,
   }, extra: extra);
 
   /// Lottie JSON.
@@ -431,10 +435,10 @@ final class FileCommands {
     _engine,
     'file.exportLottie',
     <String, Object?>{
-      'comp': comp,
-      'path': path,
-      'includeExpressions': includeExpressions,
-      'textAsShapes': textAsShapes,
+      FileExportLottieKeys.comp: comp,
+      FileExportLottieKeys.path: path,
+      FileExportLottieKeys.includeExpressions: includeExpressions,
+      FileExportLottieKeys.textAsShapes: textAsShapes,
     },
     extra: extra,
   );
@@ -456,10 +460,10 @@ final class FileCommands {
     bool? textAsShapes,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.exportLottie', <String, Object?>{
-    'comp': comp,
-    'path': path,
-    'includeExpressions': includeExpressions,
-    'textAsShapes': textAsShapes,
+    FileExportLottieKeys.comp: comp,
+    FileExportLottieKeys.path: path,
+    FileExportLottieKeys.includeExpressions: includeExpressions,
+    FileExportLottieKeys.textAsShapes: textAsShapes,
   }, extra: extra);
 
   /// Adobe Premiere Pro Project.
@@ -487,12 +491,12 @@ final class FileCommands {
     _engine,
     'file.exportTimeline',
     <String, Object?>{
-      'comp': comp,
-      'path': path,
-      'format': format,
-      'prerender': prerender,
-      'precomps': precomps,
-      'background': background,
+      FileExportTimelineKeys.comp: comp,
+      FileExportTimelineKeys.path: path,
+      FileExportTimelineKeys.format: format,
+      FileExportTimelineKeys.prerender: prerender,
+      FileExportTimelineKeys.precomps: precomps,
+      FileExportTimelineKeys.background: background,
     },
     extra: extra,
   );
@@ -518,12 +522,12 @@ final class FileCommands {
     bool? background,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.exportTimeline', <String, Object?>{
-    'comp': comp,
-    'path': path,
-    'format': format,
-    'prerender': prerender,
-    'precomps': precomps,
-    'background': background,
+    FileExportTimelineKeys.comp: comp,
+    FileExportTimelineKeys.path: path,
+    FileExportTimelineKeys.format: format,
+    FileExportTimelineKeys.prerender: prerender,
+    FileExportTimelineKeys.precomps: precomps,
+    FileExportTimelineKeys.background: background,
   }, extra: extra);
 
   /// Find Missing.
@@ -540,7 +544,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.findMissing',
-    <String, Object?>{'what': what},
+    <String, Object?>{FileFindMissingKeys.what: what},
     extra: extra,
   );
 
@@ -555,7 +559,7 @@ final class FileCommands {
     required FileFindMissingWhat what,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.findMissing', <String, Object?>{
-    'what': what,
+    FileFindMissingKeys.what: what,
   }, extra: extra);
 
   /// File.
@@ -592,18 +596,18 @@ final class FileCommands {
     bool? background,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'file.import', <String, Object?>{
-    'paths': paths,
-    'sequence': sequence,
-    'alphabetical': alphabetical,
-    'preserveSequenceRuns': preserveSequenceRuns,
-    'frameRate': frameRate,
-    'importAs': importAs,
-    'layer': layer,
-    'page': page,
-    'drag': drag,
-    'addToComp': addToComp,
-    'newComp': newComp,
-    'background': background,
+    FileImportKeys.paths: paths,
+    FileImportKeys.sequence: sequence,
+    FileImportKeys.alphabetical: alphabetical,
+    FileImportKeys.preserveSequenceRuns: preserveSequenceRuns,
+    FileImportKeys.frameRate: frameRate,
+    FileImportKeys.importAs: importAs,
+    FileImportKeys.layer: layer,
+    FileImportKeys.page: page,
+    FileImportKeys.drag: drag,
+    FileImportKeys.addToComp: addToComp,
+    FileImportKeys.newComp: newComp,
+    FileImportKeys.background: background,
   }, extra: extra);
 
   /// File. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -639,18 +643,18 @@ final class FileCommands {
     bool? background,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.import', <String, Object?>{
-    'paths': paths,
-    'sequence': sequence,
-    'alphabetical': alphabetical,
-    'preserveSequenceRuns': preserveSequenceRuns,
-    'frameRate': frameRate,
-    'importAs': importAs,
-    'layer': layer,
-    'page': page,
-    'drag': drag,
-    'addToComp': addToComp,
-    'newComp': newComp,
-    'background': background,
+    FileImportKeys.paths: paths,
+    FileImportKeys.sequence: sequence,
+    FileImportKeys.alphabetical: alphabetical,
+    FileImportKeys.preserveSequenceRuns: preserveSequenceRuns,
+    FileImportKeys.frameRate: frameRate,
+    FileImportKeys.importAs: importAs,
+    FileImportKeys.layer: layer,
+    FileImportKeys.page: page,
+    FileImportKeys.drag: drag,
+    FileImportKeys.addToComp: addToComp,
+    FileImportKeys.newComp: newComp,
+    FileImportKeys.background: background,
   }, extra: extra);
 
   /// Adobe After Effects Project.
@@ -674,10 +678,10 @@ final class FileCommands {
     _engine,
     'file.importAep',
     <String, Object?>{
-      'path': path,
-      'allowLosses': allowLosses,
-      'dryRun': dryRun,
-      'applySettings': applySettings,
+      FileImportAepKeys.path: path,
+      FileImportAepKeys.allowLosses: allowLosses,
+      FileImportAepKeys.dryRun: dryRun,
+      FileImportAepKeys.applySettings: applySettings,
     },
     extra: extra,
   );
@@ -699,10 +703,10 @@ final class FileCommands {
     bool? applySettings,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.importAep', <String, Object?>{
-    'path': path,
-    'allowLosses': allowLosses,
-    'dryRun': dryRun,
-    'applySettings': applySettings,
+    FileImportAepKeys.path: path,
+    FileImportAepKeys.allowLosses: allowLosses,
+    FileImportAepKeys.dryRun: dryRun,
+    FileImportAepKeys.applySettings: applySettings,
   }, extra: extra);
 
   /// Lottie.
@@ -719,7 +723,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.importLottie',
-    <String, Object?>{'path': path},
+    <String, Object?>{FileImportLottieKeys.path: path},
     extra: extra,
   );
 
@@ -734,7 +738,7 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.importLottie', <String, Object?>{
-    'path': path,
+    FileImportLottieKeys.path: path,
   }, extra: extra);
 
   /// Multiple Files.
@@ -751,7 +755,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.importMultiple',
-    <String, Object?>{'paths': paths},
+    <String, Object?>{FileImportMultipleKeys.paths: paths},
     extra: extra,
   );
 
@@ -766,7 +770,7 @@ final class FileCommands {
     required Object paths,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.importMultiple', <String, Object?>{
-    'paths': paths,
+    FileImportMultipleKeys.paths: paths,
   }, extra: extra);
 
   /// Placeholder.
@@ -792,11 +796,11 @@ final class FileCommands {
     _engine,
     'file.importPlaceholder',
     <String, Object?>{
-      'name': name,
-      'width': width,
-      'height': height,
-      'frameRate': frameRate,
-      'duration': duration,
+      FileImportPlaceholderKeys.name: name,
+      FileImportPlaceholderKeys.width: width,
+      FileImportPlaceholderKeys.height: height,
+      FileImportPlaceholderKeys.frameRate: frameRate,
+      FileImportPlaceholderKeys.duration: duration,
     },
     extra: extra,
   );
@@ -820,11 +824,11 @@ final class FileCommands {
     num? duration,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.importPlaceholder', <String, Object?>{
-    'name': name,
-    'width': width,
-    'height': height,
-    'frameRate': frameRate,
-    'duration': duration,
+    FileImportPlaceholderKeys.name: name,
+    FileImportPlaceholderKeys.width: width,
+    FileImportPlaceholderKeys.height: height,
+    FileImportPlaceholderKeys.frameRate: frameRate,
+    FileImportPlaceholderKeys.duration: duration,
   }, extra: extra);
 
   /// EffectCraft Project.
@@ -841,7 +845,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.importProject',
-    <String, Object?>{'path': path},
+    <String, Object?>{FileImportProjectKeys.path: path},
     extra: extra,
   );
 
@@ -856,7 +860,7 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.importProject', <String, Object?>{
-    'path': path,
+    FileImportProjectKeys.path: path,
   }, extra: extra);
 
   /// Import Recent Footage.
@@ -875,7 +879,10 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.importRecent',
-    <String, Object?>{'index': index, 'path': path},
+    <String, Object?>{
+      FileImportRecentKeys.index: index,
+      FileImportRecentKeys.path: path,
+    },
     extra: extra,
   );
 
@@ -892,8 +899,8 @@ final class FileCommands {
     Object? path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.importRecent', <String, Object?>{
-    'index': index,
-    'path': path,
+    FileImportRecentKeys.index: index,
+    FileImportRecentKeys.path: path,
   }, extra: extra);
 
   /// Solid.
@@ -917,10 +924,10 @@ final class FileCommands {
     _engine,
     'file.importSolid',
     <String, Object?>{
-      'name': name,
-      'color': color,
-      'width': width,
-      'height': height,
+      FileImportSolidKeys.name: name,
+      FileImportSolidKeys.color: color,
+      FileImportSolidKeys.width: width,
+      FileImportSolidKeys.height: height,
     },
     extra: extra,
   );
@@ -942,10 +949,10 @@ final class FileCommands {
     Object? height,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.importSolid', <String, Object?>{
-    'name': name,
-    'color': color,
-    'width': width,
-    'height': height,
+    FileImportSolidKeys.name: name,
+    FileImportSolidKeys.color: color,
+    FileImportSolidKeys.width: width,
+    FileImportSolidKeys.height: height,
   }, extra: extra);
 
   /// Timeline Interchange File.
@@ -967,9 +974,9 @@ final class FileCommands {
     _engine,
     'file.importTimeline',
     <String, Object?>{
-      'path': path,
-      'format': format,
-      'edlFrameRate': edlFrameRate,
+      FileImportTimelineKeys.path: path,
+      FileImportTimelineKeys.format: format,
+      FileImportTimelineKeys.edlFrameRate: edlFrameRate,
     },
     extra: extra,
   );
@@ -989,9 +996,9 @@ final class FileCommands {
     num? edlFrameRate,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.importTimeline', <String, Object?>{
-    'path': path,
-    'format': format,
-    'edlFrameRate': edlFrameRate,
+    FileImportTimelineKeys.path: path,
+    FileImportTimelineKeys.format: format,
+    FileImportTimelineKeys.edlFrameRate: edlFrameRate,
   }, extra: extra);
 
   /// Vanishing Point (.vpe).
@@ -1117,31 +1124,31 @@ final class FileCommands {
     _engine,
     'file.interpretFootage',
     <String, Object?>{
-      'items': items,
-      'item': item,
-      'frameRate': frameRate,
-      'alpha': alpha,
-      'guessAlpha': guessAlpha,
-      'matteColor': matteColor,
-      'premulColor': premulColor,
-      'invertAlpha': invertAlpha,
-      'loop': loop,
-      'pixelAspect': pixelAspect,
-      'fields': fields,
-      'colorProfile': colorProfile,
-      'linearLight': linearLight,
-      'preserveRgb': preserveRgb,
-      'overrideStart': overrideStart,
-      'startTimecode': startTimecode,
-      'logConversion': logConversion,
-      'cineonUnits': cineonUnits,
-      'convertedBlack': convertedBlack,
-      'convertedWhite': convertedWhite,
-      'pointUnits': pointUnits,
-      'tenBitBlack': tenBitBlack,
-      'tenBitWhite': tenBitWhite,
-      'currentGamma': currentGamma,
-      'highlightRolloff': highlightRolloff,
+      FileInterpretFootageKeys.items: items,
+      FileInterpretFootageKeys.item: item,
+      FileInterpretFootageKeys.frameRate: frameRate,
+      FileInterpretFootageKeys.alpha: alpha,
+      FileInterpretFootageKeys.guessAlpha: guessAlpha,
+      FileInterpretFootageKeys.matteColor: matteColor,
+      FileInterpretFootageKeys.premulColor: premulColor,
+      FileInterpretFootageKeys.invertAlpha: invertAlpha,
+      FileInterpretFootageKeys.loop: loop,
+      FileInterpretFootageKeys.pixelAspect: pixelAspect,
+      FileInterpretFootageKeys.fields: fields,
+      FileInterpretFootageKeys.colorProfile: colorProfile,
+      FileInterpretFootageKeys.linearLight: linearLight,
+      FileInterpretFootageKeys.preserveRgb: preserveRgb,
+      FileInterpretFootageKeys.overrideStart: overrideStart,
+      FileInterpretFootageKeys.startTimecode: startTimecode,
+      FileInterpretFootageKeys.logConversion: logConversion,
+      FileInterpretFootageKeys.cineonUnits: cineonUnits,
+      FileInterpretFootageKeys.convertedBlack: convertedBlack,
+      FileInterpretFootageKeys.convertedWhite: convertedWhite,
+      FileInterpretFootageKeys.pointUnits: pointUnits,
+      FileInterpretFootageKeys.tenBitBlack: tenBitBlack,
+      FileInterpretFootageKeys.tenBitWhite: tenBitWhite,
+      FileInterpretFootageKeys.currentGamma: currentGamma,
+      FileInterpretFootageKeys.highlightRolloff: highlightRolloff,
     },
     extra: extra,
   );
@@ -1205,31 +1212,31 @@ final class FileCommands {
     Object? highlightRolloff,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.interpretFootage', <String, Object?>{
-    'items': items,
-    'item': item,
-    'frameRate': frameRate,
-    'alpha': alpha,
-    'guessAlpha': guessAlpha,
-    'matteColor': matteColor,
-    'premulColor': premulColor,
-    'invertAlpha': invertAlpha,
-    'loop': loop,
-    'pixelAspect': pixelAspect,
-    'fields': fields,
-    'colorProfile': colorProfile,
-    'linearLight': linearLight,
-    'preserveRgb': preserveRgb,
-    'overrideStart': overrideStart,
-    'startTimecode': startTimecode,
-    'logConversion': logConversion,
-    'cineonUnits': cineonUnits,
-    'convertedBlack': convertedBlack,
-    'convertedWhite': convertedWhite,
-    'pointUnits': pointUnits,
-    'tenBitBlack': tenBitBlack,
-    'tenBitWhite': tenBitWhite,
-    'currentGamma': currentGamma,
-    'highlightRolloff': highlightRolloff,
+    FileInterpretFootageKeys.items: items,
+    FileInterpretFootageKeys.item: item,
+    FileInterpretFootageKeys.frameRate: frameRate,
+    FileInterpretFootageKeys.alpha: alpha,
+    FileInterpretFootageKeys.guessAlpha: guessAlpha,
+    FileInterpretFootageKeys.matteColor: matteColor,
+    FileInterpretFootageKeys.premulColor: premulColor,
+    FileInterpretFootageKeys.invertAlpha: invertAlpha,
+    FileInterpretFootageKeys.loop: loop,
+    FileInterpretFootageKeys.pixelAspect: pixelAspect,
+    FileInterpretFootageKeys.fields: fields,
+    FileInterpretFootageKeys.colorProfile: colorProfile,
+    FileInterpretFootageKeys.linearLight: linearLight,
+    FileInterpretFootageKeys.preserveRgb: preserveRgb,
+    FileInterpretFootageKeys.overrideStart: overrideStart,
+    FileInterpretFootageKeys.startTimecode: startTimecode,
+    FileInterpretFootageKeys.logConversion: logConversion,
+    FileInterpretFootageKeys.cineonUnits: cineonUnits,
+    FileInterpretFootageKeys.convertedBlack: convertedBlack,
+    FileInterpretFootageKeys.convertedWhite: convertedWhite,
+    FileInterpretFootageKeys.pointUnits: pointUnits,
+    FileInterpretFootageKeys.tenBitBlack: tenBitBlack,
+    FileInterpretFootageKeys.tenBitWhite: tenBitWhite,
+    FileInterpretFootageKeys.currentGamma: currentGamma,
+    FileInterpretFootageKeys.highlightRolloff: highlightRolloff,
   }, extra: extra);
 
   /// Proxy.
@@ -1295,31 +1302,31 @@ final class FileCommands {
     _engine,
     'file.interpretProxy',
     <String, Object?>{
-      'items': items,
-      'item': item,
-      'alpha': alpha,
-      'guessAlpha': guessAlpha,
-      'matteColor': matteColor,
-      'premulColor': premulColor,
-      'invertAlpha': invertAlpha,
-      'frameRate': frameRate,
-      'loop': loop,
-      'pixelAspect': pixelAspect,
-      'fields': fields,
-      'colorProfile': colorProfile,
-      'linearLight': linearLight,
-      'preserveRgb': preserveRgb,
-      'overrideStart': overrideStart,
-      'startTimecode': startTimecode,
-      'logConversion': logConversion,
-      'cineonUnits': cineonUnits,
-      'convertedBlack': convertedBlack,
-      'convertedWhite': convertedWhite,
-      'pointUnits': pointUnits,
-      'tenBitBlack': tenBitBlack,
-      'tenBitWhite': tenBitWhite,
-      'currentGamma': currentGamma,
-      'highlightRolloff': highlightRolloff,
+      FileInterpretProxyKeys.items: items,
+      FileInterpretProxyKeys.item: item,
+      FileInterpretProxyKeys.alpha: alpha,
+      FileInterpretProxyKeys.guessAlpha: guessAlpha,
+      FileInterpretProxyKeys.matteColor: matteColor,
+      FileInterpretProxyKeys.premulColor: premulColor,
+      FileInterpretProxyKeys.invertAlpha: invertAlpha,
+      FileInterpretProxyKeys.frameRate: frameRate,
+      FileInterpretProxyKeys.loop: loop,
+      FileInterpretProxyKeys.pixelAspect: pixelAspect,
+      FileInterpretProxyKeys.fields: fields,
+      FileInterpretProxyKeys.colorProfile: colorProfile,
+      FileInterpretProxyKeys.linearLight: linearLight,
+      FileInterpretProxyKeys.preserveRgb: preserveRgb,
+      FileInterpretProxyKeys.overrideStart: overrideStart,
+      FileInterpretProxyKeys.startTimecode: startTimecode,
+      FileInterpretProxyKeys.logConversion: logConversion,
+      FileInterpretProxyKeys.cineonUnits: cineonUnits,
+      FileInterpretProxyKeys.convertedBlack: convertedBlack,
+      FileInterpretProxyKeys.convertedWhite: convertedWhite,
+      FileInterpretProxyKeys.pointUnits: pointUnits,
+      FileInterpretProxyKeys.tenBitBlack: tenBitBlack,
+      FileInterpretProxyKeys.tenBitWhite: tenBitWhite,
+      FileInterpretProxyKeys.currentGamma: currentGamma,
+      FileInterpretProxyKeys.highlightRolloff: highlightRolloff,
     },
     extra: extra,
   );
@@ -1383,31 +1390,31 @@ final class FileCommands {
     Object? highlightRolloff,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.interpretProxy', <String, Object?>{
-    'items': items,
-    'item': item,
-    'alpha': alpha,
-    'guessAlpha': guessAlpha,
-    'matteColor': matteColor,
-    'premulColor': premulColor,
-    'invertAlpha': invertAlpha,
-    'frameRate': frameRate,
-    'loop': loop,
-    'pixelAspect': pixelAspect,
-    'fields': fields,
-    'colorProfile': colorProfile,
-    'linearLight': linearLight,
-    'preserveRgb': preserveRgb,
-    'overrideStart': overrideStart,
-    'startTimecode': startTimecode,
-    'logConversion': logConversion,
-    'cineonUnits': cineonUnits,
-    'convertedBlack': convertedBlack,
-    'convertedWhite': convertedWhite,
-    'pointUnits': pointUnits,
-    'tenBitBlack': tenBitBlack,
-    'tenBitWhite': tenBitWhite,
-    'currentGamma': currentGamma,
-    'highlightRolloff': highlightRolloff,
+    FileInterpretProxyKeys.items: items,
+    FileInterpretProxyKeys.item: item,
+    FileInterpretProxyKeys.alpha: alpha,
+    FileInterpretProxyKeys.guessAlpha: guessAlpha,
+    FileInterpretProxyKeys.matteColor: matteColor,
+    FileInterpretProxyKeys.premulColor: premulColor,
+    FileInterpretProxyKeys.invertAlpha: invertAlpha,
+    FileInterpretProxyKeys.frameRate: frameRate,
+    FileInterpretProxyKeys.loop: loop,
+    FileInterpretProxyKeys.pixelAspect: pixelAspect,
+    FileInterpretProxyKeys.fields: fields,
+    FileInterpretProxyKeys.colorProfile: colorProfile,
+    FileInterpretProxyKeys.linearLight: linearLight,
+    FileInterpretProxyKeys.preserveRgb: preserveRgb,
+    FileInterpretProxyKeys.overrideStart: overrideStart,
+    FileInterpretProxyKeys.startTimecode: startTimecode,
+    FileInterpretProxyKeys.logConversion: logConversion,
+    FileInterpretProxyKeys.cineonUnits: cineonUnits,
+    FileInterpretProxyKeys.convertedBlack: convertedBlack,
+    FileInterpretProxyKeys.convertedWhite: convertedWhite,
+    FileInterpretProxyKeys.pointUnits: pointUnits,
+    FileInterpretProxyKeys.tenBitBlack: tenBitBlack,
+    FileInterpretProxyKeys.tenBitWhite: tenBitWhite,
+    FileInterpretProxyKeys.currentGamma: currentGamma,
+    FileInterpretProxyKeys.highlightRolloff: highlightRolloff,
   }, extra: extra);
 
   /// New Comp from Selection.
@@ -1439,14 +1446,14 @@ final class FileCommands {
     _engine,
     'file.newCompFromSelection',
     <String, Object?>{
-      'duration': duration,
-      'single': single,
-      'dimensionsFrom': dimensionsFrom,
-      'sequence': sequence,
-      'overlap': overlap,
-      'overlapDuration': overlapDuration,
-      'transition': transition,
-      'addToRenderQueue': addToRenderQueue,
+      FileNewCompFromSelectionKeys.duration: duration,
+      FileNewCompFromSelectionKeys.single: single,
+      FileNewCompFromSelectionKeys.dimensionsFrom: dimensionsFrom,
+      FileNewCompFromSelectionKeys.sequence: sequence,
+      FileNewCompFromSelectionKeys.overlap: overlap,
+      FileNewCompFromSelectionKeys.overlapDuration: overlapDuration,
+      FileNewCompFromSelectionKeys.transition: transition,
+      FileNewCompFromSelectionKeys.addToRenderQueue: addToRenderQueue,
     },
     extra: extra,
   );
@@ -1477,14 +1484,14 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.step('file.newCompFromSelection', <String, Object?>{
-        'duration': duration,
-        'single': single,
-        'dimensionsFrom': dimensionsFrom,
-        'sequence': sequence,
-        'overlap': overlap,
-        'overlapDuration': overlapDuration,
-        'transition': transition,
-        'addToRenderQueue': addToRenderQueue,
+        FileNewCompFromSelectionKeys.duration: duration,
+        FileNewCompFromSelectionKeys.single: single,
+        FileNewCompFromSelectionKeys.dimensionsFrom: dimensionsFrom,
+        FileNewCompFromSelectionKeys.sequence: sequence,
+        FileNewCompFromSelectionKeys.overlap: overlap,
+        FileNewCompFromSelectionKeys.overlapDuration: overlapDuration,
+        FileNewCompFromSelectionKeys.transition: transition,
+        FileNewCompFromSelectionKeys.addToRenderQueue: addToRenderQueue,
       }, extra: extra);
 
   /// New Project from Template.
@@ -1559,7 +1566,7 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'file.open', <String, Object?>{
-    'path': path,
+    FileOpenKeys.path: path,
   }, extra: extra);
 
   /// Open Project. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -1573,7 +1580,7 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.open', <String, Object?>{
-    'path': path,
+    FileOpenKeys.path: path,
   }, extra: extra);
 
   /// Open Demo Project.
@@ -1622,7 +1629,10 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.openRecent',
-    <String, Object?>{'index': index, 'path': path},
+    <String, Object?>{
+      FileOpenRecentKeys.index: index,
+      FileOpenRecentKeys.path: path,
+    },
     extra: extra,
   );
 
@@ -1639,8 +1649,8 @@ final class FileCommands {
     Object? path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.openRecent', <String, Object?>{
-    'index': index,
-    'path': path,
+    FileOpenRecentKeys.index: index,
+    FileOpenRecentKeys.path: path,
   }, extra: extra);
 
   /// Project Settings.
@@ -1678,17 +1688,17 @@ final class FileCommands {
     _engine,
     'file.projectSettings',
     <String, Object?>{
-      'bitDepth': bitDepth,
-      'colorEngine': colorEngine,
-      'workingSpace': workingSpace,
-      'workingGamma': workingGamma,
-      'linearize': linearize,
-      'blendLinear': blendLinear,
-      'hdr': hdr,
-      'outputSpace': outputSpace,
-      'renderer': renderer,
-      'timeDisplay': timeDisplay,
-      'frameStart': frameStart,
+      FileProjectSettingsKeys.bitDepth: bitDepth,
+      FileProjectSettingsKeys.colorEngine: colorEngine,
+      FileProjectSettingsKeys.workingSpace: workingSpace,
+      FileProjectSettingsKeys.workingGamma: workingGamma,
+      FileProjectSettingsKeys.linearize: linearize,
+      FileProjectSettingsKeys.blendLinear: blendLinear,
+      FileProjectSettingsKeys.hdr: hdr,
+      FileProjectSettingsKeys.outputSpace: outputSpace,
+      FileProjectSettingsKeys.renderer: renderer,
+      FileProjectSettingsKeys.timeDisplay: timeDisplay,
+      FileProjectSettingsKeys.frameStart: frameStart,
     },
     extra: extra,
   );
@@ -1724,17 +1734,17 @@ final class FileCommands {
     Object? frameStart,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.projectSettings', <String, Object?>{
-    'bitDepth': bitDepth,
-    'colorEngine': colorEngine,
-    'workingSpace': workingSpace,
-    'workingGamma': workingGamma,
-    'linearize': linearize,
-    'blendLinear': blendLinear,
-    'hdr': hdr,
-    'outputSpace': outputSpace,
-    'renderer': renderer,
-    'timeDisplay': timeDisplay,
-    'frameStart': frameStart,
+    FileProjectSettingsKeys.bitDepth: bitDepth,
+    FileProjectSettingsKeys.colorEngine: colorEngine,
+    FileProjectSettingsKeys.workingSpace: workingSpace,
+    FileProjectSettingsKeys.workingGamma: workingGamma,
+    FileProjectSettingsKeys.linearize: linearize,
+    FileProjectSettingsKeys.blendLinear: blendLinear,
+    FileProjectSettingsKeys.hdr: hdr,
+    FileProjectSettingsKeys.outputSpace: outputSpace,
+    FileProjectSettingsKeys.renderer: renderer,
+    FileProjectSettingsKeys.timeDisplay: timeDisplay,
+    FileProjectSettingsKeys.frameStart: frameStart,
   }, extra: extra);
 
   /// Auto-Save Status.
@@ -1815,7 +1825,11 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.relinkFootage',
-    <String, Object?>{'folder': folder, 'dryRun': dryRun, 'wait': wait},
+    <String, Object?>{
+      FileRelinkFootageKeys.folder: folder,
+      FileRelinkFootageKeys.dryRun: dryRun,
+      FileRelinkFootageKeys.wait: wait,
+    },
     extra: extra,
   );
 
@@ -1834,9 +1848,9 @@ final class FileCommands {
     bool? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.relinkFootage', <String, Object?>{
-    'folder': folder,
-    'dryRun': dryRun,
-    'wait': wait,
+    FileRelinkFootageKeys.folder: folder,
+    FileRelinkFootageKeys.dryRun: dryRun,
+    FileRelinkFootageKeys.wait: wait,
   }, extra: extra);
 
   /// Reload Footage.
@@ -1855,7 +1869,10 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.reloadFootage',
-    <String, Object?>{'items': items, 'item': item},
+    <String, Object?>{
+      FileReloadFootageKeys.items: items,
+      FileReloadFootageKeys.item: item,
+    },
     extra: extra,
   );
 
@@ -1872,8 +1889,8 @@ final class FileCommands {
     Object? item,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.reloadFootage', <String, Object?>{
-    'items': items,
-    'item': item,
+    FileReloadFootageKeys.items: items,
+    FileReloadFootageKeys.item: item,
   }, extra: extra);
 
   /// Remember Interpretation.
@@ -1890,7 +1907,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.rememberInterpretation',
-    <String, Object?>{'item': item},
+    <String, Object?>{FileRememberInterpretationKeys.item: item},
     extra: extra,
   );
 
@@ -1906,7 +1923,7 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'file.rememberInterpretation',
-    <String, Object?>{'item': item},
+    <String, Object?>{FileRememberInterpretationKeys.item: item},
     extra: extra,
   );
 
@@ -1961,10 +1978,10 @@ final class FileCommands {
     _engine,
     'file.replaceFootage',
     <String, Object?>{
-      'path': path,
-      'item': item,
-      'sequence': sequence,
-      'alphabetical': alphabetical,
+      FileReplaceFootageKeys.path: path,
+      FileReplaceFootageKeys.item: item,
+      FileReplaceFootageKeys.sequence: sequence,
+      FileReplaceFootageKeys.alphabetical: alphabetical,
     },
     extra: extra,
   );
@@ -1986,10 +2003,10 @@ final class FileCommands {
     bool? alphabetical,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.replaceFootage', <String, Object?>{
-    'path': path,
-    'item': item,
-    'sequence': sequence,
-    'alphabetical': alphabetical,
+    FileReplaceFootageKeys.path: path,
+    FileReplaceFootageKeys.item: item,
+    FileReplaceFootageKeys.sequence: sequence,
+    FileReplaceFootageKeys.alphabetical: alphabetical,
   }, extra: extra);
 
   /// With Layered Comp.
@@ -2006,7 +2023,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.replaceWithLayeredComp',
-    <String, Object?>{'item': item},
+    <String, Object?>{FileReplaceWithLayeredCompKeys.item: item},
     extra: extra,
   );
 
@@ -2022,7 +2039,7 @@ final class FileCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'file.replaceWithLayeredComp',
-    <String, Object?>{'item': item},
+    <String, Object?>{FileReplaceWithLayeredCompKeys.item: item},
     extra: extra,
   );
 
@@ -2049,11 +2066,11 @@ final class FileCommands {
     _engine,
     'file.replaceWithPlaceholder',
     <String, Object?>{
-      'item': item,
-      'width': width,
-      'height': height,
-      'frameRate': frameRate,
-      'duration': duration,
+      FileReplaceWithPlaceholderKeys.item: item,
+      FileReplaceWithPlaceholderKeys.width: width,
+      FileReplaceWithPlaceholderKeys.height: height,
+      FileReplaceWithPlaceholderKeys.frameRate: frameRate,
+      FileReplaceWithPlaceholderKeys.duration: duration,
     },
     extra: extra,
   );
@@ -2079,11 +2096,11 @@ final class FileCommands {
   }) => GeneratedCommandEntry.step(
     'file.replaceWithPlaceholder',
     <String, Object?>{
-      'item': item,
-      'width': width,
-      'height': height,
-      'frameRate': frameRate,
-      'duration': duration,
+      FileReplaceWithPlaceholderKeys.item: item,
+      FileReplaceWithPlaceholderKeys.width: width,
+      FileReplaceWithPlaceholderKeys.height: height,
+      FileReplaceWithPlaceholderKeys.frameRate: frameRate,
+      FileReplaceWithPlaceholderKeys.duration: duration,
     },
     extra: extra,
   );
@@ -2102,7 +2119,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.replaceWithPrecomp',
-    <String, Object?>{'item': item},
+    <String, Object?>{FileReplaceWithPrecompKeys.item: item},
     extra: extra,
   );
 
@@ -2117,7 +2134,7 @@ final class FileCommands {
     Object? item,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.replaceWithPrecomp', <String, Object?>{
-    'item': item,
+    FileReplaceWithPrecompKeys.item: item,
   }, extra: extra);
 
   /// Solid.
@@ -2141,10 +2158,10 @@ final class FileCommands {
     _engine,
     'file.replaceWithSolid',
     <String, Object?>{
-      'item': item,
-      'color': color,
-      'width': width,
-      'height': height,
+      FileReplaceWithSolidKeys.item: item,
+      FileReplaceWithSolidKeys.color: color,
+      FileReplaceWithSolidKeys.width: width,
+      FileReplaceWithSolidKeys.height: height,
     },
     extra: extra,
   );
@@ -2166,10 +2183,10 @@ final class FileCommands {
     Object? height,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.replaceWithSolid', <String, Object?>{
-    'item': item,
-    'color': color,
-    'width': width,
-    'height': height,
+    FileReplaceWithSolidKeys.item: item,
+    FileReplaceWithSolidKeys.color: color,
+    FileReplaceWithSolidKeys.width: width,
+    FileReplaceWithSolidKeys.height: height,
   }, extra: extra);
 
   /// Revert.
@@ -2214,7 +2231,7 @@ final class FileCommands {
     Object? path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'file.save', <String, Object?>{
-    'path': path,
+    FileSaveKeys.path: path,
   }, extra: extra);
 
   /// Save. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -2228,7 +2245,7 @@ final class FileCommands {
     Object? path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.save', <String, Object?>{
-    'path': path,
+    FileSaveKeys.path: path,
   }, extra: extra);
 
   /// Save As.
@@ -2243,7 +2260,7 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'file.saveAs', <String, Object?>{
-    'path': path,
+    FileSaveAsKeys.path: path,
   }, extra: extra);
 
   /// Save As. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -2257,7 +2274,7 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.saveAs', <String, Object?>{
-    'path': path,
+    FileSaveAsKeys.path: path,
   }, extra: extra);
 
   /// Save a Copy.
@@ -2274,7 +2291,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.saveCopy',
-    <String, Object?>{'path': path},
+    <String, Object?>{FileSaveCopyKeys.path: path},
     extra: extra,
   );
 
@@ -2289,7 +2306,7 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.saveCopy', <String, Object?>{
-    'path': path,
+    FileSaveCopyKeys.path: path,
   }, extra: extra);
 
   /// Save a Copy As XML.
@@ -2306,7 +2323,7 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.saveCopyAsXml',
-    <String, Object?>{'path': path},
+    <String, Object?>{FileSaveCopyAsXmlKeys.path: path},
     extra: extra,
   );
 
@@ -2321,7 +2338,7 @@ final class FileCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.saveCopyAsXml', <String, Object?>{
-    'path': path,
+    FileSaveCopyAsXmlKeys.path: path,
   }, extra: extra);
 
   /// File.
@@ -2339,12 +2356,12 @@ final class FileCommands {
     Object? items,
     Object? item,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'file.setProxy',
-    <String, Object?>{'path': path, 'items': items, 'item': item},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'file.setProxy', <String, Object?>{
+        FileSetProxyKeys.path: path,
+        FileSetProxyKeys.items: items,
+        FileSetProxyKeys.item: item,
+      }, extra: extra);
 
   /// File. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -2361,9 +2378,9 @@ final class FileCommands {
     Object? item,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.setProxy', <String, Object?>{
-    'path': path,
-    'items': items,
-    'item': item,
+    FileSetProxyKeys.path: path,
+    FileSetProxyKeys.items: items,
+    FileSetProxyKeys.item: item,
   }, extra: extra);
 
   /// None.
@@ -2382,7 +2399,10 @@ final class FileCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'file.setProxyNone',
-    <String, Object?>{'items': items, 'item': item},
+    <String, Object?>{
+      FileSetProxyNoneKeys.items: items,
+      FileSetProxyNoneKeys.item: item,
+    },
     extra: extra,
   );
 
@@ -2399,8 +2419,8 @@ final class FileCommands {
     Object? item,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.setProxyNone', <String, Object?>{
-    'items': items,
-    'item': item,
+    FileSetProxyNoneKeys.items: items,
+    FileSetProxyNoneKeys.item: item,
   }, extra: extra);
 
   /// Timeline Interchange Formats.
@@ -2448,12 +2468,12 @@ final class FileCommands {
     Object? item,
     Object? on,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'file.useProxy',
-    <String, Object?>{'items': items, 'item': item, 'on': on},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'file.useProxy', <String, Object?>{
+        FileUseProxyKeys.items: items,
+        FileUseProxyKeys.item: item,
+        FileUseProxyKeys.on: on,
+      }, extra: extra);
 
   /// Use Proxy. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -2470,9 +2490,9 @@ final class FileCommands {
     Object? on,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.useProxy', <String, Object?>{
-    'items': items,
-    'item': item,
-    'on': on,
+    FileUseProxyKeys.items: items,
+    FileUseProxyKeys.item: item,
+    FileUseProxyKeys.on: on,
   }, extra: extra);
 }
 

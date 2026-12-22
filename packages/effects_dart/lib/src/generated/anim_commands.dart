@@ -7,6 +7,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `anim` commands.
 final class AnimCommands {
@@ -61,7 +62,10 @@ final class AnimCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'anim.applyBuiltinPreset',
-    <String, Object?>{'preset': preset, 'layers': layers},
+    <String, Object?>{
+      AnimApplyBuiltinPresetKeys.preset: preset,
+      AnimApplyBuiltinPresetKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -78,8 +82,8 @@ final class AnimCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('anim.applyBuiltinPreset', <String, Object?>{
-    'preset': preset,
-    'layers': layers,
+    AnimApplyBuiltinPresetKeys.preset: preset,
+    AnimApplyBuiltinPresetKeys.layers: layers,
   }, extra: extra);
 
   /// Apply Animation Preset.
@@ -100,7 +104,11 @@ final class AnimCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'anim.applyPreset',
-    <String, Object?>{'path': path, 'preset': preset, 'layers': layers},
+    <String, Object?>{
+      AnimApplyPresetKeys.path: path,
+      AnimApplyPresetKeys.preset: preset,
+      AnimApplyPresetKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -119,9 +127,9 @@ final class AnimCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('anim.applyPreset', <String, Object?>{
-    'path': path,
-    'preset': preset,
-    'layers': layers,
+    AnimApplyPresetKeys.path: path,
+    AnimApplyPresetKeys.preset: preset,
+    AnimApplyPresetKeys.layers: layers,
   }, extra: extra);
 
   /// Recent Animation Presets.
@@ -142,7 +150,11 @@ final class AnimCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'anim.applyRecentPreset',
-    <String, Object?>{'index': index, 'path': path, 'layers': layers},
+    <String, Object?>{
+      AnimApplyRecentPresetKeys.index: index,
+      AnimApplyRecentPresetKeys.path: path,
+      AnimApplyRecentPresetKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -161,9 +173,9 @@ final class AnimCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('anim.applyRecentPreset', <String, Object?>{
-    'index': index,
-    'path': path,
-    'layers': layers,
+    AnimApplyRecentPresetKeys.index: index,
+    AnimApplyRecentPresetKeys.path: path,
+    AnimApplyRecentPresetKeys.layers: layers,
   }, extra: extra);
 
   /// Browse Presets.
@@ -210,7 +222,7 @@ final class AnimCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'anim.builtinPresets',
-    <String, Object?>{'category': category},
+    <String, Object?>{AnimBuiltinPresetsKeys.category: category},
     extra: extra,
   );
 
@@ -225,7 +237,7 @@ final class AnimCommands {
     Object? category,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('anim.builtinPresets', <String, Object?>{
-    'category': category,
+    AnimBuiltinPresetsKeys.category: category,
   }, extra: extra);
 
   /// Clear Recent Presets.
@@ -270,7 +282,7 @@ final class AnimCommands {
     required AnimRevealKind kind,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'anim.reveal', <String, Object?>{
-    'kind': kind,
+    AnimRevealKeys.kind: kind,
   }, extra: extra);
 
   /// Reveal Properties. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -284,7 +296,7 @@ final class AnimCommands {
     required AnimRevealKind kind,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('anim.reveal', <String, Object?>{
-    'kind': kind,
+    AnimRevealKeys.kind: kind,
   }, extra: extra);
 
   /// Save Animation Preset.
@@ -303,7 +315,10 @@ final class AnimCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'anim.savePreset',
-    <String, Object?>{'path': path, 'name': name},
+    <String, Object?>{
+      AnimSavePresetKeys.path: path,
+      AnimSavePresetKeys.name: name,
+    },
     extra: extra,
   );
 
@@ -320,8 +335,8 @@ final class AnimCommands {
     Object? name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('anim.savePreset', <String, Object?>{
-    'path': path,
-    'name': name,
+    AnimSavePresetKeys.path: path,
+    AnimSavePresetKeys.name: name,
   }, extra: extra);
 }
 

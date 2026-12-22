@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `keys` commands.
 final class KeysCommands {
@@ -28,7 +29,7 @@ final class KeysCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'keys.audioToKeyframes',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{KeysAudioToKeyframesKeys.comp: comp},
     extra: extra,
   );
 
@@ -43,7 +44,7 @@ final class KeysCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.audioToKeyframes', <String, Object?>{
-    'comp': comp,
+    KeysAudioToKeyframesKeys.comp: comp,
   }, extra: extra);
 
   /// Copy Keyframes.
@@ -92,9 +93,9 @@ final class KeysCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.delete', <String, Object?>{
-    'keys': keys,
-    'timeBase': timeBase,
-    'comp': comp,
+    KeysDeleteKeys.keys: keys,
+    KeysDeleteKeys.timeBase: timeBase,
+    KeysDeleteKeys.comp: comp,
   }, extra: extra);
 
   /// Delete Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -112,9 +113,9 @@ final class KeysCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.delete', <String, Object?>{
-    'keys': keys,
-    'timeBase': timeBase,
-    'comp': comp,
+    KeysDeleteKeys.keys: keys,
+    KeysDeleteKeys.timeBase: timeBase,
+    KeysDeleteKeys.comp: comp,
   }, extra: extra);
 
   /// Deselect All Keyframes and Properties.
@@ -161,7 +162,7 @@ final class KeysCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'keys.easyEase',
-    <String, Object?>{'which': which},
+    <String, Object?>{KeysEasyEaseKeys.which: which},
     extra: extra,
   );
 
@@ -176,7 +177,7 @@ final class KeysCommands {
     KeysEasyEaseWhich? which,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.easyEase', <String, Object?>{
-    'which': which,
+    KeysEasyEaseKeys.which: which,
   }, extra: extra);
 
   /// Easy Ease In.
@@ -281,7 +282,7 @@ final class KeysCommands {
     Object? keys,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.info', <String, Object?>{
-    'keys': keys,
+    KeysInfoKeys.keys: keys,
   }, extra: extra);
 
   /// Keyframe Info. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -295,7 +296,7 @@ final class KeysCommands {
     Object? keys,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.info', <String, Object?>{
-    'keys': keys,
+    KeysInfoKeys.keys: keys,
   }, extra: extra);
 
   /// Keyframe Interpolation.
@@ -331,16 +332,16 @@ final class KeysCommands {
     _engine,
     'keys.interpolation',
     <String, Object?>{
-      'interpolation': interpolation,
-      'in': in_,
-      'out': out,
-      'autoBezier': autoBezier,
-      'continuous': continuous,
-      'spatial': spatial,
-      'roving': roving,
-      'keys': keys,
-      'timeBase': timeBase,
-      'comp': comp,
+      KeysInterpolationKeys.interpolation: interpolation,
+      KeysInterpolationKeys.in_: in_,
+      KeysInterpolationKeys.out: out,
+      KeysInterpolationKeys.autoBezier: autoBezier,
+      KeysInterpolationKeys.continuous: continuous,
+      KeysInterpolationKeys.spatial: spatial,
+      KeysInterpolationKeys.roving: roving,
+      KeysInterpolationKeys.keys: keys,
+      KeysInterpolationKeys.timeBase: timeBase,
+      KeysInterpolationKeys.comp: comp,
     },
     extra: extra,
   );
@@ -374,16 +375,16 @@ final class KeysCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.interpolation', <String, Object?>{
-    'interpolation': interpolation,
-    'in': in_,
-    'out': out,
-    'autoBezier': autoBezier,
-    'continuous': continuous,
-    'spatial': spatial,
-    'roving': roving,
-    'keys': keys,
-    'timeBase': timeBase,
-    'comp': comp,
+    KeysInterpolationKeys.interpolation: interpolation,
+    KeysInterpolationKeys.in_: in_,
+    KeysInterpolationKeys.out: out,
+    KeysInterpolationKeys.autoBezier: autoBezier,
+    KeysInterpolationKeys.continuous: continuous,
+    KeysInterpolationKeys.spatial: spatial,
+    KeysInterpolationKeys.roving: roving,
+    KeysInterpolationKeys.keys: keys,
+    KeysInterpolationKeys.timeBase: timeBase,
+    KeysInterpolationKeys.comp: comp,
   }, extra: extra);
 
   /// Move Keyframes.
@@ -400,8 +401,8 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.move', <String, Object?>{
-    'delta': delta,
-    'merge': merge,
+    KeysMoveKeys.delta: delta,
+    KeysMoveKeys.merge: merge,
   }, extra: extra);
 
   /// Move Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -417,8 +418,8 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.move', <String, Object?>{
-    'delta': delta,
-    'merge': merge,
+    KeysMoveKeys.delta: delta,
+    KeysMoveKeys.merge: merge,
   }, extra: extra);
 
   /// Nudge Keyframes.
@@ -435,8 +436,8 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.nudge', <String, Object?>{
-    'frames': frames,
-    'merge': merge,
+    KeysNudgeKeys.frames: frames,
+    KeysNudgeKeys.merge: merge,
   }, extra: extra);
 
   /// Nudge Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -452,8 +453,8 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.nudge', <String, Object?>{
-    'frames': frames,
-    'merge': merge,
+    KeysNudgeKeys.frames: frames,
+    KeysNudgeKeys.merge: merge,
   }, extra: extra);
 
   /// Move Keyframes 1 Frame Earlier.
@@ -594,10 +595,10 @@ final class KeysCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.paste', <String, Object?>{
-    'layers': layers,
-    'prop': prop,
-    'path': path,
-    'time': time,
+    KeysPasteKeys.layers: layers,
+    KeysPasteKeys.prop: prop,
+    KeysPasteKeys.path: path,
+    KeysPasteKeys.time: time,
   }, extra: extra);
 
   /// Paste Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -617,10 +618,10 @@ final class KeysCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.paste', <String, Object?>{
-    'layers': layers,
-    'prop': prop,
-    'path': path,
-    'time': time,
+    KeysPasteKeys.layers: layers,
+    KeysPasteKeys.prop: prop,
+    KeysPasteKeys.path: path,
+    KeysPasteKeys.time: time,
   }, extra: extra);
 
   /// Quick Offset Keyframes.
@@ -641,7 +642,11 @@ final class KeysCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'keys.quickOffset',
-    <String, Object?>{'delta': delta, 'merge': merge, 'fromStart': fromStart},
+    <String, Object?>{
+      KeysQuickOffsetKeys.delta: delta,
+      KeysQuickOffsetKeys.merge: merge,
+      KeysQuickOffsetKeys.fromStart: fromStart,
+    },
     extra: extra,
   );
 
@@ -660,9 +665,9 @@ final class KeysCommands {
     bool? fromStart,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.quickOffset', <String, Object?>{
-    'delta': delta,
-    'merge': merge,
-    'fromStart': fromStart,
+    KeysQuickOffsetKeys.delta: delta,
+    KeysQuickOffsetKeys.merge: merge,
+    KeysQuickOffsetKeys.fromStart: fromStart,
   }, extra: extra);
 
   /// RPF Camera Import.
@@ -681,7 +686,10 @@ final class KeysCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'keys.rpfCameraImport',
-    <String, Object?>{'path': path, 'comp': comp},
+    <String, Object?>{
+      KeysRpfCameraImportKeys.path: path,
+      KeysRpfCameraImportKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -698,8 +706,8 @@ final class KeysCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.rpfCameraImport', <String, Object?>{
-    'path': path,
-    'comp': comp,
+    KeysRpfCameraImportKeys.path: path,
+    KeysRpfCameraImportKeys.comp: comp,
   }, extra: extra);
 
   /// Select Keyframes.
@@ -724,12 +732,12 @@ final class KeysCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.select', <String, Object?>{
-    'keys': keys,
-    'timeBase': timeBase,
-    'add': add,
-    'toggle': toggle,
-    'selectProperties': selectProperties,
-    'comp': comp,
+    KeysSelectKeys.keys: keys,
+    KeysSelectKeys.timeBase: timeBase,
+    KeysSelectKeys.add: add,
+    KeysSelectKeys.toggle: toggle,
+    KeysSelectKeys.selectProperties: selectProperties,
+    KeysSelectKeys.comp: comp,
   }, extra: extra);
 
   /// Select Keyframes. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -753,12 +761,12 @@ final class KeysCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.select', <String, Object?>{
-    'keys': keys,
-    'timeBase': timeBase,
-    'add': add,
-    'toggle': toggle,
-    'selectProperties': selectProperties,
-    'comp': comp,
+    KeysSelectKeys.keys: keys,
+    KeysSelectKeys.timeBase: timeBase,
+    KeysSelectKeys.add: add,
+    KeysSelectKeys.toggle: toggle,
+    KeysSelectKeys.selectProperties: selectProperties,
+    KeysSelectKeys.comp: comp,
   }, extra: extra);
 
   /// Select All Keyframes.
@@ -777,7 +785,10 @@ final class KeysCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'keys.selectAll',
-    <String, Object?>{'layers': layers, 'visible': visible},
+    <String, Object?>{
+      KeysSelectAllKeys.layers: layers,
+      KeysSelectAllKeys.visible: visible,
+    },
     extra: extra,
   );
 
@@ -794,8 +805,8 @@ final class KeysCommands {
     Object? visible,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.selectAll', <String, Object?>{
-    'layers': layers,
-    'visible': visible,
+    KeysSelectAllKeys.layers: layers,
+    KeysSelectAllKeys.visible: visible,
   }, extra: extra);
 
   /// Select Equal Keyframes.
@@ -874,7 +885,10 @@ final class KeysCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'keys.selectLabelGroup',
-    <String, Object?>{'scope': scope, 'visible': visible},
+    <String, Object?>{
+      KeysSelectLabelGroupKeys.scope: scope,
+      KeysSelectLabelGroupKeys.visible: visible,
+    },
     extra: extra,
   );
 
@@ -891,8 +905,8 @@ final class KeysCommands {
     Object? visible,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.selectLabelGroup', <String, Object?>{
-    'scope': scope,
-    'visible': visible,
+    KeysSelectLabelGroupKeys.scope: scope,
+    KeysSelectLabelGroupKeys.visible: visible,
   }, extra: extra);
 
   /// Select Previous Keyframes.
@@ -951,14 +965,14 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.set', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'time': time,
-    'newTime': newTime,
-    'timeBase': timeBase,
-    'value': value,
-    'merge': merge,
+    KeysSetKeys.layer: layer,
+    KeysSetKeys.path: path,
+    KeysSetKeys.prop: prop,
+    KeysSetKeys.time: time,
+    KeysSetKeys.newTime: newTime,
+    KeysSetKeys.timeBase: timeBase,
+    KeysSetKeys.value: value,
+    KeysSetKeys.merge: merge,
   }, extra: extra);
 
   /// Edit Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -986,14 +1000,14 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.set', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'time': time,
-    'newTime': newTime,
-    'timeBase': timeBase,
-    'value': value,
-    'merge': merge,
+    KeysSetKeys.layer: layer,
+    KeysSetKeys.path: path,
+    KeysSetKeys.prop: prop,
+    KeysSetKeys.time: time,
+    KeysSetKeys.newTime: newTime,
+    KeysSetKeys.timeBase: timeBase,
+    KeysSetKeys.value: value,
+    KeysSetKeys.merge: merge,
   }, extra: extra);
 
   /// Set Keyframe Ease.
@@ -1025,15 +1039,15 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'keys.setEase', <String, Object?>{
-        'layer': layer,
-        'path': path,
-        'prop': prop,
-        'time': time,
-        'side': side,
-        'dim': dim,
-        'speed': speed,
-        'influence': influence,
-        'merge': merge,
+        KeysSetEaseKeys.layer: layer,
+        KeysSetEaseKeys.path: path,
+        KeysSetEaseKeys.prop: prop,
+        KeysSetEaseKeys.time: time,
+        KeysSetEaseKeys.side: side,
+        KeysSetEaseKeys.dim: dim,
+        KeysSetEaseKeys.speed: speed,
+        KeysSetEaseKeys.influence: influence,
+        KeysSetEaseKeys.merge: merge,
       }, extra: extra);
 
   /// Set Keyframe Ease. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -1063,15 +1077,15 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.setEase', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'time': time,
-    'side': side,
-    'dim': dim,
-    'speed': speed,
-    'influence': influence,
-    'merge': merge,
+    KeysSetEaseKeys.layer: layer,
+    KeysSetEaseKeys.path: path,
+    KeysSetEaseKeys.prop: prop,
+    KeysSetEaseKeys.time: time,
+    KeysSetEaseKeys.side: side,
+    KeysSetEaseKeys.dim: dim,
+    KeysSetEaseKeys.speed: speed,
+    KeysSetEaseKeys.influence: influence,
+    KeysSetEaseKeys.merge: merge,
   }, extra: extra);
 
   /// Keyframe Label.
@@ -1088,7 +1102,7 @@ final class KeysCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'keys.setLabel',
-    <String, Object?>{'label': label},
+    <String, Object?>{KeysSetLabelKeys.label: label},
     extra: extra,
   );
 
@@ -1103,7 +1117,7 @@ final class KeysCommands {
     required Object label,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.setLabel', <String, Object?>{
-    'label': label,
+    KeysSetLabelKeys.label: label,
   }, extra: extra);
 
   /// Mute Keyframes.
@@ -1120,7 +1134,7 @@ final class KeysCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'keys.setMuted',
-    <String, Object?>{'muted': muted},
+    <String, Object?>{KeysSetMutedKeys.muted: muted},
     extra: extra,
   );
 
@@ -1135,7 +1149,7 @@ final class KeysCommands {
     bool? muted,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.setMuted', <String, Object?>{
-    'muted': muted,
+    KeysSetMutedKeys.muted: muted,
   }, extra: extra);
 
   /// Edit Spatial Tangents.
@@ -1167,14 +1181,14 @@ final class KeysCommands {
     _engine,
     'keys.setSpatialTangents',
     <String, Object?>{
-      'layer': layer,
-      'path': path,
-      'prop': prop,
-      'time': time,
-      'in': in_,
-      'out': out,
-      'break': break_,
-      'merge': merge,
+      KeysSetSpatialTangentsKeys.layer: layer,
+      KeysSetSpatialTangentsKeys.path: path,
+      KeysSetSpatialTangentsKeys.prop: prop,
+      KeysSetSpatialTangentsKeys.time: time,
+      KeysSetSpatialTangentsKeys.in_: in_,
+      KeysSetSpatialTangentsKeys.out: out,
+      KeysSetSpatialTangentsKeys.break_: break_,
+      KeysSetSpatialTangentsKeys.merge: merge,
     },
     extra: extra,
   );
@@ -1204,14 +1218,14 @@ final class KeysCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.setSpatialTangents', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'time': time,
-    'in': in_,
-    'out': out,
-    'break': break_,
-    'merge': merge,
+    KeysSetSpatialTangentsKeys.layer: layer,
+    KeysSetSpatialTangentsKeys.path: path,
+    KeysSetSpatialTangentsKeys.prop: prop,
+    KeysSetSpatialTangentsKeys.time: time,
+    KeysSetSpatialTangentsKeys.in_: in_,
+    KeysSetSpatialTangentsKeys.out: out,
+    KeysSetSpatialTangentsKeys.break_: break_,
+    KeysSetSpatialTangentsKeys.merge: merge,
   }, extra: extra);
 
   /// Smoother.
@@ -1226,7 +1240,7 @@ final class KeysCommands {
     Object? tolerance,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.smooth', <String, Object?>{
-    'tolerance': tolerance,
+    KeysSmoothKeys.tolerance: tolerance,
   }, extra: extra);
 
   /// Smoother. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -1240,7 +1254,7 @@ final class KeysCommands {
     Object? tolerance,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.smooth', <String, Object?>{
-    'tolerance': tolerance,
+    KeysSmoothKeys.tolerance: tolerance,
   }, extra: extra);
 
   /// Time-Reverse Keyframes.
@@ -1319,7 +1333,10 @@ final class KeysCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'keys.toggleTransform',
-    <String, Object?>{'layers': layers, 'prop': prop},
+    <String, Object?>{
+      KeysToggleTransformKeys.layers: layers,
+      KeysToggleTransformKeys.prop: prop,
+    },
     extra: extra,
   );
 
@@ -1336,8 +1353,8 @@ final class KeysCommands {
     required Object prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.toggleTransform', <String, Object?>{
-    'layers': layers,
-    'prop': prop,
+    KeysToggleTransformKeys.layers: layers,
+    KeysToggleTransformKeys.prop: prop,
   }, extra: extra);
 
   /// Transform Keyframes.
@@ -1373,16 +1390,16 @@ final class KeysCommands {
     _engine,
     'keys.transform',
     <String, Object?>{
-      'timeScale': timeScale,
-      'timeAnchor': timeAnchor,
-      'timeOffset': timeOffset,
-      'valueScale': valueScale,
-      'valueAnchor': valueAnchor,
-      'valueOffset': valueOffset,
-      'dim': dim,
-      'dims': dims,
-      'merge': merge,
-      'fromStart': fromStart,
+      KeysTransformKeys.timeScale: timeScale,
+      KeysTransformKeys.timeAnchor: timeAnchor,
+      KeysTransformKeys.timeOffset: timeOffset,
+      KeysTransformKeys.valueScale: valueScale,
+      KeysTransformKeys.valueAnchor: valueAnchor,
+      KeysTransformKeys.valueOffset: valueOffset,
+      KeysTransformKeys.dim: dim,
+      KeysTransformKeys.dims: dims,
+      KeysTransformKeys.merge: merge,
+      KeysTransformKeys.fromStart: fromStart,
     },
     extra: extra,
   );
@@ -1416,16 +1433,16 @@ final class KeysCommands {
     bool? fromStart,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.transform', <String, Object?>{
-    'timeScale': timeScale,
-    'timeAnchor': timeAnchor,
-    'timeOffset': timeOffset,
-    'valueScale': valueScale,
-    'valueAnchor': valueAnchor,
-    'valueOffset': valueOffset,
-    'dim': dim,
-    'dims': dims,
-    'merge': merge,
-    'fromStart': fromStart,
+    KeysTransformKeys.timeScale: timeScale,
+    KeysTransformKeys.timeAnchor: timeAnchor,
+    KeysTransformKeys.timeOffset: timeOffset,
+    KeysTransformKeys.valueScale: valueScale,
+    KeysTransformKeys.valueAnchor: valueAnchor,
+    KeysTransformKeys.valueOffset: valueOffset,
+    KeysTransformKeys.dim: dim,
+    KeysTransformKeys.dims: dims,
+    KeysTransformKeys.merge: merge,
+    KeysTransformKeys.fromStart: fromStart,
   }, extra: extra);
 
   /// Keyframe Velocity.
@@ -1455,14 +1472,14 @@ final class KeysCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'keys.velocity', <String, Object?>{
-        'inSpeed': inSpeed,
-        'inInfluence': inInfluence,
-        'outSpeed': outSpeed,
-        'outInfluence': outInfluence,
-        'continuous': continuous,
-        'keys': keys,
-        'timeBase': timeBase,
-        'comp': comp,
+        KeysVelocityKeys.inSpeed: inSpeed,
+        KeysVelocityKeys.inInfluence: inInfluence,
+        KeysVelocityKeys.outSpeed: outSpeed,
+        KeysVelocityKeys.outInfluence: outInfluence,
+        KeysVelocityKeys.continuous: continuous,
+        KeysVelocityKeys.keys: keys,
+        KeysVelocityKeys.timeBase: timeBase,
+        KeysVelocityKeys.comp: comp,
       }, extra: extra);
 
   /// Keyframe Velocity. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -1490,14 +1507,14 @@ final class KeysCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.velocity', <String, Object?>{
-    'inSpeed': inSpeed,
-    'inInfluence': inInfluence,
-    'outSpeed': outSpeed,
-    'outInfluence': outInfluence,
-    'continuous': continuous,
-    'keys': keys,
-    'timeBase': timeBase,
-    'comp': comp,
+    KeysVelocityKeys.inSpeed: inSpeed,
+    KeysVelocityKeys.inInfluence: inInfluence,
+    KeysVelocityKeys.outSpeed: outSpeed,
+    KeysVelocityKeys.outInfluence: outInfluence,
+    KeysVelocityKeys.continuous: continuous,
+    KeysVelocityKeys.keys: keys,
+    KeysVelocityKeys.timeBase: timeBase,
+    KeysVelocityKeys.comp: comp,
   }, extra: extra);
 
   /// Wiggler.
@@ -1524,13 +1541,13 @@ final class KeysCommands {
     Object? seed,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.wiggle', <String, Object?>{
-    'apply': apply,
-    'noise': noise,
-    'dimensions': dimensions,
-    'dimension': dimension,
-    'frequency': frequency,
-    'magnitude': magnitude,
-    'seed': seed,
+    KeysWiggleKeys.apply: apply,
+    KeysWiggleKeys.noise: noise,
+    KeysWiggleKeys.dimensions: dimensions,
+    KeysWiggleKeys.dimension: dimension,
+    KeysWiggleKeys.frequency: frequency,
+    KeysWiggleKeys.magnitude: magnitude,
+    KeysWiggleKeys.seed: seed,
   }, extra: extra);
 
   /// Wiggler. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -1556,13 +1573,13 @@ final class KeysCommands {
     Object? seed,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.wiggle', <String, Object?>{
-    'apply': apply,
-    'noise': noise,
-    'dimensions': dimensions,
-    'dimension': dimension,
-    'frequency': frequency,
-    'magnitude': magnitude,
-    'seed': seed,
+    KeysWiggleKeys.apply: apply,
+    KeysWiggleKeys.noise: noise,
+    KeysWiggleKeys.dimensions: dimensions,
+    KeysWiggleKeys.dimension: dimension,
+    KeysWiggleKeys.frequency: frequency,
+    KeysWiggleKeys.magnitude: magnitude,
+    KeysWiggleKeys.seed: seed,
   }, extra: extra);
 }
 

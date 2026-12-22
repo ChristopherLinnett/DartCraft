@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `contentFill` commands.
 final class ContentFillCommands {
@@ -39,12 +40,12 @@ final class ContentFillCommands {
     _engine,
     'contentFill.set',
     <String, Object?>{
-      'method': method,
-      'range': range,
-      'alphaExpansion': alphaExpansion,
-      'lightingCorrection': lightingCorrection,
-      'referenceLayer': referenceLayer,
-      'referenceTime': referenceTime,
+      ContentFillSetKeys.method: method,
+      ContentFillSetKeys.range: range,
+      ContentFillSetKeys.alphaExpansion: alphaExpansion,
+      ContentFillSetKeys.lightingCorrection: lightingCorrection,
+      ContentFillSetKeys.referenceLayer: referenceLayer,
+      ContentFillSetKeys.referenceTime: referenceTime,
     },
     extra: extra,
   );
@@ -70,12 +71,12 @@ final class ContentFillCommands {
     num? referenceTime,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('contentFill.set', <String, Object?>{
-    'method': method,
-    'range': range,
-    'alphaExpansion': alphaExpansion,
-    'lightingCorrection': lightingCorrection,
-    'referenceLayer': referenceLayer,
-    'referenceTime': referenceTime,
+    ContentFillSetKeys.method: method,
+    ContentFillSetKeys.range: range,
+    ContentFillSetKeys.alphaExpansion: alphaExpansion,
+    ContentFillSetKeys.lightingCorrection: lightingCorrection,
+    ContentFillSetKeys.referenceLayer: referenceLayer,
+    ContentFillSetKeys.referenceTime: referenceTime,
   }, extra: extra);
 }
 

@@ -2,6 +2,7 @@
 // operations is done by a finger on the rows, and then the engine is asked what it holds, which is
 // what the timeline shows. An undo after each gives back the state the engine had.
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
 import 'package:effects_dart_example/editor/timeline/bar_places.dart';
@@ -14,6 +15,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:integration_waits/waits.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../test/support/sent_params.dart';
 import '../test/timeline_fake.dart'
     show FakeComposition, expectSaid, refusalOf, sayState;
 import 'editor_steps.dart';
@@ -806,10 +808,7 @@ void main() {
           );
 
       // What the engine refuses [command] with, as the SDKs refuse an app's `exec` of it.
-      Future<Refusal> engineRefusal(
-        String command,
-        Map<String, Object?> params,
-      ) async {
+      Future<Refusal> engineRefusal(String command, SentParams params) async {
         try {
           await answered(
             document.engine.exec(command, params: params),
@@ -821,91 +820,116 @@ void main() {
         throw TestFailure('the engine took $command $params');
       }
 
-      final (String, Map<String, Object?>) undo = (
+      final (String, SentParams) undo = (
         EngineCommandIds.editUndo,
-        const <String, Object?>{},
+        SentParams(const <String, Object?>{}),
       );
-      (String, Map<String, Object?>) timing(Map<String, Object?> by) => (
+      (String, SentParams) timing(SentParams by) => (
         EngineCommandIds.layerTiming,
-        <String, Object?>{
-          'layers': <int>[middle],
+        SentParams(<String, Object?>{
+          LayerTimingKeys.layers: <int>[middle],
           ...by,
-          'comp': composition,
-        },
+          EffectsEngine.compositionKey: composition,
+        }),
       );
-      for (final (String command, Map<String, Object?> params)
-          in <(String, Map<String, Object?>)>[
-            // A layer moves where it is moved, also out of the composition.
-            timing(<String, Object?>{'delta': 25}),
-            timing(<String, Object?>{'delta': -50}),
-            undo,
-            undo,
-            // A trim leaves a frame, and stops at the composition's ends.
-            timing(<String, Object?>{'inDelta': 20}),
-            timing(<String, Object?>{'inDelta': -15}),
-            timing(<String, Object?>{'inDelta': -3}),
-            timing(<String, Object?>{'outDelta': -20}),
-            timing(<String, Object?>{'outDelta': 50}),
-            timing(<String, Object?>{'delta': -2, 'merge': 'a'}),
-            timing(<String, Object?>{'delta': 0.51, 'merge': 'a'}),
-            timing(<String, Object?>{'inDelta': -3}),
-            timing(<String, Object?>{'inDelta': 0.5}),
-            timing(<String, Object?>{'delta': 4}),
-            timing(<String, Object?>{'outDelta': 3}),
-            timing(<String, Object?>{'in': 50}),
-            timing(<String, Object?>{'in': 4.01, 'merge': 'b'}),
-            timing(<String, Object?>{'out': 2, 'merge': 'b'}),
-            undo,
-            // The playhead is at a frame of the composition.
-            for (final double time in <double>[4.01, 10, 12, -3, 5])
-              (EngineCommandIds.timeSet, <String, Object?>{'time': time}),
-            (
-              EngineCommandIds.layerSelect,
-              <String, Object?>{
-                'layers': <int>[top, middle],
-              },
-            ),
-            (
-              EngineCommandIds.editSplitLayer,
-              <String, Object?>{
-                'layers': <int>[top, middle],
-              },
-            ),
-            undo,
-            for (final int place in <int>[3, 3, 1, 9])
-              (
-                EngineCommandIds.layerArrange,
-                <String, Object?>{
-                  'layers': <int>[top],
-                  'to': 'front',
-                  'index': place,
-                  'comp': composition,
-                },
-              ),
-            (EngineCommandIds.timeSet, <String, Object?>{'time': 0}),
-            // A split that cuts nothing leaves nothing selected, and a selection no layer it was not
-            // given.
-            (
-              EngineCommandIds.layerSelect,
-              <String, Object?>{
-                'layers': <int>[top, 999],
-              },
-            ),
-            (
-              EngineCommandIds.editSplitLayer,
-              <String, Object?>{
-                'layers': <int>[top],
-              },
-            ),
-            // A selection list carries one unreadable element away with it and keeps the rest:
-            // the engine reads a reference by its kind and drops what names nothing, no refusal.
-            (
-              EngineCommandIds.layerSelect,
-              <String, Object?>{
-                'layers': <Object?>[top, 4.0],
-              },
-            ),
-          ]) {
+      for (final (String command, SentParams params) in <(String, SentParams)>[
+        // A layer moves where it is moved, also out of the composition.
+        timing(SentParams(<String, Object?>{LayerTimingKeys.delta: 25})),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.delta: -50})),
+        undo,
+        undo,
+        // A trim leaves a frame, and stops at the composition's ends.
+        timing(SentParams(<String, Object?>{LayerTimingKeys.inDelta: 20})),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.inDelta: -15})),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.inDelta: -3})),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.outDelta: -20})),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.outDelta: 50})),
+        timing(
+          SentParams(<String, Object?>{
+            LayerTimingKeys.delta: -2,
+            LayerTimingKeys.merge: 'a',
+          }),
+        ),
+        timing(
+          SentParams(<String, Object?>{
+            LayerTimingKeys.delta: 0.51,
+            LayerTimingKeys.merge: 'a',
+          }),
+        ),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.inDelta: -3})),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.inDelta: 0.5})),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.delta: 4})),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.outDelta: 3})),
+        timing(SentParams(<String, Object?>{LayerTimingKeys.in_: 50})),
+        timing(
+          SentParams(<String, Object?>{
+            LayerTimingKeys.in_: 4.01,
+            LayerTimingKeys.merge: 'b',
+          }),
+        ),
+        timing(
+          SentParams(<String, Object?>{
+            LayerTimingKeys.out: 2,
+            LayerTimingKeys.merge: 'b',
+          }),
+        ),
+        undo,
+        // The playhead is at a frame of the composition.
+        for (final double time in <double>[4.01, 10, 12, -3, 5])
+          (
+            EngineCommandIds.timeSet,
+            SentParams(<String, Object?>{TimeSetKeys.time: time}),
+          ),
+        (
+          EngineCommandIds.layerSelect,
+          SentParams(<String, Object?>{
+            LayerSelectKeys.layers: <int>[top, middle],
+          }),
+        ),
+        (
+          EngineCommandIds.editSplitLayer,
+          SentParams(<String, Object?>{
+            EditSplitLayerKeys.layers: <int>[top, middle],
+          }),
+        ),
+        undo,
+        for (final int place in <int>[3, 3, 1, 9])
+          (
+            EngineCommandIds.layerArrange,
+            SentParams(<String, Object?>{
+              LayerArrangeKeys.layers: <int>[top],
+              LayerArrangeKeys.to: 'front',
+              LayerArrangeKeys.index: place,
+              EffectsEngine.compositionKey: composition,
+            }),
+          ),
+        (
+          EngineCommandIds.timeSet,
+          SentParams(<String, Object?>{TimeSetKeys.time: 0}),
+        ),
+        // A split that cuts nothing leaves nothing selected, and a selection no layer it was not
+        // given.
+        (
+          EngineCommandIds.layerSelect,
+          SentParams(<String, Object?>{
+            LayerSelectKeys.layers: <int>[top, 999],
+          }),
+        ),
+        (
+          EngineCommandIds.editSplitLayer,
+          SentParams(<String, Object?>{
+            EditSplitLayerKeys.layers: <int>[top],
+          }),
+        ),
+        // A selection list carries one unreadable element away with it and keeps the rest:
+        // the engine reads a reference by its kind and drops what names nothing, no refusal.
+        (
+          EngineCommandIds.layerSelect,
+          SentParams(<String, Object?>{
+            LayerSelectKeys.layers: <Object?>[top, 4.0],
+          }),
+        ),
+      ]) {
         final String what = '$command $params';
         final Object? answered = await ask(
           EngineTools.commandRun,
@@ -938,60 +962,67 @@ void main() {
       // id written as a real, which an app's `exec` writes whole, are no part of what the model
       // stands in for, and are not asked of it.
       final Object? before = await ask(EngineTools.getComp);
-      for (final (String command, Map<String, Object?> params)
-          in <(String, Map<String, Object?>)>[
-            timing(<String, Object?>{
-              'delta': 1,
-              'layers': <int>[middle, 999],
-            }),
-            (
-              EngineCommandIds.layerArrange,
-              <String, Object?>{
-                'layers': <int>[top, 999],
-                'to': 'back',
-              },
-            ),
-            (
-              EngineCommandIds.layerTiming,
-              <String, Object?>{
-                'layers': <int>[top],
-                'delta': 1,
-                'comp': 99,
-              },
-            ),
-            (
-              EngineCommandIds.editSplitLayer,
-              <String, Object?>{
-                'layers': <int>[top, 999],
-              },
-            ),
-            (
-              EngineCommandIds.engineBatch,
-              <String, Object?>{
-                'label': 'Two',
-                'steps': <RunStep>[
-                  RunStep(
-                    EngineCommandIds.layerTiming,
-                    params: <String, Object?>{
-                      'layers': <int>[top],
-                      'delta': 1,
-                    },
-                  ),
-                  RunStep(
-                    EngineCommandIds.layerTiming,
-                    params: <String, Object?>{
-                      'layers': <int>[999],
-                      'delta': 1,
-                    },
-                  ),
-                ],
-              },
-            ),
-            // A time that is no number, missing or none is no time.
-            (EngineCommandIds.timeSet, <String, Object?>{'time': '5'}),
-            (EngineCommandIds.timeSet, <String, Object?>{}),
-            (EngineCommandIds.timeSet, <String, Object?>{'time': null}),
-          ]) {
+      for (final (String command, SentParams params) in <(String, SentParams)>[
+        timing(
+          SentParams(<String, Object?>{
+            LayerTimingKeys.delta: 1,
+            LayerTimingKeys.layers: <int>[middle, 999],
+          }),
+        ),
+        (
+          EngineCommandIds.layerArrange,
+          SentParams(<String, Object?>{
+            LayerArrangeKeys.layers: <int>[top, 999],
+            LayerArrangeKeys.to: 'back',
+          }),
+        ),
+        (
+          EngineCommandIds.layerTiming,
+          SentParams(<String, Object?>{
+            LayerTimingKeys.layers: <int>[top],
+            LayerTimingKeys.delta: 1,
+            EffectsEngine.compositionKey: 99,
+          }),
+        ),
+        (
+          EngineCommandIds.editSplitLayer,
+          SentParams(<String, Object?>{
+            EditSplitLayerKeys.layers: <int>[top, 999],
+          }),
+        ),
+        (
+          EngineCommandIds.engineBatch,
+          SentParams(<String, Object?>{
+            EngineBatchKeys.label: 'Two',
+            EngineBatchKeys.steps: <RunStep>[
+              RunStep(
+                EngineCommandIds.layerTiming,
+                params: <String, Object?>{
+                  LayerTimingKeys.layers: <int>[top],
+                  LayerTimingKeys.delta: 1,
+                },
+              ),
+              RunStep(
+                EngineCommandIds.layerTiming,
+                params: <String, Object?>{
+                  LayerTimingKeys.layers: <int>[999],
+                  LayerTimingKeys.delta: 1,
+                },
+              ),
+            ],
+          }),
+        ),
+        // A time that is no number, missing or none is no time.
+        (
+          EngineCommandIds.timeSet,
+          SentParams(<String, Object?>{TimeSetKeys.time: '5'}),
+        ),
+        (EngineCommandIds.timeSet, SentParams(<String, Object?>{})),
+        (
+          EngineCommandIds.timeSet,
+          SentParams(<String, Object?>{TimeSetKeys.time: null}),
+        ),
+      ]) {
         final String what = '$command $params';
         // Everything an attempt could leave behind, taken now and weighed again before the
         // next one, on both sides: a batch refused after a step of its own worked gives that

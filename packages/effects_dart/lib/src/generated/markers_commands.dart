@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `markers` commands.
 final class MarkersCommands {
@@ -33,10 +34,10 @@ final class MarkersCommands {
     _engine,
     'markers.convert',
     <String, Object?>{
-      'layer': layer,
-      'index': index,
-      'at': at,
-      'toLayer': toLayer,
+      MarkersConvertKeys.layer: layer,
+      MarkersConvertKeys.index: index,
+      MarkersConvertKeys.at: at,
+      MarkersConvertKeys.toLayer: toLayer,
     },
     extra: extra,
   );
@@ -58,10 +59,10 @@ final class MarkersCommands {
     Object? toLayer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('markers.convert', <String, Object?>{
-    'layer': layer,
-    'index': index,
-    'at': at,
-    'toLayer': toLayer,
+    MarkersConvertKeys.layer: layer,
+    MarkersConvertKeys.index: index,
+    MarkersConvertKeys.at: at,
+    MarkersConvertKeys.toLayer: toLayer,
   }, extra: extra);
 
   /// Delete Marker.
@@ -82,7 +83,11 @@ final class MarkersCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'markers.delete',
-    <String, Object?>{'layer': layer, 'index': index, 'at': at},
+    <String, Object?>{
+      MarkersDeleteKeys.layer: layer,
+      MarkersDeleteKeys.index: index,
+      MarkersDeleteKeys.at: at,
+    },
     extra: extra,
   );
 
@@ -101,9 +106,9 @@ final class MarkersCommands {
     Object? at,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('markers.delete', <String, Object?>{
-    'layer': layer,
-    'index': index,
-    'at': at,
+    MarkersDeleteKeys.layer: layer,
+    MarkersDeleteKeys.index: index,
+    MarkersDeleteKeys.at: at,
   }, extra: extra);
 
   /// List Markers.
@@ -120,7 +125,7 @@ final class MarkersCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'markers.list',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{MarkersListKeys.layer: layer},
     extra: extra,
   );
 
@@ -135,7 +140,7 @@ final class MarkersCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('markers.list', <String, Object?>{
-    'layer': layer,
+    MarkersListKeys.layer: layer,
   }, extra: extra);
 
   /// Nested Comp Markers.
@@ -154,7 +159,10 @@ final class MarkersCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'markers.nested',
-    <String, Object?>{'layer': layer, 'comp': comp},
+    <String, Object?>{
+      MarkersNestedKeys.layer: layer,
+      MarkersNestedKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -171,8 +179,8 @@ final class MarkersCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('markers.nested', <String, Object?>{
-    'layer': layer,
-    'comp': comp,
+    MarkersNestedKeys.layer: layer,
+    MarkersNestedKeys.comp: comp,
   }, extra: extra);
 
   /// Marker Settings.
@@ -211,19 +219,19 @@ final class MarkersCommands {
     Object? label,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'markers.set', <String, Object?>{
-    'layer': layer,
-    'index': index,
-    'at': at,
-    'new': new_,
-    'time': time,
-    'duration': duration,
-    'comment': comment,
-    'chapter': chapter,
-    'url': url,
-    'frameTarget': frameTarget,
-    'cuePoint': cuePoint,
-    'protected': protected,
-    'label': label,
+    MarkersSetKeys.layer: layer,
+    MarkersSetKeys.index: index,
+    MarkersSetKeys.at: at,
+    MarkersSetKeys.new_: new_,
+    MarkersSetKeys.time: time,
+    MarkersSetKeys.duration: duration,
+    MarkersSetKeys.comment: comment,
+    MarkersSetKeys.chapter: chapter,
+    MarkersSetKeys.url: url,
+    MarkersSetKeys.frameTarget: frameTarget,
+    MarkersSetKeys.cuePoint: cuePoint,
+    MarkersSetKeys.protected: protected,
+    MarkersSetKeys.label: label,
   }, extra: extra);
 
   /// Marker Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -261,19 +269,19 @@ final class MarkersCommands {
     Object? label,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('markers.set', <String, Object?>{
-    'layer': layer,
-    'index': index,
-    'at': at,
-    'new': new_,
-    'time': time,
-    'duration': duration,
-    'comment': comment,
-    'chapter': chapter,
-    'url': url,
-    'frameTarget': frameTarget,
-    'cuePoint': cuePoint,
-    'protected': protected,
-    'label': label,
+    MarkersSetKeys.layer: layer,
+    MarkersSetKeys.index: index,
+    MarkersSetKeys.at: at,
+    MarkersSetKeys.new_: new_,
+    MarkersSetKeys.time: time,
+    MarkersSetKeys.duration: duration,
+    MarkersSetKeys.comment: comment,
+    MarkersSetKeys.chapter: chapter,
+    MarkersSetKeys.url: url,
+    MarkersSetKeys.frameTarget: frameTarget,
+    MarkersSetKeys.cuePoint: cuePoint,
+    MarkersSetKeys.protected: protected,
+    MarkersSetKeys.label: label,
   }, extra: extra);
 }
 

@@ -5,6 +5,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `project` commands.
 final class ProjectCommands {
@@ -27,7 +28,7 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.delete',
-    <String, Object?>{'items': items},
+    <String, Object?>{ProjectDeleteKeys.items: items},
     extra: extra,
   );
 
@@ -42,7 +43,7 @@ final class ProjectCommands {
     Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.delete', <String, Object?>{
-    'items': items,
+    ProjectDeleteKeys.items: items,
   }, extra: extra);
 
   /// Delete Project Items Without Confirmation.
@@ -89,7 +90,7 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.duplicate',
-    <String, Object?>{'items': items},
+    <String, Object?>{ProjectDuplicateKeys.items: items},
     extra: extra,
   );
 
@@ -104,7 +105,7 @@ final class ProjectCommands {
     Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.duplicate', <String, Object?>{
-    'items': items,
+    ProjectDuplicateKeys.items: items,
   }, extra: extra);
 
   /// Move to Folder.
@@ -120,12 +121,11 @@ final class ProjectCommands {
     Object? items,
     required Object folder,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'project.move',
-    <String, Object?>{'items': items, 'folder': folder},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'project.move', <String, Object?>{
+        ProjectMoveKeys.items: items,
+        ProjectMoveKeys.folder: folder,
+      }, extra: extra);
 
   /// Move to Folder. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -140,8 +140,8 @@ final class ProjectCommands {
     required Object folder,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.move', <String, Object?>{
-    'items': items,
-    'folder': folder,
+    ProjectMoveKeys.items: items,
+    ProjectMoveKeys.folder: folder,
   }, extra: extra);
 
   /// New Folder.
@@ -162,7 +162,11 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.newFolder',
-    <String, Object?>{'name': name, 'parent': parent, 'items': items},
+    <String, Object?>{
+      ProjectNewFolderKeys.name: name,
+      ProjectNewFolderKeys.parent: parent,
+      ProjectNewFolderKeys.items: items,
+    },
     extra: extra,
   );
 
@@ -181,9 +185,9 @@ final class ProjectCommands {
     Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.newFolder', <String, Object?>{
-    'name': name,
-    'parent': parent,
-    'items': items,
+    ProjectNewFolderKeys.name: name,
+    ProjectNewFolderKeys.parent: parent,
+    ProjectNewFolderKeys.items: items,
   }, extra: extra);
 
   /// Rename Item.
@@ -202,7 +206,10 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.rename',
-    <String, Object?>{'item': item, 'name': name},
+    <String, Object?>{
+      ProjectRenameKeys.item: item,
+      ProjectRenameKeys.name: name,
+    },
     extra: extra,
   );
 
@@ -219,8 +226,8 @@ final class ProjectCommands {
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.rename', <String, Object?>{
-    'item': item,
-    'name': name,
+    ProjectRenameKeys.item: item,
+    ProjectRenameKeys.name: name,
   }, extra: extra);
 
   /// Select Project Items.
@@ -239,7 +246,10 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.select',
-    <String, Object?>{'items': items, 'add': add},
+    <String, Object?>{
+      ProjectSelectKeys.items: items,
+      ProjectSelectKeys.add: add,
+    },
     extra: extra,
   );
 
@@ -256,8 +266,8 @@ final class ProjectCommands {
     Object? add,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.select', <String, Object?>{
-    'items': items,
-    'add': add,
+    ProjectSelectKeys.items: items,
+    ProjectSelectKeys.add: add,
   }, extra: extra);
 
   /// Item Comment.
@@ -276,7 +286,10 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.setComment',
-    <String, Object?>{'items': items, 'comment': comment},
+    <String, Object?>{
+      ProjectSetCommentKeys.items: items,
+      ProjectSetCommentKeys.comment: comment,
+    },
     extra: extra,
   );
 
@@ -293,8 +306,8 @@ final class ProjectCommands {
     required Object comment,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.setComment', <String, Object?>{
-    'items': items,
-    'comment': comment,
+    ProjectSetCommentKeys.items: items,
+    ProjectSetCommentKeys.comment: comment,
   }, extra: extra);
 
   /// Item Label.
@@ -313,7 +326,10 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.setLabel',
-    <String, Object?>{'items': items, 'label': label},
+    <String, Object?>{
+      ProjectSetLabelKeys.items: items,
+      ProjectSetLabelKeys.label: label,
+    },
     extra: extra,
   );
 
@@ -330,8 +346,8 @@ final class ProjectCommands {
     required ItemReference label,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.setLabel', <String, Object?>{
-    'items': items,
-    'label': label,
+    ProjectSetLabelKeys.items: items,
+    ProjectSetLabelKeys.label: label,
   }, extra: extra);
 
   /// Project Comment.
@@ -348,7 +364,7 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.setProjectComment',
-    <String, Object?>{'comment': comment},
+    <String, Object?>{ProjectSetProjectCommentKeys.comment: comment},
     extra: extra,
   );
 
@@ -364,7 +380,7 @@ final class ProjectCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'project.setProjectComment',
-    <String, Object?>{'comment': comment},
+    <String, Object?>{ProjectSetProjectCommentKeys.comment: comment},
     extra: extra,
   );
 
@@ -412,7 +428,7 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.usage',
-    <String, Object?>{'items': items},
+    <String, Object?>{ProjectUsageKeys.items: items},
     extra: extra,
   );
 
@@ -427,7 +443,7 @@ final class ProjectCommands {
     Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.usage', <String, Object?>{
-    'items': items,
+    ProjectUsageKeys.items: items,
   }, extra: extra);
 
   /// Project Item Used In.
@@ -444,7 +460,7 @@ final class ProjectCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.usedIn',
-    <String, Object?>{'item': item},
+    <String, Object?>{ProjectUsedInKeys.item: item},
     extra: extra,
   );
 
@@ -459,7 +475,7 @@ final class ProjectCommands {
     ItemReference? item,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('project.usedIn', <String, Object?>{
-    'item': item,
+    ProjectUsedInKeys.item: item,
   }, extra: extra);
 }
 

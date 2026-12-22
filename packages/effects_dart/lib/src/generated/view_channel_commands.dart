@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'view_commands.dart';
 
 /// The `view.channel` commands.
@@ -30,9 +31,9 @@ final class ViewChannelCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'view.channel', <String, Object?>{
-        'channel': channel,
-        'colorized': colorized,
-        'toggle': toggle,
+        ViewChannelKeys.channel: channel,
+        ViewChannelKeys.colorized: colorized,
+        ViewChannelKeys.toggle: toggle,
       }, extra: extra);
 
   /// Show Channel: Alpha.

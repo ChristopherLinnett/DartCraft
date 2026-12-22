@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/app_folders.dart';
 import 'package:effects_dart_example/editor/common/edit_turn.dart';
@@ -26,6 +27,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../test/support/sent_params.dart';
 import '../integration_test/timeline_steps.dart';
 import 'stand_in_engine.dart';
 import 'timeline_fake.dart';
@@ -161,7 +163,9 @@ void main() {
         },
         <String, Object?>{
           'command': EngineCommandIds.fileSaveAs,
-          'params': <String, Object?>{'path': folder.projectFile.path},
+          'params': <String, Object?>{
+            FileSaveAsKeys.path: folder.projectFile.path,
+          },
         },
       ]);
     });
@@ -176,7 +180,7 @@ void main() {
       await ProjectSession.begin(folder, () async => EffectsDocument(engine));
       expect(sentTo(engine).first, <String, Object?>{
         'command': EngineCommandIds.fileOpen,
-        'params': <String, Object?>{'path': folder.projectFile.path},
+        'params': <String, Object?>{FileOpenKeys.path: folder.projectFile.path},
       });
       return sentTo(engine).skip(1).toList();
     }
@@ -192,7 +196,7 @@ void main() {
         summary,
         <String, Object?>{
           'command': EngineCommandIds.footageCheck,
-          'params': <String, Object?>{'wait': true},
+          'params': <String, Object?>{FootageCheckKeys.wait: true},
         },
       ]);
     });
@@ -247,7 +251,7 @@ void main() {
       expect(sentTo(engine).last, <String, Object?>{
         'command': EngineCommandIds.fileImport,
         'params': <String, Object?>{
-          'paths': <String>['${media.path}/clip.mp4'],
+          FileImportKeys.paths: <String>['${media.path}/clip.mp4'],
         },
       });
     });
@@ -647,9 +651,20 @@ void main() {
       await show(
         tester,
         environment(
+          // A project is opened from its file, or, where it was never saved, made at it: the path
+          // either names is the project the engine was told to stand on.
           answer: (Map<String, Object?> params) {
-            if (params case {'params': {'path': final String path}}) {
-              opened.add(path);
+            switch (params) {
+              case {
+                'command': EngineCommandIds.fileOpen,
+                'params': final Map<String, Object?> sent,
+              }:
+                opened.add(SentParams(sent)[FileOpenKeys.path]! as String);
+              case {
+                'command': EngineCommandIds.fileSaveAs,
+                'params': final Map<String, Object?> sent,
+              }:
+                opened.add(SentParams(sent)[FileSaveAsKeys.path]! as String);
             }
             return null;
           },
@@ -1151,8 +1166,9 @@ void main() {
           savedSpans.add(<double>[dragged.inPoint, dragged.outPoint]);
           return saveWaits?.then((_) => null);
         }
-        final Map<String, Object?> arguments =
-            params['params']! as Map<String, Object?>;
+        final SentParams arguments = SentParams(
+          params['params']! as Map<String, Object?>,
+        );
         return waits != null && command == EngineCommandIds.layerTiming
             ? waits.then((_) => fake.run(command, arguments))
             : fake.run(command, arguments);
@@ -1169,10 +1185,13 @@ void main() {
       final Finder save = find.widgetWithIcon(IconButton, Icons.save);
       // One answered step first: the project has a change to save, so the
       // bar's Save stands open before the drag and the asking means something.
-      fake.run(EngineCommandIds.layerTiming, <String, Object?>{
-        'layers': <int>[4],
-        'start': 1.0,
-      });
+      fake.run(
+        EngineCommandIds.layerTiming,
+        SentParams(<String, Object?>{
+          LayerTimingKeys.layers: <int>[4],
+          LayerTimingKeys.start: 1.0,
+        }),
+      );
       await tester.runAsync(document.refresh);
       await settle(tester);
       expect(

@@ -572,6 +572,68 @@ void main() {
       );
     });
 
+    test('a key named as a member every object has, which the class of its '
+        'command\'s keys cannot declare', () {
+      expect(
+        refusal(<Map<String, Object?>>[
+          one('a', <Map<String, Object?>>[
+            methodJson(
+              'a.go',
+              params: <Map<String, Object?>>[paramJson('hashCode', 'json')],
+            ),
+          ]),
+        ]),
+        'the member `hashCode` of every object and key `hashCode` take the '
+        'same name `hashCode` in `AGoKeys`',
+      );
+    });
+
+    test('the type of the commands\' keys and an enum of the library', () {
+      expect(
+        refusal(<Map<String, Object?>>[
+          one(
+            'command',
+            <Map<String, Object?>>[
+              methodJson(
+                'command.go',
+                params: <Map<String, Object?>>[
+                  paramJson('how', 'enum', enumName: 'Key'),
+                ],
+              ),
+            ],
+            enums: <Map<String, Object?>>[
+              enumJson('Key', 'command.go', 'how', <String>['up']),
+            ],
+          ),
+        ]),
+        'the type of the commands\' keys and an enum of namespace `command` '
+        'take the same name `CommandKey`',
+      );
+    });
+
+    test('the class of a command\'s keys and an enum of the library', () {
+      expect(
+        refusal(<Map<String, Object?>>[
+          one(
+            'a',
+            <Map<String, Object?>>[
+              methodJson(
+                'a.go',
+                params: <Map<String, Object?>>[
+                  paramJson('how', 'enum', enumName: 'GoKeys'),
+                ],
+              ),
+            ],
+            enums: <Map<String, Object?>>[
+              enumJson('GoKeys', 'a.go', 'how', <String>['up']),
+            ],
+          ),
+        ]),
+        'the class of the keys of command `a.go` and an enum of namespace `a` '
+        'take the same name `AGoKeys`',
+      );
+    });
+
     test('a namespace below one whose parent is no namespace', () {
       expect(
         refusal(<Map<String, Object?>>[

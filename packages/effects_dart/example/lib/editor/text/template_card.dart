@@ -191,7 +191,9 @@ class _TemplateInstanceCardState extends State<TemplateInstanceCard> {
               layer: instance.layer,
               control: ItemReference.name(control.name),
               item: item,
-              extra: <String, Object?>{'comp': instance.comp},
+              extra: <String, Object?>{
+                EffectsEngine.compositionKey: instance.comp,
+              },
             ),
       );
     } on Gone {
