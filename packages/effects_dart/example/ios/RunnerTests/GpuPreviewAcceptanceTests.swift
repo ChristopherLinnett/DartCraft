@@ -2,7 +2,6 @@ import CoreVideo
 import Flutter
 import Foundation
 import Testing
-import effects_dart
 
 @testable import dart_craft
 
@@ -10,18 +9,23 @@ import effects_dart
 /// both platforms and asks neither which it is on, so it takes a preview that starts on frames, as Android's may. On
 /// iOS an engine with its GPU preferred starts its preview on the GPU feed and draws the frame read back there, and
 /// this fails by name where it does not. The scene is made through what the Dart test's calls reach natively: the
-/// plugin's own registration of the engine, and the host and the preview the core's plugin makes, called as Pigeon
-/// calls them. Its figures and the pixels the texture is held to are the ones the Dart test reads, from the one asset
-/// both read.
+/// plugin's registration of the engine, which the app's own Flutter engine runs, and the host and the preview the
+/// core's plugin makes, called as Pigeon calls them. Its figures and the pixels the texture is held to are the ones the
+/// Dart test reads, from the one asset both read.
 @Suite(.timeLimit(.minutes(2))) struct GpuPreviewAcceptanceTests {
+    /// The noun the plugin registers its engine's starter under, which Dart's `EffectsEngine.start` names.
+    private static let noun = "effects"
+
     @Test func aPreviewOfAnEngineWithItsGpuPreferredStartsOnTheGpuFeedAndItsTextureHoldsTheScene() async throws {
         let scene = try SceneFigures.read()
-        // The registration Flutter runs as the app starts, made here too, so the test does not wait on the app's: a
-        // second registration changes nothing.
-        try await MainActor.run {
-            let flutter = FlutterEngine(name: "gpu-preview-acceptance", project: nil, allowHeadlessExecution: true)
-            EffectsDartPlugin.register(with: try #require(flutter.registrar(forPlugin: "GpuPreviewAcceptance")))
+        // The registration Dart's calls rely on is the app's own, which Flutter runs as it makes the app's Flutter
+        // engine, so the case waits for it, makes no Flutter engine of its own, and fails where the app registers
+        // nothing. On a device that takes a profile build (the package's `AGENTS.md`, §6).
+        for _ in 0..<300 where EngineRegistry.starter(for: Self.noun) == nil {
+            try await Task.sleep(for: .milliseconds(100))
         }
+        try #require(
+            EngineRegistry.starter(for: Self.noun) != nil, "the app's own Flutter engine registered the plugin")
         let textures = KeptTextures()
         let plugin = DartCraftPlugin(textures: textures)
         let told = Told()
@@ -29,7 +33,7 @@ import effects_dart
             withArguments: nil, sink: PigeonEventSink<PreviewEventMessage>({ told.hear($0 as? PreviewEventMessage) }))
         let host = plugin.host
         let session = try await host.beginSession().session
-        let engine = try await host.startEngine(noun: "effects", options: StartMessage(folders: nil, gpu: .preferred))
+        let engine = try await host.startEngine(noun: Self.noun, options: StartMessage(folders: nil, gpu: .preferred))
 
         let made = try await exec(
             "comp.new", ["width": scene.width, "height": scene.height], on: engine, of: host, session: session)
