@@ -18,6 +18,7 @@ import '../support/recorded_engine.dart';
 import '../support/recorded_session.dart';
 import '../support/recording_transport.dart';
 import '../support/reply_changes.dart';
+import '../support/sent_params.dart';
 
 /// The recording's composition, its one layer and the second composition, which holds none of
 /// what is edited.
@@ -148,9 +149,9 @@ final class Rig<V extends Object> {
   }
 
   /// The parameters of the commands the session answered, in order.
-  List<Map<String, Object?>> get sent => <Map<String, Object?>>[
+  List<SentParams> get sent => <SentParams>[
     for (final Answered one in session.answered)
-      one.params! as Map<String, Object?>,
+      SentParams(one.params! as Map<String, Object?>),
   ];
 
   /// What the engine answered the last command with, decoded.
@@ -326,7 +327,10 @@ void main() {
       expect(scrub.pending.value, isNull);
       await rig.read();
       expect(rig.slice.value!.value, 60.0);
-      final String undoStep = await undoStepOf(rig.sent.first);
+      final String undoStep = undoStepOf(
+        EngineCommandIds.propSet,
+        rig.sent.first,
+      );
       await expectMadeBy(rig.sent, (
         EffectsEngine engine,
         Map<String, Object?> Function(int composition) inComposition,
@@ -703,7 +707,10 @@ void main() {
       drag.update(4.5);
       await drag.end();
       await rig.read();
-      final String undoStep = await undoStepOf(rig.sent.first);
+      final String undoStep = undoStepOf(
+        EngineCommandIds.keysSet,
+        rig.sent.first,
+      );
       await expectMadeBy(rig.sent, (
         EffectsEngine engine,
         Map<String, Object?> Function(int composition) inComposition,
@@ -1256,7 +1263,10 @@ void main() {
       await drag.end();
       await held.read();
       expect(held.slice.value!.value, isNull);
-      final String undoStep = await undoStepOf(held.sent.single);
+      final String undoStep = undoStepOf(
+        EngineCommandIds.propSet,
+        held.sent.single,
+      );
       expect(undoStep, startsWith('effects_dart.'));
       await expectMadeBy(held.sent, (
         EffectsEngine engine,
@@ -1747,7 +1757,8 @@ void main() {
       frames.frame();
       await settle();
       expect(h.transport.requests, hasLength(1));
-      final String undoStep = await undoStepOf(
+      final String undoStep = undoStepOf(
+        EngineCommandIds.propSet,
         commandParams(h.transport).single,
       );
       await expectMadeBy(commandParams(h.transport), (

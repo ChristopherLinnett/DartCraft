@@ -44,17 +44,15 @@ abstract base class DocumentController {
   @protected
   EffectsEngine get engine => document.engine;
 
-  /// The key that names the composition a command acts in, and its value: what a call, or a typed
-  /// step of the engine's batch, passes as its `extra`.
+  /// The key that names the composition a command acts in ([EffectsEngine.compositionKey]), and its
+  /// value: what a call, or a typed step of the engine's batch, passes as its `extra`.
   ///
-  /// The engine takes the key with every command, and its description of a command, which the
-  /// typed parameters are generated from, names it only for some. What a command does with it is
-  /// the command's own: most act in that composition, and a few read the active composition's
-  /// playhead or its selected keyframes whatever the key says, which is why a controller opens
-  /// the composition first for those.
+  /// What a command does with the key is the command's own: most act in that composition, and a
+  /// few read the active composition's playhead or its selected keyframes whatever the key says,
+  /// which is why a controller opens the composition first for those.
   @protected
   Map<String, Object?> inComposition(int composition) => <String, Object?>{
-    'comp': composition,
+    EffectsEngine.compositionKey: composition,
   };
 
   /// Begins a gesture of this controller over its document, paced by its frames: see

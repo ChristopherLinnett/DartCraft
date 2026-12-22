@@ -5,6 +5,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'recording_transport.dart';
+import 'sent_params.dart';
 
 /// The generated calls a test expects, made on an engine and given what a controller of this
 /// package passes as `extra` to name a composition.
@@ -15,7 +16,7 @@ typedef ExpectedCalls = Future<void> Function(
 
 /// The parameters of each command [calls] sends, in order, as `exec` carries them. [calls] makes
 /// them through an engine of its own, which answers each with nothing.
-Future<List<Map<String, Object?>>> requestsMadeBy(ExpectedCalls calls) async {
+Future<List<SentParams>> requestsMadeBy(ExpectedCalls calls) async {
   final RecordingTransport transport = RecordingTransport();
   final _Naming naming = _Naming(EffectsDocument(transport));
   try {
@@ -28,19 +29,15 @@ Future<List<Map<String, Object?>>> requestsMadeBy(ExpectedCalls calls) async {
 
 /// Fails unless [sent] is, whole and in order, the requests [calls] makes.
 Future<void> expectMadeBy(
-  List<Map<String, Object?>> sent,
+  List<SentParams> sent,
   ExpectedCalls calls, {
   String? reason,
 }) async => expect(sent, await requestsMadeBy(calls), reason: reason);
 
-/// The undo step [request] carries, read under the key the generated calls carry a gesture's
-/// undo step under, which every call of one gesture carries alike.
-Future<String> undoStepOf(Map<String, Object?> request) async {
-  final Map<String, Object?> probe = (await requestsMadeBy(
-    (EffectsEngine engine, _) => engine.layer.timing(merge: ''),
-  )).single;
-  return request[probe.keys.single]! as String;
-}
+/// The key of the undo step that [request], what [command] was sent with, carries: the same in
+/// every call of one gesture.
+String undoStepOf(String command, SentParams request) =>
+    undoStepIn(command, request)!.$2! as String;
 
 /// A controller of the test's own, as an app may make one, for the one thing every controller of
 /// this package passes alike: how a command names the composition it acts in.

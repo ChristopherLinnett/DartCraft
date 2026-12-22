@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `shape.stroke` commands.
 final class ShapeStrokeCommands {
@@ -45,15 +46,15 @@ final class ShapeStrokeCommands {
     _engine,
     'shape.stroke.taper',
     <String, Object?>{
-      'layer': layer,
-      'prop': prop,
-      'units': units,
-      'startLength': startLength,
-      'endLength': endLength,
-      'startWidth': startWidth,
-      'endWidth': endWidth,
-      'startEase': startEase,
-      'endEase': endEase,
+      ShapeStrokeTaperKeys.layer: layer,
+      ShapeStrokeTaperKeys.prop: prop,
+      ShapeStrokeTaperKeys.units: units,
+      ShapeStrokeTaperKeys.startLength: startLength,
+      ShapeStrokeTaperKeys.endLength: endLength,
+      ShapeStrokeTaperKeys.startWidth: startWidth,
+      ShapeStrokeTaperKeys.endWidth: endWidth,
+      ShapeStrokeTaperKeys.startEase: startEase,
+      ShapeStrokeTaperKeys.endEase: endEase,
     },
     extra: extra,
   );
@@ -85,15 +86,15 @@ final class ShapeStrokeCommands {
     num? endEase,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shape.stroke.taper', <String, Object?>{
-    'layer': layer,
-    'prop': prop,
-    'units': units,
-    'startLength': startLength,
-    'endLength': endLength,
-    'startWidth': startWidth,
-    'endWidth': endWidth,
-    'startEase': startEase,
-    'endEase': endEase,
+    ShapeStrokeTaperKeys.layer: layer,
+    ShapeStrokeTaperKeys.prop: prop,
+    ShapeStrokeTaperKeys.units: units,
+    ShapeStrokeTaperKeys.startLength: startLength,
+    ShapeStrokeTaperKeys.endLength: endLength,
+    ShapeStrokeTaperKeys.startWidth: startWidth,
+    ShapeStrokeTaperKeys.endWidth: endWidth,
+    ShapeStrokeTaperKeys.startEase: startEase,
+    ShapeStrokeTaperKeys.endEase: endEase,
   }, extra: extra);
 
   /// Stroke Wave.
@@ -123,13 +124,13 @@ final class ShapeStrokeCommands {
     _engine,
     'shape.stroke.wave',
     <String, Object?>{
-      'layer': layer,
-      'prop': prop,
-      'amount': amount,
-      'units': units,
-      'wavelength': wavelength,
-      'cycles': cycles,
-      'phase': phase,
+      ShapeStrokeWaveKeys.layer: layer,
+      ShapeStrokeWaveKeys.prop: prop,
+      ShapeStrokeWaveKeys.amount: amount,
+      ShapeStrokeWaveKeys.units: units,
+      ShapeStrokeWaveKeys.wavelength: wavelength,
+      ShapeStrokeWaveKeys.cycles: cycles,
+      ShapeStrokeWaveKeys.phase: phase,
     },
     extra: extra,
   );
@@ -157,13 +158,13 @@ final class ShapeStrokeCommands {
     num? phase,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shape.stroke.wave', <String, Object?>{
-    'layer': layer,
-    'prop': prop,
-    'amount': amount,
-    'units': units,
-    'wavelength': wavelength,
-    'cycles': cycles,
-    'phase': phase,
+    ShapeStrokeWaveKeys.layer: layer,
+    ShapeStrokeWaveKeys.prop: prop,
+    ShapeStrokeWaveKeys.amount: amount,
+    ShapeStrokeWaveKeys.units: units,
+    ShapeStrokeWaveKeys.wavelength: wavelength,
+    ShapeStrokeWaveKeys.cycles: cycles,
+    ShapeStrokeWaveKeys.phase: phase,
   }, extra: extra);
 }
 

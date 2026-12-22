@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `jobs` commands.
 final class JobsCommands {
@@ -24,7 +25,7 @@ final class JobsCommands {
     Object? job,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'jobs.cancel', <String, Object?>{
-    'job': job,
+    JobsCancelKeys.job: job,
   }, extra: extra);
 
   /// Cancel Job. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -38,7 +39,7 @@ final class JobsCommands {
     Object? job,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('jobs.cancel', <String, Object?>{
-    'job': job,
+    JobsCancelKeys.job: job,
   }, extra: extra);
 
   /// Background Jobs.

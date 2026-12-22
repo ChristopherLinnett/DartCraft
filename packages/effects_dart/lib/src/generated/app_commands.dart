@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `app` commands.
 final class AppCommands {
@@ -88,7 +89,7 @@ final class AppCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'app.commandPalette',
-    <String, Object?>{'query': query},
+    <String, Object?>{AppCommandPaletteKeys.query: query},
     extra: extra,
   );
 
@@ -103,7 +104,7 @@ final class AppCommands {
     Object? query,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('app.commandPalette', <String, Object?>{
-    'query': query,
+    AppCommandPaletteKeys.query: query,
   }, extra: extra);
 
   /// Find.
@@ -120,8 +121,8 @@ final class AppCommands {
     AppFindStatus? status,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'app.find', <String, Object?>{
-    'query': query,
-    'status': status,
+    AppFindKeys.query: query,
+    AppFindKeys.status: status,
   }, extra: extra);
 
   /// Find. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -137,8 +138,8 @@ final class AppCommands {
     AppFindStatus? status,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('app.find', <String, Object?>{
-    'query': query,
-    'status': status,
+    AppFindKeys.query: query,
+    AppFindKeys.status: status,
   }, extra: extra);
 
   /// GPU Information.
@@ -299,7 +300,7 @@ final class AppCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'app.settings',
-    <String, Object?>{'page': page},
+    <String, Object?>{AppSettingsKeys.page: page},
     extra: extra,
   );
 
@@ -314,7 +315,7 @@ final class AppCommands {
     Object? page,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('app.settings', <String, Object?>{
-    'page': page,
+    AppSettingsKeys.page: page,
   }, extra: extra);
 
   /// Show All.
@@ -361,7 +362,7 @@ final class AppCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'app.templates',
-    <String, Object?>{'kind': kind},
+    <String, Object?>{AppTemplatesKeys.kind: kind},
     extra: extra,
   );
 
@@ -376,7 +377,7 @@ final class AppCommands {
     required AppTemplatesKind kind,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('app.templates', <String, Object?>{
-    'kind': kind,
+    AppTemplatesKeys.kind: kind,
   }, extra: extra);
 }
 

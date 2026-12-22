@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `window` commands.
 final class WindowCommands {
@@ -30,7 +31,10 @@ final class WindowCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'window.assignWorkspaceShortcut',
-    <String, Object?>{'slot': slot, 'workspace': workspace},
+    <String, Object?>{
+      WindowAssignWorkspaceShortcutKeys.slot: slot,
+      WindowAssignWorkspaceShortcutKeys.workspace: workspace,
+    },
     extra: extra,
   );
 
@@ -48,7 +52,10 @@ final class WindowCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'window.assignWorkspaceShortcut',
-    <String, Object?>{'slot': slot, 'workspace': workspace},
+    <String, Object?>{
+      WindowAssignWorkspaceShortcutKeys.slot: slot,
+      WindowAssignWorkspaceShortcutKeys.workspace: workspace,
+    },
     extra: extra,
   );
 
@@ -70,7 +77,11 @@ final class WindowCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'window.editWorkspaces',
-    <String, Object?>{'name': name, 'rename': rename, 'delete': delete},
+    <String, Object?>{
+      WindowEditWorkspacesKeys.name: name,
+      WindowEditWorkspacesKeys.rename: rename,
+      WindowEditWorkspacesKeys.delete: delete,
+    },
     extra: extra,
   );
 
@@ -89,9 +100,9 @@ final class WindowCommands {
     bool? delete,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('window.editWorkspaces', <String, Object?>{
-    'name': name,
-    'rename': rename,
-    'delete': delete,
+    WindowEditWorkspacesKeys.name: name,
+    WindowEditWorkspacesKeys.rename: rename,
+    WindowEditWorkspacesKeys.delete: delete,
   }, extra: extra);
 
   /// Show Panel.
@@ -108,7 +119,7 @@ final class WindowCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'window.panel',
-    <String, Object?>{'panel': panel},
+    <String, Object?>{WindowPanelKeys.panel: panel},
     extra: extra,
   );
 
@@ -123,7 +134,7 @@ final class WindowCommands {
     required WindowPanelPanel panel,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('window.panel', <String, Object?>{
-    'panel': panel,
+    WindowPanelKeys.panel: panel,
   }, extra: extra);
 
   /// Reset to Saved Layout.
@@ -200,7 +211,7 @@ final class WindowCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'window.saveWorkspaceAs',
-    <String, Object?>{'name': name},
+    <String, Object?>{WindowSaveWorkspaceAsKeys.name: name},
     extra: extra,
   );
 
@@ -215,7 +226,7 @@ final class WindowCommands {
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('window.saveWorkspaceAs', <String, Object?>{
-    'name': name,
+    WindowSaveWorkspaceAsKeys.name: name,
   }, extra: extra);
 
   /// Workspace.
@@ -232,7 +243,7 @@ final class WindowCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'window.workspace',
-    <String, Object?>{'name': name},
+    <String, Object?>{WindowWorkspaceKeys.name: name},
     extra: extra,
   );
 
@@ -247,7 +258,7 @@ final class WindowCommands {
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('window.workspace', <String, Object?>{
-    'name': name,
+    WindowWorkspaceKeys.name: name,
   }, extra: extra);
 }
 

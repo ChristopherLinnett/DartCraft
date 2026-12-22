@@ -11,10 +11,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import '../../tool/generate.dart' show facadeModelFile, surfaceFile;
+import '../../tool/generator/dart_words.dart';
 import '../../tool/generator/docs.dart';
+import '../../tool/generator/emit.dart' show keysFile;
 import '../../tool/generator/model.dart';
+import '../../tool/generator/plan.dart' show keysClassOf;
 import '../support/doc_checks.dart';
 import '../support/built_parent.dart';
+import '../support/hand_written_keys.dart' show keysDeclared;
 import '../support/model_builder.dart';
 import '../support/workbench.dart';
 
@@ -248,9 +252,43 @@ void main() {
       expect(FacadeCounts.methods, model.methodCount);
       expect(FacadeCounts.parameters, model.paramCount);
       expect(FacadeCounts.enums, model.enumCount);
+      expect(
+        FacadeCounts.keyClasses,
+        <MethodModel>[
+          for (final NamespaceModel namespace in model.namespaces)
+            for (final MethodModel method in namespace.methods)
+              if (method.params.isNotEmpty) method,
+        ].length,
+      );
       expect(FacadeCounts.engineVersion, model.engineVersion);
       expect(FacadeCounts.pin, model.pin);
       expect(FacadeCounts.schemaVersion, knownSchemaVersion);
+    }, skip: runWithoutParent());
+
+    test('the constants of the keys are the model\'s: for each command that '
+        'takes a key a class of exactly its keys, in the order of its '
+        'parameters, each named as its parameter and holding the key as the '
+        'engine spells it, and no class beside', () {
+      final FacadeModel model = FacadeModel.fromJson(
+        jsonDecode(
+          File(p.join(builtParent().path, facadeModelFile)).readAsStringSync(),
+        ),
+      );
+      expect(
+        keysDeclared(
+          File(p.join(repositoryRoot.path, 'lib', 'src', 'generated', keysFile))
+              .readAsStringSync(),
+        ),
+        <String, List<(String, String)>>{
+          for (final NamespaceModel namespace in model.namespaces)
+            for (final MethodModel method in namespace.methods)
+              if (method.params.isNotEmpty)
+                keysClassOf(namespace, method): <(String, String)>[
+                  for (final ParamModel param in method.params)
+                    (escapeName(param.name), param.key),
+                ],
+        },
+      );
     }, skip: runWithoutParent());
 
     test('escapes every doc sentence of the model, and every tool\'s, so that '

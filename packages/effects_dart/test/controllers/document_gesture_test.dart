@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_door.dart';
 import 'package:effects_dart/src/state/document_life.dart';
@@ -18,9 +19,14 @@ import '../support/manual_frames.dart';
 import '../support/recorded_engine.dart';
 import '../support/recording_transport.dart';
 import '../support/reply_changes.dart';
+import '../support/sent_params.dart';
 
 /// The command a test's gesture sends each value with.
 const String command = 'a.command';
+
+/// The key [command] takes its value by: of the test's own making, as the command is, and no key
+/// of any command of the engine's.
+const String valueKey = 'v';
 
 /// A gesture over a stand-in document, with frames a test begins by hand.
 final class Rig {
@@ -42,7 +48,7 @@ final class Rig {
       send: (double value) async {
         await h.document.engine.exec(
           command,
-          params: <String, Object?>{'value': value},
+          params: <String, Object?>{valueKey: value},
         );
         return null;
       },
@@ -72,10 +78,17 @@ final class Rig {
   /// The door of the document, which says whether a burst is open.
   DocumentDoor get door => DocumentDoor.of(h.document);
 
-  /// The values the engine was sent, in order.
+  /// The values the engine was sent, in order. They are read off the requests as JSON, as the
+  /// commands are below: [command] is the test's own, and [valueKey] no key of the engine's, which
+  /// what a command of the engine's was sent ([SentParams]) takes alone.
   List<Object?> get sent => <Object?>[
-    for (final Map<String, Object?> params in commandParams(h.transport))
-      params['value'],
+    for (final Sent request in h.transport.requests)
+      switch (jsonDecode(request.json)) {
+        {'params': final Map<String, Object?> params} => params[valueKey],
+        final Object? other => throw TestFailure(
+          'this request runs no command: $other',
+        ),
+      },
   ];
 
   /// Begins one frame and lets what it started run.
@@ -742,7 +755,7 @@ void main() {
         send: (double value) async {
           await rig.h.document.engine.exec(
             command,
-            params: <String, Object?>{'value': value},
+            params: <String, Object?>{valueKey: value},
           );
           return 'the engine warned of it';
         },
@@ -953,7 +966,7 @@ void main() {
         EngineCommandIds.editUndo,
       ]);
       expect(commandParams(rig.h.transport).last, <String, Object?>{
-        'expect': 'sGesture',
+        EditUndoKeys.expect: 'sGesture',
       });
       expect(rig.gesture.hasEnded, isTrue);
       expect(rig.door.isBurstOpen, isFalse);
@@ -997,7 +1010,7 @@ void main() {
         EngineCommandIds.editUndo,
       ]);
       expect(commandParams(rig.h.transport).last, <String, Object?>{
-        'expect': 'sAnother',
+        EditUndoKeys.expect: 'sAnother',
       });
       expect(rig.door.isBurstOpen, isFalse);
     });

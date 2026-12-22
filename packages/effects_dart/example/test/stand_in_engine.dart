@@ -4,12 +4,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 
 import '../../test/support/engine_life.dart';
 import '../../test/support/mcp_json.dart';
 import '../../test/support/recorded_engine.dart'
     show answersProjectEpoch, withProjectEpoch;
+import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_refusals.dart' show recordedRefusal;
 
 /// [value] as an engine reads it: the JSON the core writes of it, a typed value as what it says it
@@ -66,7 +68,9 @@ final class StandInEngine implements EngineTransport {
       }
       final List<Object?> results = <Object?>[];
       final List<Object?> steps =
-          (params['params']! as Map<String, Object?>)['steps']!
+          SentParams(
+                params['params']! as Map<String, Object?>,
+              )[EngineBatchKeys.steps]!
               as List<Object?>;
       for (final Object? step in steps) {
         final Map<String, Object?> one = asSent(step)! as Map<String, Object?>;
@@ -361,10 +365,15 @@ final class StandInHistory {
   /// a command that is none of the history's. A jump names the state it goes to by its id, and
   /// each of the three may name, as `expect`, the state the history must stand at: the engine
   /// refuses it before it changes anything when the history stands elsewhere.
-  Object? command(String command, Map<String, Object?> params) {
+  Object? command(String command, SentParams params) {
     if (!_commands.contains(command)) return null;
     final String now = _line[_current].id;
-    if (params['expect'] case final Object expected when expected != now) {
+    final Object? expected = switch (command) {
+      EngineCommandIds.editUndo => params[EditUndoKeys.expect],
+      EngineCommandIds.editRedo => params[EditRedoKeys.expect],
+      _ => params[EditHistoryGotoKeys.expect],
+    };
+    if (expected != null && expected != now) {
       throw refusedParams(command, elsewhere(expected, now));
     }
     return switch (command) {
@@ -376,7 +385,9 @@ final class StandInHistory {
         'redone': redo(),
         'steps': 1,
       },
-      _ => <String, Object?>{'label': goTo(_placeOf(command, params['id']))},
+      _ => <String, Object?>{
+        'label': goTo(_placeOf(command, params[EditHistoryGotoKeys.id])),
+      },
     };
   }
 

@@ -3,6 +3,7 @@
 // is the engine's own words, and no state is held by an index or an id.
 
 import 'package:analyzer/dart/element/element.dart';
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:effects_dart/src/state/reply_parsers.dart';
@@ -193,8 +194,11 @@ void main() {
       final Rig rig = Rig('an edit, its undo and its redo');
       await rig.expectEverySliceIsTheEngines();
       await rig.document.engine.exec(
-        'layer.newSolid',
-        params: <String, Object?>{'name': 'B', 'color': '#00ff00'},
+        EngineCommandIds.layerNewSolid,
+        params: <String, Object?>{
+          LayerNewSolidKeys.name: 'B',
+          LayerNewSolidKeys.color: '#00ff00',
+        },
       );
       await rig.expectEverySliceIsTheEngines();
       final HistoryState edited = rig.document.history.value!;
@@ -252,16 +256,19 @@ void main() {
       final Rig rig = Rig('an edit, an undo, and an edit that starts a branch');
       await rig.expectEverySliceIsTheEngines();
       await rig.document.engine.exec(
-        'layer.newSolid',
-        params: <String, Object?>{'name': 'C', 'color': '#0000ff'},
+        EngineCommandIds.layerNewSolid,
+        params: <String, Object?>{
+          LayerNewSolidKeys.name: 'C',
+          LayerNewSolidKeys.color: '#0000ff',
+        },
       );
       await rig.expectEverySliceIsTheEngines();
       expect(await rig.document.undo(), 'New Solid');
       await rig.expectEverySliceIsTheEngines();
       expect(rig.document.history.value!.canRedo, isTrue);
       await rig.document.engine.exec(
-        'layer.newNull',
-        params: <String, Object?>{'name': 'N'},
+        EngineCommandIds.layerNewNull,
+        params: <String, Object?>{LayerNewNullKeys.name: 'N'},
       );
       await rig.expectEverySliceIsTheEngines();
       final HistoryState branched = rig.document.history.value!;
@@ -346,8 +353,8 @@ void main() {
     /// What a jump to the first state of [history] is sent with: that state's id, and the one the
     /// history stands at as the state the jump expects.
     Map<String, Object?> jumpToFirst(String history) => <String, Object?>{
-      'id': idAt(history, 0),
-      'expect': historyStates(history).$1,
+      EditHistoryGotoKeys.id: idAt(history, 0),
+      EditHistoryGotoKeys.expect: historyStates(history).$1,
     };
 
     test(
@@ -361,7 +368,7 @@ void main() {
         expectSent(h.transport, (
           'exec',
           <String, Object?>{
-            'command': 'edit.history.goto',
+            'command': EngineCommandIds.editHistoryGoto,
             'params': jumpToFirst(recorded(line)),
           },
         ));
@@ -382,7 +389,7 @@ void main() {
       h.transport.reply = wentToFirst;
       await h.document.goTo(shown.steps.first);
       expect(commandParams(h.transport).last, jumpToFirst(folded));
-      expect(jumpToFirst(folded)['expect'], 'sFolded');
+      expect(jumpToFirst(folded)[EditHistoryGotoKeys.expect], 'sFolded');
     });
 
     test('refuses a step of a value an earlier round made, and sends '
@@ -448,8 +455,11 @@ void main() {
       await rig.expectEverySliceIsTheEngines();
       final HistoryState first = rig.document.history.value!;
       await rig.document.engine.exec(
-        'layer.newSolid',
-        params: <String, Object?>{'name': 'B', 'color': '#00ff00'},
+        EngineCommandIds.layerNewSolid,
+        params: <String, Object?>{
+          LayerNewSolidKeys.name: 'B',
+          LayerNewSolidKeys.color: '#00ff00',
+        },
       );
       await rig.expectEverySliceIsTheEngines();
       final HistoryState second = rig.document.history.value!;

@@ -7,6 +7,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `puppet` commands.
 final class PuppetCommands {
@@ -48,17 +49,17 @@ final class PuppetCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'puppet.addPin', <String, Object?>{
-        'layer': layer,
-        'kind': kind,
-        'position': position,
-        'time': time,
-        'frame': frame,
-        'mesh': mesh,
-        'newMesh': newMesh,
-        'density': density,
-        'expansion': expansion,
-        'triangles': triangles,
-        'merge': merge,
+        PuppetAddPinKeys.layer: layer,
+        PuppetAddPinKeys.kind: kind,
+        PuppetAddPinKeys.position: position,
+        PuppetAddPinKeys.time: time,
+        PuppetAddPinKeys.frame: frame,
+        PuppetAddPinKeys.mesh: mesh,
+        PuppetAddPinKeys.newMesh: newMesh,
+        PuppetAddPinKeys.density: density,
+        PuppetAddPinKeys.expansion: expansion,
+        PuppetAddPinKeys.triangles: triangles,
+        PuppetAddPinKeys.merge: merge,
       }, extra: extra);
 
   /// Add Puppet Pin. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -92,17 +93,17 @@ final class PuppetCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.addPin', <String, Object?>{
-    'layer': layer,
-    'kind': kind,
-    'position': position,
-    'time': time,
-    'frame': frame,
-    'mesh': mesh,
-    'newMesh': newMesh,
-    'density': density,
-    'expansion': expansion,
-    'triangles': triangles,
-    'merge': merge,
+    PuppetAddPinKeys.layer: layer,
+    PuppetAddPinKeys.kind: kind,
+    PuppetAddPinKeys.position: position,
+    PuppetAddPinKeys.time: time,
+    PuppetAddPinKeys.frame: frame,
+    PuppetAddPinKeys.mesh: mesh,
+    PuppetAddPinKeys.newMesh: newMesh,
+    PuppetAddPinKeys.density: density,
+    PuppetAddPinKeys.expansion: expansion,
+    PuppetAddPinKeys.triangles: triangles,
+    PuppetAddPinKeys.merge: merge,
   }, extra: extra);
 
   /// Follow-Through.
@@ -128,12 +129,12 @@ final class PuppetCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'puppet.follow', <String, Object?>{
-        'layer': layer,
-        'leader': leader,
-        'pins': pins,
-        'delay': delay,
-        'amount': amount,
-        'cascade': cascade,
+        PuppetFollowKeys.layer: layer,
+        PuppetFollowKeys.leader: leader,
+        PuppetFollowKeys.pins: pins,
+        PuppetFollowKeys.delay: delay,
+        PuppetFollowKeys.amount: amount,
+        PuppetFollowKeys.cascade: cascade,
       }, extra: extra);
 
   /// Follow-Through. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -157,12 +158,12 @@ final class PuppetCommands {
     Object? cascade,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.follow', <String, Object?>{
-    'layer': layer,
-    'leader': leader,
-    'pins': pins,
-    'delay': delay,
-    'amount': amount,
-    'cascade': cascade,
+    PuppetFollowKeys.layer: layer,
+    PuppetFollowKeys.leader: leader,
+    PuppetFollowKeys.pins: pins,
+    PuppetFollowKeys.delay: delay,
+    PuppetFollowKeys.amount: amount,
+    PuppetFollowKeys.cascade: cascade,
   }, extra: extra);
 
   /// Puppet Mesh Info.
@@ -181,9 +182,9 @@ final class PuppetCommands {
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'puppet.info', <String, Object?>{
-    'layer': layer,
-    'time': time,
-    'frame': frame,
+    PuppetInfoKeys.layer: layer,
+    PuppetInfoKeys.time: time,
+    PuppetInfoKeys.frame: frame,
   }, extra: extra);
 
   /// Puppet Mesh Info. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -201,9 +202,9 @@ final class PuppetCommands {
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.info', <String, Object?>{
-    'layer': layer,
-    'time': time,
-    'frame': frame,
+    PuppetInfoKeys.layer: layer,
+    PuppetInfoKeys.time: time,
+    PuppetInfoKeys.frame: frame,
   }, extra: extra);
 
   /// Puppet Mesh Options.
@@ -232,14 +233,14 @@ final class PuppetCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'puppet.mesh', <String, Object?>{
-    'layer': layer,
-    'mesh': mesh,
-    'density': density,
-    'expansion': expansion,
-    'triangles': triangles,
-    'showMesh': showMesh,
-    'time': time,
-    'merge': merge,
+    PuppetMeshKeys.layer: layer,
+    PuppetMeshKeys.mesh: mesh,
+    PuppetMeshKeys.density: density,
+    PuppetMeshKeys.expansion: expansion,
+    PuppetMeshKeys.triangles: triangles,
+    PuppetMeshKeys.showMesh: showMesh,
+    PuppetMeshKeys.time: time,
+    PuppetMeshKeys.merge: merge,
   }, extra: extra);
 
   /// Puppet Mesh Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -267,14 +268,14 @@ final class PuppetCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.mesh', <String, Object?>{
-    'layer': layer,
-    'mesh': mesh,
-    'density': density,
-    'expansion': expansion,
-    'triangles': triangles,
-    'showMesh': showMesh,
-    'time': time,
-    'merge': merge,
+    PuppetMeshKeys.layer: layer,
+    PuppetMeshKeys.mesh: mesh,
+    PuppetMeshKeys.density: density,
+    PuppetMeshKeys.expansion: expansion,
+    PuppetMeshKeys.triangles: triangles,
+    PuppetMeshKeys.showMesh: showMesh,
+    PuppetMeshKeys.time: time,
+    PuppetMeshKeys.merge: merge,
   }, extra: extra);
 
   /// Move Puppet Pin.
@@ -306,14 +307,14 @@ final class PuppetCommands {
     _engine,
     'puppet.movePin',
     <String, Object?>{
-      'layer': layer,
-      'pin': pin,
-      'position': position,
-      'time': time,
-      'frame': frame,
-      'merge': merge,
-      'place': place,
-      'madeMesh': madeMesh,
+      PuppetMovePinKeys.layer: layer,
+      PuppetMovePinKeys.pin: pin,
+      PuppetMovePinKeys.position: position,
+      PuppetMovePinKeys.time: time,
+      PuppetMovePinKeys.frame: frame,
+      PuppetMovePinKeys.merge: merge,
+      PuppetMovePinKeys.place: place,
+      PuppetMovePinKeys.madeMesh: madeMesh,
     },
     extra: extra,
   );
@@ -343,14 +344,14 @@ final class PuppetCommands {
     Object? madeMesh,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.movePin', <String, Object?>{
-    'layer': layer,
-    'pin': pin,
-    'position': position,
-    'time': time,
-    'frame': frame,
-    'merge': merge,
-    'place': place,
-    'madeMesh': madeMesh,
+    PuppetMovePinKeys.layer: layer,
+    PuppetMovePinKeys.pin: pin,
+    PuppetMovePinKeys.position: position,
+    PuppetMovePinKeys.time: time,
+    PuppetMovePinKeys.frame: frame,
+    PuppetMovePinKeys.merge: merge,
+    PuppetMovePinKeys.place: place,
+    PuppetMovePinKeys.madeMesh: madeMesh,
   }, extra: extra);
 
   /// Record Options.
@@ -374,10 +375,10 @@ final class PuppetCommands {
     _engine,
     'puppet.recordOptions',
     <String, Object?>{
-      'speed': speed,
-      'smoothing': smoothing,
-      'useDraftDeformation': useDraftDeformation,
-      'showMesh': showMesh,
+      PuppetRecordOptionsKeys.speed: speed,
+      PuppetRecordOptionsKeys.smoothing: smoothing,
+      PuppetRecordOptionsKeys.useDraftDeformation: useDraftDeformation,
+      PuppetRecordOptionsKeys.showMesh: showMesh,
     },
     extra: extra,
   );
@@ -399,10 +400,10 @@ final class PuppetCommands {
     Object? showMesh,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.recordOptions', <String, Object?>{
-    'speed': speed,
-    'smoothing': smoothing,
-    'useDraftDeformation': useDraftDeformation,
-    'showMesh': showMesh,
+    PuppetRecordOptionsKeys.speed: speed,
+    PuppetRecordOptionsKeys.smoothing: smoothing,
+    PuppetRecordOptionsKeys.useDraftDeformation: useDraftDeformation,
+    PuppetRecordOptionsKeys.showMesh: showMesh,
   }, extra: extra);
 
   /// Record Puppet Pin.
@@ -432,13 +433,13 @@ final class PuppetCommands {
     _engine,
     'puppet.recordPin',
     <String, Object?>{
-      'layer': layer,
-      'pin': pin,
-      'samples': samples,
-      'pins': pins,
-      'start': start,
-      'speed': speed,
-      'smoothing': smoothing,
+      PuppetRecordPinKeys.layer: layer,
+      PuppetRecordPinKeys.pin: pin,
+      PuppetRecordPinKeys.samples: samples,
+      PuppetRecordPinKeys.pins: pins,
+      PuppetRecordPinKeys.start: start,
+      PuppetRecordPinKeys.speed: speed,
+      PuppetRecordPinKeys.smoothing: smoothing,
     },
     extra: extra,
   );
@@ -466,13 +467,13 @@ final class PuppetCommands {
     Object? smoothing,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.recordPin', <String, Object?>{
-    'layer': layer,
-    'pin': pin,
-    'samples': samples,
-    'pins': pins,
-    'start': start,
-    'speed': speed,
-    'smoothing': smoothing,
+    PuppetRecordPinKeys.layer: layer,
+    PuppetRecordPinKeys.pin: pin,
+    PuppetRecordPinKeys.samples: samples,
+    PuppetRecordPinKeys.pins: pins,
+    PuppetRecordPinKeys.start: start,
+    PuppetRecordPinKeys.speed: speed,
+    PuppetRecordPinKeys.smoothing: smoothing,
   }, extra: extra);
 
   /// Delete Puppet Pin.
@@ -493,7 +494,11 @@ final class PuppetCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'puppet.removePin',
-    <String, Object?>{'layer': layer, 'pin': pin, 'pins': pins},
+    <String, Object?>{
+      PuppetRemovePinKeys.layer: layer,
+      PuppetRemovePinKeys.pin: pin,
+      PuppetRemovePinKeys.pins: pins,
+    },
     extra: extra,
   );
 
@@ -512,9 +517,9 @@ final class PuppetCommands {
     Object? pins,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.removePin', <String, Object?>{
-    'layer': layer,
-    'pin': pin,
-    'pins': pins,
+    PuppetRemovePinKeys.layer: layer,
+    PuppetRemovePinKeys.pin: pin,
+    PuppetRemovePinKeys.pins: pins,
   }, extra: extra);
 
   /// Select Puppet Pins.
@@ -538,10 +543,10 @@ final class PuppetCommands {
     _engine,
     'puppet.selectPins',
     <String, Object?>{
-      'layer': layer,
-      'pins': pins,
-      'add': add,
-      'toggle': toggle,
+      PuppetSelectPinsKeys.layer: layer,
+      PuppetSelectPinsKeys.pins: pins,
+      PuppetSelectPinsKeys.add: add,
+      PuppetSelectPinsKeys.toggle: toggle,
     },
     extra: extra,
   );
@@ -563,10 +568,10 @@ final class PuppetCommands {
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.selectPins', <String, Object?>{
-    'layer': layer,
-    'pins': pins,
-    'add': add,
-    'toggle': toggle,
+    PuppetSelectPinsKeys.layer: layer,
+    PuppetSelectPinsKeys.pins: pins,
+    PuppetSelectPinsKeys.add: add,
+    PuppetSelectPinsKeys.toggle: toggle,
   }, extra: extra);
 
   /// Edit Puppet Pin.
@@ -602,17 +607,17 @@ final class PuppetCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'puppet.setPin', <String, Object?>{
-        'layer': layer,
-        'pin': pin,
-        'position': position,
-        'scale': scale,
-        'rotation': rotation,
-        'amount': amount,
-        'extent': extent,
-        'inFront': inFront,
-        'time': time,
-        'frame': frame,
-        'merge': merge,
+        PuppetSetPinKeys.layer: layer,
+        PuppetSetPinKeys.pin: pin,
+        PuppetSetPinKeys.position: position,
+        PuppetSetPinKeys.scale: scale,
+        PuppetSetPinKeys.rotation: rotation,
+        PuppetSetPinKeys.amount: amount,
+        PuppetSetPinKeys.extent: extent,
+        PuppetSetPinKeys.inFront: inFront,
+        PuppetSetPinKeys.time: time,
+        PuppetSetPinKeys.frame: frame,
+        PuppetSetPinKeys.merge: merge,
       }, extra: extra);
 
   /// Edit Puppet Pin. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -646,17 +651,17 @@ final class PuppetCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('puppet.setPin', <String, Object?>{
-    'layer': layer,
-    'pin': pin,
-    'position': position,
-    'scale': scale,
-    'rotation': rotation,
-    'amount': amount,
-    'extent': extent,
-    'inFront': inFront,
-    'time': time,
-    'frame': frame,
-    'merge': merge,
+    PuppetSetPinKeys.layer: layer,
+    PuppetSetPinKeys.pin: pin,
+    PuppetSetPinKeys.position: position,
+    PuppetSetPinKeys.scale: scale,
+    PuppetSetPinKeys.rotation: rotation,
+    PuppetSetPinKeys.amount: amount,
+    PuppetSetPinKeys.extent: extent,
+    PuppetSetPinKeys.inFront: inFront,
+    PuppetSetPinKeys.time: time,
+    PuppetSetPinKeys.frame: frame,
+    PuppetSetPinKeys.merge: merge,
   }, extra: extra);
 }
 

@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `layer.style` commands.
 final class LayerStyleCommands {
@@ -33,10 +34,10 @@ final class LayerStyleCommands {
     _engine,
     'layer.style.add',
     <String, Object?>{
-      'style': style,
-      'or': or,
-      'layers': layers,
-      'merge': merge,
+      LayerStyleAddKeys.style: style,
+      LayerStyleAddKeys.or: or,
+      LayerStyleAddKeys.layers: layers,
+      LayerStyleAddKeys.merge: merge,
     },
     extra: extra,
   );
@@ -58,10 +59,10 @@ final class LayerStyleCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.add', <String, Object?>{
-    'style': style,
-    'or': or,
-    'layers': layers,
-    'merge': merge,
+    LayerStyleAddKeys.style: style,
+    LayerStyleAddKeys.or: or,
+    LayerStyleAddKeys.layers: layers,
+    LayerStyleAddKeys.merge: merge,
   }, extra: extra);
 
   /// Bevel and Emboss.
@@ -78,7 +79,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.bevelEmboss',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleBevelEmbossKeys.layers: layers},
     extra: extra,
   );
 
@@ -93,7 +94,7 @@ final class LayerStyleCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.bevelEmboss', <String, Object?>{
-    'layers': layers,
+    LayerStyleBevelEmbossKeys.layers: layers,
   }, extra: extra);
 
   /// Color Overlay.
@@ -110,7 +111,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.colorOverlay',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleColorOverlayKeys.layers: layers},
     extra: extra,
   );
 
@@ -126,7 +127,7 @@ final class LayerStyleCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'layer.style.colorOverlay',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleColorOverlayKeys.layers: layers},
     extra: extra,
   );
 
@@ -144,7 +145,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.convertToEditable',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleConvertToEditableKeys.layers: layers},
     extra: extra,
   );
 
@@ -160,7 +161,7 @@ final class LayerStyleCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'layer.style.convertToEditable',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleConvertToEditableKeys.layers: layers},
     extra: extra,
   );
 
@@ -178,7 +179,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.dropShadow',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleDropShadowKeys.layers: layers},
     extra: extra,
   );
 
@@ -193,7 +194,7 @@ final class LayerStyleCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.dropShadow', <String, Object?>{
-    'layers': layers,
+    LayerStyleDropShadowKeys.layers: layers,
   }, extra: extra);
 
   /// Global Light.
@@ -217,10 +218,10 @@ final class LayerStyleCommands {
     _engine,
     'layer.style.globalLight',
     <String, Object?>{
-      'comp': comp,
-      'angle': angle,
-      'altitude': altitude,
-      'time': time,
+      LayerStyleGlobalLightKeys.comp: comp,
+      LayerStyleGlobalLightKeys.angle: angle,
+      LayerStyleGlobalLightKeys.altitude: altitude,
+      LayerStyleGlobalLightKeys.time: time,
     },
     extra: extra,
   );
@@ -242,10 +243,10 @@ final class LayerStyleCommands {
     num? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.globalLight', <String, Object?>{
-    'comp': comp,
-    'angle': angle,
-    'altitude': altitude,
-    'time': time,
+    LayerStyleGlobalLightKeys.comp: comp,
+    LayerStyleGlobalLightKeys.angle: angle,
+    LayerStyleGlobalLightKeys.altitude: altitude,
+    LayerStyleGlobalLightKeys.time: time,
   }, extra: extra);
 
   /// Gradient Overlay.
@@ -262,7 +263,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.gradientOverlay',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleGradientOverlayKeys.layers: layers},
     extra: extra,
   );
 
@@ -278,7 +279,7 @@ final class LayerStyleCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'layer.style.gradientOverlay',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleGradientOverlayKeys.layers: layers},
     extra: extra,
   );
 
@@ -296,7 +297,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.innerGlow',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleInnerGlowKeys.layers: layers},
     extra: extra,
   );
 
@@ -311,7 +312,7 @@ final class LayerStyleCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.innerGlow', <String, Object?>{
-    'layers': layers,
+    LayerStyleInnerGlowKeys.layers: layers,
   }, extra: extra);
 
   /// Inner Shadow.
@@ -328,7 +329,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.innerShadow',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleInnerShadowKeys.layers: layers},
     extra: extra,
   );
 
@@ -343,7 +344,7 @@ final class LayerStyleCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.innerShadow', <String, Object?>{
-    'layers': layers,
+    LayerStyleInnerShadowKeys.layers: layers,
   }, extra: extra);
 
   /// List Layer Styles.
@@ -360,7 +361,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.list',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{LayerStyleListKeys.layer: layer},
     extra: extra,
   );
 
@@ -375,7 +376,7 @@ final class LayerStyleCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.list', <String, Object?>{
-    'layer': layer,
+    LayerStyleListKeys.layer: layer,
   }, extra: extra);
 
   /// Layer Style Options.
@@ -394,7 +395,10 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.options',
-    <String, Object?>{'layer': layer, 'style': style},
+    <String, Object?>{
+      LayerStyleOptionsKeys.layer: layer,
+      LayerStyleOptionsKeys.style: style,
+    },
     extra: extra,
   );
 
@@ -411,8 +415,8 @@ final class LayerStyleCommands {
     Object? style,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.options', <String, Object?>{
-    'layer': layer,
-    'style': style,
+    LayerStyleOptionsKeys.layer: layer,
+    LayerStyleOptionsKeys.style: style,
   }, extra: extra);
 
   /// Outer Glow.
@@ -429,7 +433,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.outerGlow',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleOuterGlowKeys.layers: layers},
     extra: extra,
   );
 
@@ -444,7 +448,7 @@ final class LayerStyleCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.outerGlow', <String, Object?>{
-    'layers': layers,
+    LayerStyleOuterGlowKeys.layers: layers,
   }, extra: extra);
 
   /// Remove Layer Style.
@@ -463,7 +467,10 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.remove',
-    <String, Object?>{'layer': layer, 'style': style},
+    <String, Object?>{
+      LayerStyleRemoveKeys.layer: layer,
+      LayerStyleRemoveKeys.style: style,
+    },
     extra: extra,
   );
 
@@ -480,8 +487,8 @@ final class LayerStyleCommands {
     required Object style,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.remove', <String, Object?>{
-    'layer': layer,
-    'style': style,
+    LayerStyleRemoveKeys.layer: layer,
+    LayerStyleRemoveKeys.style: style,
   }, extra: extra);
 
   /// Remove All.
@@ -498,7 +505,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.removeAll',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleRemoveAllKeys.layers: layers},
     extra: extra,
   );
 
@@ -513,7 +520,7 @@ final class LayerStyleCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.removeAll', <String, Object?>{
-    'layers': layers,
+    LayerStyleRemoveAllKeys.layers: layers,
   }, extra: extra);
 
   /// Satin.
@@ -530,7 +537,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.satin',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleSatinKeys.layers: layers},
     extra: extra,
   );
 
@@ -545,7 +552,7 @@ final class LayerStyleCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.satin', <String, Object?>{
-    'layers': layers,
+    LayerStyleSatinKeys.layers: layers,
   }, extra: extra);
 
   /// Show All.
@@ -562,7 +569,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.showAll',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleShowAllKeys.layers: layers},
     extra: extra,
   );
 
@@ -577,7 +584,7 @@ final class LayerStyleCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.showAll', <String, Object?>{
-    'layers': layers,
+    LayerStyleShowAllKeys.layers: layers,
   }, extra: extra);
 
   /// Stroke.
@@ -594,7 +601,7 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.stroke',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{LayerStyleStrokeKeys.layers: layers},
     extra: extra,
   );
 
@@ -609,7 +616,7 @@ final class LayerStyleCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.stroke', <String, Object?>{
-    'layers': layers,
+    LayerStyleStrokeKeys.layers: layers,
   }, extra: extra);
 
   /// Toggle Layer Style.
@@ -630,7 +637,11 @@ final class LayerStyleCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.style.toggle',
-    <String, Object?>{'layer': layer, 'style': style, 'value': value},
+    <String, Object?>{
+      LayerStyleToggleKeys.layer: layer,
+      LayerStyleToggleKeys.style: style,
+      LayerStyleToggleKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -649,8 +660,8 @@ final class LayerStyleCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.style.toggle', <String, Object?>{
-    'layer': layer,
-    'style': style,
-    'value': value,
+    LayerStyleToggleKeys.layer: layer,
+    LayerStyleToggleKeys.style: style,
+    LayerStyleToggleKeys.value: value,
   }, extra: extra);
 }

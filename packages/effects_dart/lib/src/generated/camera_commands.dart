@@ -7,6 +7,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `camera` commands.
 final class CameraCommands {
@@ -33,7 +34,11 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.analyze',
-    <String, Object?>{'layer': layer, 'effect': effect, 'wait': wait},
+    <String, Object?>{
+      CameraAnalyzeKeys.layer: layer,
+      CameraAnalyzeKeys.effect: effect,
+      CameraAnalyzeKeys.wait: wait,
+    },
     extra: extra,
   );
 
@@ -52,9 +57,9 @@ final class CameraCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.analyze', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'wait': wait,
+    CameraAnalyzeKeys.layer: layer,
+    CameraAnalyzeKeys.effect: effect,
+    CameraAnalyzeKeys.wait: wait,
   }, extra: extra);
 
   /// Cancel.
@@ -100,12 +105,11 @@ final class CameraCommands {
     Object? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'camera.create',
-    <String, Object?>{'layer': layer, 'effect': effect},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'camera.create', <String, Object?>{
+        CameraCreateKeys.layer: layer,
+        CameraCreateKeys.effect: effect,
+      }, extra: extra);
 
   /// Create Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -120,8 +124,8 @@ final class CameraCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.create', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    CameraCreateKeys.layer: layer,
+    CameraCreateKeys.effect: effect,
   }, extra: extra);
 
   /// Create from Camera Solve.
@@ -149,12 +153,12 @@ final class CameraCommands {
     _engine,
     'camera.createFromSolve',
     <String, Object?>{
-      'kind': kind,
-      'points': points,
-      'target': target,
-      'multiple': multiple,
-      'layer': layer,
-      'effect': effect,
+      CameraCreateFromSolveKeys.kind: kind,
+      CameraCreateFromSolveKeys.points: points,
+      CameraCreateFromSolveKeys.target: target,
+      CameraCreateFromSolveKeys.multiple: multiple,
+      CameraCreateFromSolveKeys.layer: layer,
+      CameraCreateFromSolveKeys.effect: effect,
     },
     extra: extra,
   );
@@ -180,12 +184,12 @@ final class CameraCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.createFromSolve', <String, Object?>{
-    'kind': kind,
-    'points': points,
-    'target': target,
-    'multiple': multiple,
-    'layer': layer,
-    'effect': effect,
+    CameraCreateFromSolveKeys.kind: kind,
+    CameraCreateFromSolveKeys.points: points,
+    CameraCreateFromSolveKeys.target: target,
+    CameraCreateFromSolveKeys.multiple: multiple,
+    CameraCreateFromSolveKeys.layer: layer,
+    CameraCreateFromSolveKeys.effect: effect,
   }, extra: extra);
 
   /// Delete Selected Points.
@@ -209,10 +213,10 @@ final class CameraCommands {
     _engine,
     'camera.deletePoints',
     <String, Object?>{
-      'points': points,
-      'layer': layer,
-      'effect': effect,
-      'wait': wait,
+      CameraDeletePointsKeys.points: points,
+      CameraDeletePointsKeys.layer: layer,
+      CameraDeletePointsKeys.effect: effect,
+      CameraDeletePointsKeys.wait: wait,
     },
     extra: extra,
   );
@@ -234,10 +238,10 @@ final class CameraCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.deletePoints', <String, Object?>{
-    'points': points,
-    'layer': layer,
-    'effect': effect,
-    'wait': wait,
+    CameraDeletePointsKeys.points: points,
+    CameraDeletePointsKeys.layer: layer,
+    CameraDeletePointsKeys.effect: effect,
+    CameraDeletePointsKeys.wait: wait,
   }, extra: extra);
 
   /// Dolly Camera.
@@ -263,12 +267,12 @@ final class CameraCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'camera.dolly', <String, Object?>{
-        'amount': amount,
-        'mode': mode,
-        'cursor': cursor,
-        'point': point,
-        'layer': layer,
-        'merge': merge,
+        CameraDollyKeys.amount: amount,
+        CameraDollyKeys.mode: mode,
+        CameraDollyKeys.cursor: cursor,
+        CameraDollyKeys.point: point,
+        CameraDollyKeys.layer: layer,
+        CameraDollyKeys.merge: merge,
       }, extra: extra);
 
   /// Dolly Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -292,12 +296,12 @@ final class CameraCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.dolly', <String, Object?>{
-    'amount': amount,
-    'mode': mode,
-    'cursor': cursor,
-    'point': point,
-    'layer': layer,
-    'merge': merge,
+    CameraDollyKeys.amount: amount,
+    CameraDollyKeys.mode: mode,
+    CameraDollyKeys.cursor: cursor,
+    CameraDollyKeys.point: point,
+    CameraDollyKeys.layer: layer,
+    CameraDollyKeys.merge: merge,
   }, extra: extra);
 
   /// Export Scene to Blender.
@@ -329,14 +333,14 @@ final class CameraCommands {
     _engine,
     'camera.exportBlender',
     <String, Object?>{
-      'path': path,
-      'comp': comp,
-      'layer': layer,
-      'effect': effect,
-      'sensorWidth': sensorWidth,
-      'unitScale': unitScale,
-      'startFrame': startFrame,
-      'includePoints': includePoints,
+      CameraExportBlenderKeys.path: path,
+      CameraExportBlenderKeys.comp: comp,
+      CameraExportBlenderKeys.layer: layer,
+      CameraExportBlenderKeys.effect: effect,
+      CameraExportBlenderKeys.sensorWidth: sensorWidth,
+      CameraExportBlenderKeys.unitScale: unitScale,
+      CameraExportBlenderKeys.startFrame: startFrame,
+      CameraExportBlenderKeys.includePoints: includePoints,
     },
     extra: extra,
   );
@@ -366,14 +370,14 @@ final class CameraCommands {
     Object? includePoints,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.exportBlender', <String, Object?>{
-    'path': path,
-    'comp': comp,
-    'layer': layer,
-    'effect': effect,
-    'sensorWidth': sensorWidth,
-    'unitScale': unitScale,
-    'startFrame': startFrame,
-    'includePoints': includePoints,
+    CameraExportBlenderKeys.path: path,
+    CameraExportBlenderKeys.comp: comp,
+    CameraExportBlenderKeys.layer: layer,
+    CameraExportBlenderKeys.effect: effect,
+    CameraExportBlenderKeys.sensorWidth: sensorWidth,
+    CameraExportBlenderKeys.unitScale: unitScale,
+    CameraExportBlenderKeys.startFrame: startFrame,
+    CameraExportBlenderKeys.includePoints: includePoints,
   }, extra: extra);
 
   /// Create Cameras from 3D Model.
@@ -392,7 +396,10 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.fromModel',
-    <String, Object?>{'comp': comp, 'layers': layers},
+    <String, Object?>{
+      CameraFromModelKeys.comp: comp,
+      CameraFromModelKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -409,8 +416,8 @@ final class CameraCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.fromModel', <String, Object?>{
-    'comp': comp,
-    'layers': layers,
+    CameraFromModelKeys.comp: comp,
+    CameraFromModelKeys.layers: layers,
   }, extra: extra);
 
   /// Create Camera from 3D View.
@@ -427,7 +434,7 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.fromView',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{CameraFromViewKeys.comp: comp},
     extra: extra,
   );
 
@@ -442,7 +449,7 @@ final class CameraCommands {
     Object? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.fromView', <String, Object?>{
-    'comp': comp,
+    CameraFromViewKeys.comp: comp,
   }, extra: extra);
 
   /// Link Focus Distance to Layer.
@@ -463,7 +470,11 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.linkFocusToLayer',
-    <String, Object?>{'comp': comp, 'camera': camera, 'layer': layer},
+    <String, Object?>{
+      CameraLinkFocusToLayerKeys.comp: comp,
+      CameraLinkFocusToLayerKeys.camera: camera,
+      CameraLinkFocusToLayerKeys.layer: layer,
+    },
     extra: extra,
   );
 
@@ -482,9 +493,9 @@ final class CameraCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.linkFocusToLayer', <String, Object?>{
-    'comp': comp,
-    'camera': camera,
-    'layer': layer,
+    CameraLinkFocusToLayerKeys.comp: comp,
+    CameraLinkFocusToLayerKeys.camera: camera,
+    CameraLinkFocusToLayerKeys.layer: layer,
   }, extra: extra);
 
   /// Link Focus Distance to Point of Interest.
@@ -503,7 +514,10 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.linkFocusToPoi',
-    <String, Object?>{'comp': comp, 'camera': camera},
+    <String, Object?>{
+      CameraLinkFocusToPoiKeys.comp: comp,
+      CameraLinkFocusToPoiKeys.camera: camera,
+    },
     extra: extra,
   );
 
@@ -520,8 +534,8 @@ final class CameraCommands {
     Object? camera,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.linkFocusToPoi', <String, Object?>{
-    'comp': comp,
-    'camera': camera,
+    CameraLinkFocusToPoiKeys.comp: comp,
+    CameraLinkFocusToPoiKeys.camera: camera,
   }, extra: extra);
 
   /// Orbit Camera.
@@ -553,15 +567,15 @@ final class CameraCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'camera.orbit', <String, Object?>{
-        'yaw': yaw,
-        'dx': dx,
-        'pitch': pitch,
-        'dy': dy,
-        'mode': mode,
-        'cursor': cursor,
-        'point': point,
-        'layer': layer,
-        'merge': merge,
+        CameraOrbitKeys.yaw: yaw,
+        CameraOrbitKeys.dx: dx,
+        CameraOrbitKeys.pitch: pitch,
+        CameraOrbitKeys.dy: dy,
+        CameraOrbitKeys.mode: mode,
+        CameraOrbitKeys.cursor: cursor,
+        CameraOrbitKeys.point: point,
+        CameraOrbitKeys.layer: layer,
+        CameraOrbitKeys.merge: merge,
       }, extra: extra);
 
   /// Orbit Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -591,15 +605,15 @@ final class CameraCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.orbit', <String, Object?>{
-    'yaw': yaw,
-    'dx': dx,
-    'pitch': pitch,
-    'dy': dy,
-    'mode': mode,
-    'cursor': cursor,
-    'point': point,
-    'layer': layer,
-    'merge': merge,
+    CameraOrbitKeys.yaw: yaw,
+    CameraOrbitKeys.dx: dx,
+    CameraOrbitKeys.pitch: pitch,
+    CameraOrbitKeys.dy: dy,
+    CameraOrbitKeys.mode: mode,
+    CameraOrbitKeys.cursor: cursor,
+    CameraOrbitKeys.point: point,
+    CameraOrbitKeys.layer: layer,
+    CameraOrbitKeys.merge: merge,
   }, extra: extra);
 
   /// Create Orbit Null.
@@ -618,7 +632,10 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.orbitNull',
-    <String, Object?>{'comp': comp, 'layer': layer},
+    <String, Object?>{
+      CameraOrbitNullKeys.comp: comp,
+      CameraOrbitNullKeys.layer: layer,
+    },
     extra: extra,
   );
 
@@ -635,8 +652,8 @@ final class CameraCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.orbitNull', <String, Object?>{
-    'comp': comp,
-    'layer': layer,
+    CameraOrbitNullKeys.comp: comp,
+    CameraOrbitNullKeys.layer: layer,
   }, extra: extra);
 
   /// Pan Camera.
@@ -663,13 +680,13 @@ final class CameraCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'camera.pan', <String, Object?>{
-    'dx': dx,
-    'dy': dy,
-    'mode': mode,
-    'cursor': cursor,
-    'point': point,
-    'layer': layer,
-    'merge': merge,
+    CameraPanKeys.dx: dx,
+    CameraPanKeys.dy: dy,
+    CameraPanKeys.mode: mode,
+    CameraPanKeys.cursor: cursor,
+    CameraPanKeys.point: point,
+    CameraPanKeys.layer: layer,
+    CameraPanKeys.merge: merge,
   }, extra: extra);
 
   /// Pan Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -695,13 +712,13 @@ final class CameraCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.pan', <String, Object?>{
-    'dx': dx,
-    'dy': dy,
-    'mode': mode,
-    'cursor': cursor,
-    'point': point,
-    'layer': layer,
-    'merge': merge,
+    CameraPanKeys.dx: dx,
+    CameraPanKeys.dy: dy,
+    CameraPanKeys.mode: mode,
+    CameraPanKeys.cursor: cursor,
+    CameraPanKeys.point: point,
+    CameraPanKeys.layer: layer,
+    CameraPanKeys.merge: merge,
   }, extra: extra);
 
   /// 3D Camera Tracker Points.
@@ -719,12 +736,12 @@ final class CameraCommands {
     Object? effect,
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'camera.points',
-    <String, Object?>{'layer': layer, 'effect': effect, 'time': time},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'camera.points', <String, Object?>{
+        CameraPointsKeys.layer: layer,
+        CameraPointsKeys.effect: effect,
+        CameraPointsKeys.time: time,
+      }, extra: extra);
 
   /// 3D Camera Tracker Points. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -741,9 +758,9 @@ final class CameraCommands {
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.points', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'time': time,
+    CameraPointsKeys.layer: layer,
+    CameraPointsKeys.effect: effect,
+    CameraPointsKeys.time: time,
   }, extra: extra);
 
   /// Select Track Points.
@@ -764,7 +781,11 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.selectPoints',
-    <String, Object?>{'points': points, 'add': add, 'toggle': toggle},
+    <String, Object?>{
+      CameraSelectPointsKeys.points: points,
+      CameraSelectPointsKeys.add: add,
+      CameraSelectPointsKeys.toggle: toggle,
+    },
     extra: extra,
   );
 
@@ -783,9 +804,9 @@ final class CameraCommands {
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.selectPoints', <String, Object?>{
-    'points': points,
-    'add': add,
-    'toggle': toggle,
+    CameraSelectPointsKeys.points: points,
+    CameraSelectPointsKeys.add: add,
+    CameraSelectPointsKeys.toggle: toggle,
   }, extra: extra);
 
   /// Set Focus Distance to Layer.
@@ -806,7 +827,11 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.setFocusToLayer',
-    <String, Object?>{'comp': comp, 'camera': camera, 'layer': layer},
+    <String, Object?>{
+      CameraSetFocusToLayerKeys.comp: comp,
+      CameraSetFocusToLayerKeys.camera: camera,
+      CameraSetFocusToLayerKeys.layer: layer,
+    },
     extra: extra,
   );
 
@@ -825,9 +850,9 @@ final class CameraCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.setFocusToLayer', <String, Object?>{
-    'comp': comp,
-    'camera': camera,
-    'layer': layer,
+    CameraSetFocusToLayerKeys.comp: comp,
+    CameraSetFocusToLayerKeys.camera: camera,
+    CameraSetFocusToLayerKeys.layer: layer,
   }, extra: extra);
 
   /// Set Ground Plane and Origin.
@@ -848,7 +873,11 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.setGroundPlane',
-    <String, Object?>{'points': points, 'layer': layer, 'effect': effect},
+    <String, Object?>{
+      CameraSetGroundPlaneKeys.points: points,
+      CameraSetGroundPlaneKeys.layer: layer,
+      CameraSetGroundPlaneKeys.effect: effect,
+    },
     extra: extra,
   );
 
@@ -867,9 +896,9 @@ final class CameraCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.setGroundPlane', <String, Object?>{
-    'points': points,
-    'layer': layer,
-    'effect': effect,
+    CameraSetGroundPlaneKeys.points: points,
+    CameraSetGroundPlaneKeys.layer: layer,
+    CameraSetGroundPlaneKeys.effect: effect,
   }, extra: extra);
 
   /// 3D Camera Tracker Status.
@@ -888,7 +917,10 @@ final class CameraCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'camera.solveStatus',
-    <String, Object?>{'layer': layer, 'effect': effect},
+    <String, Object?>{
+      CameraSolveStatusKeys.layer: layer,
+      CameraSolveStatusKeys.effect: effect,
+    },
     extra: extra,
   );
 
@@ -905,8 +937,8 @@ final class CameraCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.solveStatus', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    CameraSolveStatusKeys.layer: layer,
+    CameraSolveStatusKeys.effect: effect,
   }, extra: extra);
 
   /// Create Stereo 3D Rig.
@@ -936,13 +968,13 @@ final class CameraCommands {
     _engine,
     'camera.stereoRig',
     <String, Object?>{
-      'comp': comp,
-      'configuration': configuration,
-      'sceneDepth': sceneDepth,
-      'convergence': convergence,
-      'convergenceOf': convergenceOf,
-      'zOffset': zOffset,
-      'view3d': view3d,
+      CameraStereoRigKeys.comp: comp,
+      CameraStereoRigKeys.configuration: configuration,
+      CameraStereoRigKeys.sceneDepth: sceneDepth,
+      CameraStereoRigKeys.convergence: convergence,
+      CameraStereoRigKeys.convergenceOf: convergenceOf,
+      CameraStereoRigKeys.zOffset: zOffset,
+      CameraStereoRigKeys.view3d: view3d,
     },
     extra: extra,
   );
@@ -970,13 +1002,13 @@ final class CameraCommands {
     Object? view3d,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.stereoRig', <String, Object?>{
-    'comp': comp,
-    'configuration': configuration,
-    'sceneDepth': sceneDepth,
-    'convergence': convergence,
-    'convergenceOf': convergenceOf,
-    'zOffset': zOffset,
-    'view3d': view3d,
+    CameraStereoRigKeys.comp: comp,
+    CameraStereoRigKeys.configuration: configuration,
+    CameraStereoRigKeys.sceneDepth: sceneDepth,
+    CameraStereoRigKeys.convergence: convergence,
+    CameraStereoRigKeys.convergenceOf: convergenceOf,
+    CameraStereoRigKeys.zOffset: zOffset,
+    CameraStereoRigKeys.view3d: view3d,
   }, extra: extra);
 }
 

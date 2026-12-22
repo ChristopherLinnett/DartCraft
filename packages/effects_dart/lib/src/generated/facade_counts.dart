@@ -15,6 +15,9 @@ abstract final class FacadeCounts {
   /// The number of open enum types the facade declares.
   static const int enums = 183;
 
+  /// The number of commands whose keys `command_keys.dart` holds, a class of them for each command that takes a key.
+  static const int keyClasses = 590;
+
   /// The number of the engine's tools named in `EngineTools`.
   static const int tools = 37;
 

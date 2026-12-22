@@ -17,6 +17,7 @@ import '../support/recorded_engine.dart';
 import '../support/recorded_session.dart';
 import '../support/recording_transport.dart';
 import '../support/reply_changes.dart';
+import '../support/sent_params.dart';
 
 /// The recording's composition and its layers, from the top one down: C, B, A.
 const int main_ = 1;
@@ -109,9 +110,9 @@ final class Rig {
   }
 
   /// The parameters of the commands the session answered, in order.
-  List<Map<String, Object?>> get sent => <Map<String, Object?>>[
+  List<SentParams> get sent => <SentParams>[
     for (final Answered one in session.answered)
-      one.params! as Map<String, Object?>,
+      SentParams(one.params! as Map<String, Object?>),
   ];
 }
 
@@ -132,12 +133,12 @@ enum Dragged {
 /// the undo step the first of [sent] carries and the recordings' composition named as a
 /// controller names it: what one drag sends, with no key of the engine's written here.
 Future<void> expectDragSent(
-  List<Map<String, Object?>> sent,
+  List<SentParams> sent,
   Dragged dragged, {
   required List<int> layers,
   required List<double> amounts,
 }) async {
-  final String undoStep = await undoStepOf(sent.first);
+  final String undoStep = undoStepOf(EngineCommandIds.layerTiming, sent.first);
   await expectMadeBy(sent, (
     EffectsEngine engine,
     Map<String, Object?> Function(int composition) inComposition,
@@ -358,7 +359,10 @@ void main() {
         layers: <int>[a, b],
         amounts: <double>[6 / 30, 9 / 30, 7 / 30],
       );
-      expect(await undoStepOf(rig.sent.first), startsWith('effects_dart.'));
+      expect(
+        undoStepOf(EngineCommandIds.layerTiming, rig.sent.first),
+        startsWith('effects_dart.'),
+      );
       await rig.undoRestores(before);
       expect(jsonDecode(rig.session.answered.last.line.text), <String, Object?>{
         'steps': 1,
@@ -444,8 +448,8 @@ void main() {
           h.transport,
           another.transport,
         ])
-          for (final Map<String, Object?> params in commandParams(transport))
-            await undoStepOf(params),
+          for (final SentParams params in commandParams(transport))
+            undoStepOf(EngineCommandIds.layerTiming, params),
       ];
       expect(keys, hasLength(5));
       expect(keys.toSet(), hasLength(5));

@@ -1,12 +1,14 @@
 import 'dart:convert';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/recording_transport.dart';
+import 'support/sent_params.dart';
 
 /// The one command [transport] was sent: its parameters, as the JSON an encoder wrote.
-Map<String, Object?> sentParams(RecordingTransport transport) =>
+SentParams sentParams(RecordingTransport transport) =>
     commandParams(transport).single;
 
 void main() {
@@ -35,23 +37,23 @@ void main() {
     test('writes jsonNull as null for a required key', () async {
       await engine.prop.set_(layer: 4, path: 'a/b', value: jsonNull);
       expect(sentParams(transport), <String, Object?>{
-        'layer': 4,
-        'path': 'a/b',
-        'value': null,
+        PropSetKeys.layer: 4,
+        PropSetKeys.path: 'a/b',
+        PropSetKeys.value: null,
       });
     });
 
     test('writes jsonNull as null for an optional key', () async {
       await engine.prop.addKey(layer: 4, value: jsonNull);
       expect(sentParams(transport), <String, Object?>{
-        'layer': 4,
-        'value': null,
+        PropAddKeyKeys.layer: 4,
+        PropAddKeyKeys.value: null,
       });
     });
 
     test('leaves out an optional key that is Dart null', () async {
       await engine.prop.addKey(layer: 4, value: null);
-      expect(sentParams(transport), <String, Object?>{'layer': 4});
+      expect(sentParams(transport), <String, Object?>{PropAddKeyKeys.layer: 4});
     });
 
     test('writes every other value as it was, a falsy one too', () async {
@@ -67,11 +69,11 @@ void main() {
         transport.requests.clear();
         await engine.prop.set_(layer: 4, path: 'a/b', value: value);
         expect(
-          sentParams(transport)['value'],
+          sentParams(transport)[PropSetKeys.value],
           jsonDecode(jsonEncode(value)),
           reason: '$value',
         );
-        expect(sentParams(transport), contains('value'));
+        expect(sentParams(transport), contains(PropSetKeys.value));
       }
     });
 
@@ -85,17 +87,19 @@ void main() {
     test('lets a typed jsonNull replace an extra key', () async {
       await engine.prop.addKey(
         value: jsonNull,
-        extra: <String, Object?>{'value': 3},
+        extra: <String, Object?>{PropAddKeyKeys.value: 3},
       );
-      expect(sentParams(transport), <String, Object?>{'value': null});
+      expect(sentParams(transport), <String, Object?>{
+        PropAddKeyKeys.value: null,
+      });
     });
 
     test('keeps an extra key a typed Dart null leaves out', () async {
       await engine.prop.addKey(
         value: null,
-        extra: <String, Object?>{'value': 3},
+        extra: <String, Object?>{PropAddKeyKeys.value: 3},
       );
-      expect(sentParams(transport), <String, Object?>{'value': 3});
+      expect(sentParams(transport), <String, Object?>{PropAddKeyKeys.value: 3});
     });
   });
 

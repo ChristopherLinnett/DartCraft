@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `face.model` commands.
 final class FaceModelCommands {
@@ -30,7 +31,11 @@ final class FaceModelCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'face.model.install',
-    <String, Object?>{'path': path, 'id': id, 'wait': wait},
+    <String, Object?>{
+      FaceModelInstallKeys.path: path,
+      FaceModelInstallKeys.id: id,
+      FaceModelInstallKeys.wait: wait,
+    },
     extra: extra,
   );
 
@@ -49,9 +54,9 @@ final class FaceModelCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('face.model.install', <String, Object?>{
-    'path': path,
-    'id': id,
-    'wait': wait,
+    FaceModelInstallKeys.path: path,
+    FaceModelInstallKeys.id: id,
+    FaceModelInstallKeys.wait: wait,
   }, extra: extra);
 
   /// Remove Face Tracking Model.
@@ -68,7 +73,7 @@ final class FaceModelCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'face.model.remove',
-    <String, Object?>{'id': id},
+    <String, Object?>{FaceModelRemoveKeys.id: id},
     extra: extra,
   );
 
@@ -83,7 +88,7 @@ final class FaceModelCommands {
     required Object id,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('face.model.remove', <String, Object?>{
-    'id': id,
+    FaceModelRemoveKeys.id: id,
   }, extra: extra);
 
   /// Use Face Tracking Model.
@@ -102,7 +107,10 @@ final class FaceModelCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'face.model.select',
-    <String, Object?>{'id': id, 'wait': wait},
+    <String, Object?>{
+      FaceModelSelectKeys.id: id,
+      FaceModelSelectKeys.wait: wait,
+    },
     extra: extra,
   );
 
@@ -119,7 +127,7 @@ final class FaceModelCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('face.model.select', <String, Object?>{
-    'id': id,
-    'wait': wait,
+    FaceModelSelectKeys.id: id,
+    FaceModelSelectKeys.wait: wait,
   }, extra: extra);
 }

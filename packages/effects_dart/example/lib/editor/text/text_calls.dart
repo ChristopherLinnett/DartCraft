@@ -93,7 +93,9 @@ Future<void> addTextLayer(EffectsDocument document) async {
 /// step takes it among its extra keys, as a call would.
 final List<RunStep> firstTextSteps = <RunStep>[
   CompCommands.newStep(name: firstCompositionName),
-  LayerCommands.newTextStep(extra: <String, Object?>{'comp': r'$1.comp'}),
+  LayerCommands.newTextStep(
+    extra: <String, Object?>{EffectsEngine.compositionKey: r'$1.comp'},
+  ),
 ];
 
 /// Makes [text] the whole text of the layer [layer] of the composition [comp], whatever it holds,
@@ -130,7 +132,9 @@ Future<String?> writeText(
   await document.engine.layer.setText(
     layer: layer,
     text: text,
-    extra: <String, Object?>{'comp': ItemReference.id(comp)},
+    extra: <String, Object?>{
+      EffectsEngine.compositionKey: ItemReference.id(comp),
+    },
   );
   final DocumentSlice<LayerPropertiesState> tree = treeOf(
     document,

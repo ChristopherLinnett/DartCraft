@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `learn` commands.
 final class LearnCommands {
@@ -56,7 +57,7 @@ final class LearnCommands {
     required Object id,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'learn.start', <String, Object?>{
-    'id': id,
+    LearnStartKeys.id: id,
   }, extra: extra);
 
   /// Start Tutorial. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -70,7 +71,7 @@ final class LearnCommands {
     required Object id,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('learn.start', <String, Object?>{
-    'id': id,
+    LearnStartKeys.id: id,
   }, extra: extra);
 
   /// Tutorial State.
@@ -117,8 +118,8 @@ final class LearnCommands {
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'learn.step', <String, Object?>{
-    'action': action,
-    'index': index,
+    LearnStepKeys.action: action,
+    LearnStepKeys.index: index,
   }, extra: extra);
 
   /// Tutorial Step. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -134,8 +135,8 @@ final class LearnCommands {
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('learn.step', <String, Object?>{
-    'action': action,
-    'index': index,
+    LearnStepKeys.action: action,
+    LearnStepKeys.index: index,
   }, extra: extra);
 
   /// Close Tutorial.

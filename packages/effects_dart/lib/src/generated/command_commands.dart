@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `command` commands.
 final class CommandCommands {
@@ -26,7 +27,7 @@ final class CommandCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'command.describe',
-    <String, Object?>{'command': command},
+    <String, Object?>{CommandDescribeKeys.command: command},
     extra: extra,
   );
 
@@ -41,7 +42,7 @@ final class CommandCommands {
     required Object command,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('command.describe', <String, Object?>{
-    'command': command,
+    CommandDescribeKeys.command: command,
   }, extra: extra);
 
   /// List Commands.
@@ -61,9 +62,9 @@ final class CommandCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'command.list', <String, Object?>{
-        'filter': filter,
-        'enabledOnly': enabledOnly,
-        'schemas': schemas,
+        CommandListKeys.filter: filter,
+        CommandListKeys.enabledOnly: enabledOnly,
+        CommandListKeys.schemas: schemas,
       }, extra: extra);
 
   /// List Commands. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -81,9 +82,9 @@ final class CommandCommands {
     Object? schemas,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('command.list', <String, Object?>{
-    'filter': filter,
-    'enabledOnly': enabledOnly,
-    'schemas': schemas,
+    CommandListKeys.filter: filter,
+    CommandListKeys.enabledOnly: enabledOnly,
+    CommandListKeys.schemas: schemas,
   }, extra: extra);
 }
 

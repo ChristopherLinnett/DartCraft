@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `roto.model` commands.
 final class RotoModelCommands {
@@ -30,7 +31,11 @@ final class RotoModelCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'roto.model.install',
-    <String, Object?>{'path': path, 'id': id, 'wait': wait},
+    <String, Object?>{
+      RotoModelInstallKeys.path: path,
+      RotoModelInstallKeys.id: id,
+      RotoModelInstallKeys.wait: wait,
+    },
     extra: extra,
   );
 
@@ -49,9 +54,9 @@ final class RotoModelCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.model.install', <String, Object?>{
-    'path': path,
-    'id': id,
-    'wait': wait,
+    RotoModelInstallKeys.path: path,
+    RotoModelInstallKeys.id: id,
+    RotoModelInstallKeys.wait: wait,
   }, extra: extra);
 
   /// Remove Roto Brush Model.
@@ -68,7 +73,7 @@ final class RotoModelCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'roto.model.remove',
-    <String, Object?>{'id': id},
+    <String, Object?>{RotoModelRemoveKeys.id: id},
     extra: extra,
   );
 
@@ -83,7 +88,7 @@ final class RotoModelCommands {
     required Object id,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.model.remove', <String, Object?>{
-    'id': id,
+    RotoModelRemoveKeys.id: id,
   }, extra: extra);
 
   /// Use Roto Brush Model.
@@ -102,7 +107,10 @@ final class RotoModelCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'roto.model.select',
-    <String, Object?>{'id': id, 'wait': wait},
+    <String, Object?>{
+      RotoModelSelectKeys.id: id,
+      RotoModelSelectKeys.wait: wait,
+    },
     extra: extra,
   );
 
@@ -119,7 +127,7 @@ final class RotoModelCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('roto.model.select', <String, Object?>{
-    'id': id,
-    'wait': wait,
+    RotoModelSelectKeys.id: id,
+    RotoModelSelectKeys.wait: wait,
   }, extra: extra);
 }

@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `path` commands.
 final class PathCommands {
@@ -35,10 +36,10 @@ final class PathCommands {
     _engine,
     'path.convertToBezier',
     <String, Object?>{
-      'layer': layer,
-      'layers': layers,
-      'mask': mask,
-      'items': items,
+      PathConvertToBezierKeys.layer: layer,
+      PathConvertToBezierKeys.layers: layers,
+      PathConvertToBezierKeys.mask: mask,
+      PathConvertToBezierKeys.items: items,
     },
     extra: extra,
   );
@@ -60,10 +61,10 @@ final class PathCommands {
     Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('path.convertToBezier', <String, Object?>{
-    'layer': layer,
-    'layers': layers,
-    'mask': mask,
-    'items': items,
+    PathConvertToBezierKeys.layer: layer,
+    PathConvertToBezierKeys.layers: layers,
+    PathConvertToBezierKeys.mask: mask,
+    PathConvertToBezierKeys.items: items,
   }, extra: extra);
 
   /// Free Transform Points.
@@ -93,13 +94,13 @@ final class PathCommands {
     _engine,
     'path.freeTransform',
     <String, Object?>{
-      'layer': layer,
-      'mask': mask,
-      'scale': scale,
-      'rotation': rotation,
-      'offset': offset,
-      'anchor': anchor,
-      'merge': merge,
+      PathFreeTransformKeys.layer: layer,
+      PathFreeTransformKeys.mask: mask,
+      PathFreeTransformKeys.scale: scale,
+      PathFreeTransformKeys.rotation: rotation,
+      PathFreeTransformKeys.offset: offset,
+      PathFreeTransformKeys.anchor: anchor,
+      PathFreeTransformKeys.merge: merge,
     },
     extra: extra,
   );
@@ -127,13 +128,13 @@ final class PathCommands {
     String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('path.freeTransform', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'scale': scale,
-    'rotation': rotation,
-    'offset': offset,
-    'anchor': anchor,
-    'merge': merge,
+    PathFreeTransformKeys.layer: layer,
+    PathFreeTransformKeys.mask: mask,
+    PathFreeTransformKeys.scale: scale,
+    PathFreeTransformKeys.rotation: rotation,
+    PathFreeTransformKeys.offset: offset,
+    PathFreeTransformKeys.anchor: anchor,
+    PathFreeTransformKeys.merge: merge,
   }, extra: extra);
 
   /// Group Shapes.
@@ -152,7 +153,10 @@ final class PathCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'path.groupShapes',
-    <String, Object?>{'layer': layer, 'items': items},
+    <String, Object?>{
+      PathGroupShapesKeys.layer: layer,
+      PathGroupShapesKeys.items: items,
+    },
     extra: extra,
   );
 
@@ -169,8 +173,8 @@ final class PathCommands {
     Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('path.groupShapes', <String, Object?>{
-    'layer': layer,
-    'items': items,
+    PathGroupShapesKeys.layer: layer,
+    PathGroupShapesKeys.items: items,
   }, extra: extra);
 
   /// RotoBezier.
@@ -191,7 +195,11 @@ final class PathCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'path.rotoBezier',
-    <String, Object?>{'layer': layer, 'mask': mask, 'value': value},
+    <String, Object?>{
+      PathRotoBezierKeys.layer: layer,
+      PathRotoBezierKeys.mask: mask,
+      PathRotoBezierKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -210,9 +218,9 @@ final class PathCommands {
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('path.rotoBezier', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'value': value,
+    PathRotoBezierKeys.layer: layer,
+    PathRotoBezierKeys.mask: mask,
+    PathRotoBezierKeys.value: value,
   }, extra: extra);
 
   /// Set First Vertex.
@@ -233,7 +241,11 @@ final class PathCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'path.setFirstVertex',
-    <String, Object?>{'layer': layer, 'mask': mask, 'index': index},
+    <String, Object?>{
+      PathSetFirstVertexKeys.layer: layer,
+      PathSetFirstVertexKeys.mask: mask,
+      PathSetFirstVertexKeys.index: index,
+    },
     extra: extra,
   );
 
@@ -252,9 +264,9 @@ final class PathCommands {
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('path.setFirstVertex', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'index': index,
+    PathSetFirstVertexKeys.layer: layer,
+    PathSetFirstVertexKeys.mask: mask,
+    PathSetFirstVertexKeys.index: index,
   }, extra: extra);
 
   /// Closed.
@@ -303,7 +315,10 @@ final class PathCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'path.ungroupShapes',
-    <String, Object?>{'layer': layer, 'items': items},
+    <String, Object?>{
+      PathUngroupShapesKeys.layer: layer,
+      PathUngroupShapesKeys.items: items,
+    },
     extra: extra,
   );
 
@@ -320,8 +335,8 @@ final class PathCommands {
     Object? items,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('path.ungroupShapes', <String, Object?>{
-    'layer': layer,
-    'items': items,
+    PathUngroupShapesKeys.layer: layer,
+    PathUngroupShapesKeys.items: items,
   }, extra: extra);
 }
 

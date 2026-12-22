@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `render` commands.
 final class RenderCommands {
@@ -49,17 +50,17 @@ final class RenderCommands {
     _engine,
     'render.addOutputModule',
     <String, Object?>{
-      'item': item,
-      'index': index,
-      'format': format,
-      'output': output,
-      'channels': channels,
-      'quality': quality,
-      'bitrate': bitrate,
-      'proresProfile': proresProfile,
-      'exrCompression': exrCompression,
-      'exrBitDepth': exrBitDepth,
-      'audio': audio,
+      RenderAddOutputModuleKeys.item: item,
+      RenderAddOutputModuleKeys.index: index,
+      RenderAddOutputModuleKeys.format: format,
+      RenderAddOutputModuleKeys.output: output,
+      RenderAddOutputModuleKeys.channels: channels,
+      RenderAddOutputModuleKeys.quality: quality,
+      RenderAddOutputModuleKeys.bitrate: bitrate,
+      RenderAddOutputModuleKeys.proresProfile: proresProfile,
+      RenderAddOutputModuleKeys.exrCompression: exrCompression,
+      RenderAddOutputModuleKeys.exrBitDepth: exrBitDepth,
+      RenderAddOutputModuleKeys.audio: audio,
     },
     extra: extra,
   );
@@ -95,17 +96,17 @@ final class RenderCommands {
     Object? audio,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('render.addOutputModule', <String, Object?>{
-    'item': item,
-    'index': index,
-    'format': format,
-    'output': output,
-    'channels': channels,
-    'quality': quality,
-    'bitrate': bitrate,
-    'proresProfile': proresProfile,
-    'exrCompression': exrCompression,
-    'exrBitDepth': exrBitDepth,
-    'audio': audio,
+    RenderAddOutputModuleKeys.item: item,
+    RenderAddOutputModuleKeys.index: index,
+    RenderAddOutputModuleKeys.format: format,
+    RenderAddOutputModuleKeys.output: output,
+    RenderAddOutputModuleKeys.channels: channels,
+    RenderAddOutputModuleKeys.quality: quality,
+    RenderAddOutputModuleKeys.bitrate: bitrate,
+    RenderAddOutputModuleKeys.proresProfile: proresProfile,
+    RenderAddOutputModuleKeys.exrCompression: exrCompression,
+    RenderAddOutputModuleKeys.exrBitDepth: exrBitDepth,
+    RenderAddOutputModuleKeys.audio: audio,
   }, extra: extra);
 
   /// Video Rendering and Effects.
@@ -122,7 +123,7 @@ final class RenderCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'render.backend',
-    <String, Object?>{'backend': backend},
+    <String, Object?>{RenderBackendKeys.backend: backend},
     extra: extra,
   );
 
@@ -137,7 +138,7 @@ final class RenderCommands {
     RenderBackendBackend? backend,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('render.backend', <String, Object?>{
-    'backend': backend,
+    RenderBackendKeys.backend: backend,
   }, extra: extra);
 
   /// Pre-render.
@@ -158,7 +159,11 @@ final class RenderCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'render.preRender',
-    <String, Object?>{'comp': comp, 'output': output, 'format': format},
+    <String, Object?>{
+      RenderPreRenderKeys.comp: comp,
+      RenderPreRenderKeys.output: output,
+      RenderPreRenderKeys.format: format,
+    },
     extra: extra,
   );
 
@@ -177,9 +182,9 @@ final class RenderCommands {
     Object? format,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('render.preRender', <String, Object?>{
-    'comp': comp,
-    'output': output,
-    'format': format,
+    RenderPreRenderKeys.comp: comp,
+    RenderPreRenderKeys.output: output,
+    RenderPreRenderKeys.format: format,
   }, extra: extra);
 }
 

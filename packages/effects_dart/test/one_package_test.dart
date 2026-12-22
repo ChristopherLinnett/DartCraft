@@ -65,6 +65,8 @@ void main() {
       caught = failure;
     }
     expect(caught, isA<NotFoundException>());
+    // `set` is a method of the engine's method table and no command: its request names the value
+    // as the parent's `set` does.
     expect(transport.sent.single['value'], const Vec2(1, 2));
   });
 }

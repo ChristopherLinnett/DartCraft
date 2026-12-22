@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `effect.plugins` commands.
 final class EffectPluginsCommands {
@@ -58,7 +59,10 @@ final class EffectPluginsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.plugins.load',
-    <String, Object?>{'path': path, 'folder': folder},
+    <String, Object?>{
+      EffectPluginsLoadKeys.path: path,
+      EffectPluginsLoadKeys.folder: folder,
+    },
     extra: extra,
   );
 
@@ -75,7 +79,7 @@ final class EffectPluginsCommands {
     Object? folder,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.plugins.load', <String, Object?>{
-    'path': path,
-    'folder': folder,
+    EffectPluginsLoadKeys.path: path,
+    EffectPluginsLoadKeys.folder: folder,
   }, extra: extra);
 }

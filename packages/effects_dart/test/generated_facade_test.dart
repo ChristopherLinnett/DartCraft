@@ -12,6 +12,7 @@ import 'package:effects_dart/src/generated/facade_counts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/hand_written_keys.dart' show keysDeclared;
 import 'support/hand_written_names.dart';
 import 'support/workbench.dart';
 
@@ -21,7 +22,13 @@ const Set<String> constantFiles = <String>{
   'engine_tools.dart',
   'engine_command_ids.dart',
   'facade_counts.dart',
+  'command_keys.dart',
 };
+
+/// The classes of the commands' keys the generated folder declares, each with its constants.
+Map<String, List<(String, String)>> keyClasses() => keysDeclared(
+  File(p.join(generatedFolder.path, 'command_keys.dart')).readAsStringSync(),
+);
 
 Directory get generatedFolder =>
     Directory(p.join(repositoryRoot.path, 'lib', 'src', 'generated'));
@@ -214,6 +221,69 @@ void main() {
         );
         expect('${arguments[3]}', 'extra: ${parameters.last}', reason: name);
       }
+    });
+
+    test('the keys: a class of them for each command that takes one, holding '
+        'a constant for each key the facade types', () {
+      final Map<String, List<(String, String)>> keys = keyClasses();
+      expect(keys, hasLength(FacadeCounts.keyClasses));
+      expect(<(String, String)>[
+        for (final List<(String, String)> constants in keys.values)
+          ...constants,
+      ], hasLength(FacadeCounts.parameters));
+    });
+
+    test('each call and each step writes every key through a constant of '
+        'the class of its command\'s keys, named as the parameter that sends '
+        'it: one class for a command\'s call and its step, and none for two '
+        'commands', () {
+      final Map<String, Set<String>> declared = <String, Set<String>>{
+        for (final MapEntry<String, List<(String, String)>> each
+            in keyClasses().entries)
+          each.key: <String>{for (final (String name, _) in each.value) name},
+      };
+      final Map<String, String> classOf = <String, String>{};
+      for (final (List<MethodDeclaration> members, String entry)
+          in <(List<MethodDeclaration>, String)>[
+            (methods, 'command'),
+            (steps, 'step'),
+          ]) {
+        for (final MethodDeclaration member in members) {
+          final MethodInvocation invocation = entryCall(member, entry);
+          final String id =
+              (commandIdOf(invocation) as SimpleStringLiteral).value;
+          final SetOrMapLiteral keys =
+              invocation
+                      .argumentList
+                      .arguments[entry == 'step' ? 1 : 2]
+                      .argumentExpression
+                  as SetOrMapLiteral;
+          for (final CollectionElement element in keys.elements) {
+            final MapLiteralEntry written = element as MapLiteralEntry;
+            expect(written.key, isA<PrefixedIdentifier>(), reason: id);
+            final PrefixedIdentifier constant =
+                written.key as PrefixedIdentifier;
+            final String holder = constant.prefix.name;
+            expect(
+              constant.identifier.name,
+              (written.value as SimpleIdentifier).name,
+              reason: '$id: a key is the constant named as its parameter',
+            );
+            expect(
+              declared[holder],
+              contains(constant.identifier.name),
+              reason: id,
+            );
+            expect(classOf.putIfAbsent(id, () => holder), holder, reason: id);
+          }
+        }
+      }
+      expect(
+        classOf.values.toSet(),
+        hasLength(classOf.length),
+        reason: 'two commands write their keys through one class',
+      );
+      expect(classOf.values.toSet(), declared.keys.toSet());
     });
 
     test('the engine version and pin are the engine\'s own spelling of '

@@ -3,6 +3,7 @@
 // the tree carries the time it was read at, so that it and a property slice of the same layer never
 // disagree at rest about a value at the same time.
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -136,8 +137,8 @@ void main() {
 
       // Its composition becomes the active one: the engine's own time is its own.
       await rig.document.engine.exec(
-        'comp.open',
-        params: <String, Object?>{'comp': one},
+        EngineCommandIds.compOpen,
+        params: <String, Object?>{CompOpenKeys.comp: one},
       );
       await rig.expectAgreeAt(3, 30);
       expect(rig.treeReads.last, <String>[
@@ -151,8 +152,8 @@ void main() {
 
       // Its playhead moves while it is active.
       await rig.document.engine.exec(
-        'time.set',
-        params: <String, Object?>{'time': 4.5},
+        EngineCommandIds.timeSet,
+        params: <String, Object?>{TimeSetKeys.time: 4.5},
       );
       await rig.expectAgreeAt(4.5, 45);
       expect(rig.treeReads.last, hasLength(1));
@@ -161,8 +162,8 @@ void main() {
       // which is that other composition's now: the round reads the tree again at its own.
       final int lines = rig.session.transport.lines.length;
       await rig.document.engine.exec(
-        'comp.open',
-        params: <String, Object?>{'comp': two},
+        EngineCommandIds.compOpen,
+        params: <String, Object?>{CompOpenKeys.comp: two},
       );
       await rig.expectAgreeAt(4.5, 45);
       expect(rig.session.transport.lines, hasLength(lines + 2));

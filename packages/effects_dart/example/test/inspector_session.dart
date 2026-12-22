@@ -7,6 +7,8 @@ import 'dart:io';
 
 import 'package:effects_dart/effects_dart.dart';
 
+import '../../test/support/sent_params.dart';
+
 /// The name the session of the inspector's scene goes by in the fixtures.
 const String inspectorSession = 'ed.inspector';
 
@@ -61,8 +63,8 @@ final class SessionLine {
       tool == EngineTools.commandRun ? arguments['id']! as String : null;
 
   /// The parameters the command was run with.
-  Map<String, Object?> get commandParams =>
-      arguments['params']! as Map<String, Object?>;
+  SentParams get commandParams =>
+      SentParams(arguments['params']! as Map<String, Object?>);
 
   /// Whether the line is one of what a round reads: a tool of its own, or the one command a read
   /// is run through.

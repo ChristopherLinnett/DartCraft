@@ -4,6 +4,7 @@
 
 - Built against CraftBridge `99d5677b873c`, moved from `6b44b5942f36`. The API surface changed: 0 added, 0 removed, 7 changed, 1 breaking; the next release is a major version.
 - Every command of the facade has a typed step beside its call, as CraftBridge's facade model gives it: a static method of its namespace's class (`LayerCommands.newTextStep(text: 'Hello')`) that answers the `RunStep` of the keys its call would send for the same arguments, and makes no call, for `EffectsEngine.run` and the engine's batch command. The step of `engine.batch`, which the batch refuses as a step, is documented for `run` alone. `TimelineController.split`, a trim drag's batch and `InspectorController.removeKeyframe` build their batches from them, and send what they sent before.
+- The keys of every command are generated constants, in `package:effects_dart/command_keys.dart`, a library of its own beside the one an app imports: a class for each command that takes a key, named after the command (`LayerTimingKeys.start`), each constant a `CommandKey` (a `String` of its own type, so a stand-in's reader of what was sent can take a key and refuse any other string), and every typed call and step writes its keys through them, so a stand-in engine that reads them follows a key the engine renames, or stops compiling. `EffectsEngine.compositionKey` names the key of the composition a command acts in, which the engine takes with every command, and which `DocumentController.inComposition`, `TemplateInstance` and the example now write by that name.
 
 ## 0.13.0
 

@@ -5,6 +5,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `warp` commands.
 final class WarpCommands {
@@ -28,12 +29,12 @@ final class WarpCommands {
     ItemReference? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'warp.analyze',
-    <String, Object?>{'layer': layer, 'effect': effect, 'wait': wait},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'warp.analyze', <String, Object?>{
+        WarpAnalyzeKeys.layer: layer,
+        WarpAnalyzeKeys.effect: effect,
+        WarpAnalyzeKeys.wait: wait,
+      }, extra: extra);
 
   /// Analyze. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -50,9 +51,9 @@ final class WarpCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('warp.analyze', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'wait': wait,
+    WarpAnalyzeKeys.layer: layer,
+    WarpAnalyzeKeys.effect: effect,
+    WarpAnalyzeKeys.wait: wait,
   }, extra: extra);
 
   /// Cancel.
@@ -99,8 +100,8 @@ final class WarpCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'warp.status', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    WarpStatusKeys.layer: layer,
+    WarpStatusKeys.effect: effect,
   }, extra: extra);
 
   /// Warp Stabilizer Status. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -116,8 +117,8 @@ final class WarpCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('warp.status', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    WarpStatusKeys.layer: layer,
+    WarpStatusKeys.effect: effect,
   }, extra: extra);
 }
 

@@ -7,6 +7,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `track` commands.
 final class TrackCommands {
@@ -38,12 +39,12 @@ final class TrackCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'track.analyze', <String, Object?>{
-        'layer': layer,
-        'tracker': tracker,
-        'direction': direction,
-        'start': start,
-        'end': end,
-        'wait': wait,
+        TrackAnalyzeKeys.layer: layer,
+        TrackAnalyzeKeys.tracker: tracker,
+        TrackAnalyzeKeys.direction: direction,
+        TrackAnalyzeKeys.start: start,
+        TrackAnalyzeKeys.end: end,
+        TrackAnalyzeKeys.wait: wait,
       }, extra: extra);
 
   /// Analyze. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -67,12 +68,12 @@ final class TrackCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.analyze', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
-    'direction': direction,
-    'start': start,
-    'end': end,
-    'wait': wait,
+    TrackAnalyzeKeys.layer: layer,
+    TrackAnalyzeKeys.tracker: tracker,
+    TrackAnalyzeKeys.direction: direction,
+    TrackAnalyzeKeys.start: start,
+    TrackAnalyzeKeys.end: end,
+    TrackAnalyzeKeys.wait: wait,
   }, extra: extra);
 
   /// Apply.
@@ -91,9 +92,9 @@ final class TrackCommands {
     TrackApplyDimensions? dimensions,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'track.apply', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
-    'dimensions': dimensions,
+    TrackApplyKeys.layer: layer,
+    TrackApplyKeys.tracker: tracker,
+    TrackApplyKeys.dimensions: dimensions,
   }, extra: extra);
 
   /// Apply. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -111,9 +112,9 @@ final class TrackCommands {
     TrackApplyDimensions? dimensions,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.apply', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
-    'dimensions': dimensions,
+    TrackApplyKeys.layer: layer,
+    TrackApplyKeys.tracker: tracker,
+    TrackApplyKeys.dimensions: dimensions,
   }, extra: extra);
 
   /// Track Camera.
@@ -143,14 +144,14 @@ final class TrackCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'track.camera', <String, Object?>{
-        'layer': layer,
-        'shotType': shotType,
-        'aov': aov,
-        'solveMethod': solveMethod,
-        'detailed': detailed,
-        'lensDistortion': lensDistortion,
-        'undistort': undistort,
-        'wait': wait,
+        TrackCameraKeys.layer: layer,
+        TrackCameraKeys.shotType: shotType,
+        TrackCameraKeys.aov: aov,
+        TrackCameraKeys.solveMethod: solveMethod,
+        TrackCameraKeys.detailed: detailed,
+        TrackCameraKeys.lensDistortion: lensDistortion,
+        TrackCameraKeys.undistort: undistort,
+        TrackCameraKeys.wait: wait,
       }, extra: extra);
 
   /// Track Camera. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -178,14 +179,14 @@ final class TrackCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.camera', <String, Object?>{
-    'layer': layer,
-    'shotType': shotType,
-    'aov': aov,
-    'solveMethod': solveMethod,
-    'detailed': detailed,
-    'lensDistortion': lensDistortion,
-    'undistort': undistort,
-    'wait': wait,
+    TrackCameraKeys.layer: layer,
+    TrackCameraKeys.shotType: shotType,
+    TrackCameraKeys.aov: aov,
+    TrackCameraKeys.solveMethod: solveMethod,
+    TrackCameraKeys.detailed: detailed,
+    TrackCameraKeys.lensDistortion: lensDistortion,
+    TrackCameraKeys.undistort: undistort,
+    TrackCameraKeys.wait: wait,
   }, extra: extra);
 
   /// Delete Tracker.
@@ -201,12 +202,11 @@ final class TrackCommands {
     Object? layer,
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'track.delete',
-    <String, Object?>{'layer': layer, 'tracker': tracker},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'track.delete', <String, Object?>{
+        TrackDeleteKeys.layer: layer,
+        TrackDeleteKeys.tracker: tracker,
+      }, extra: extra);
 
   /// Delete Tracker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -221,8 +221,8 @@ final class TrackCommands {
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.delete', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
+    TrackDeleteKeys.layer: layer,
+    TrackDeleteKeys.tracker: tracker,
   }, extra: extra);
 
   /// Edit Target.
@@ -269,7 +269,7 @@ final class TrackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'track.extractFaceMeasurements',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{TrackExtractFaceMeasurementsKeys.layer: layer},
     extra: extra,
   );
 
@@ -285,7 +285,7 @@ final class TrackCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'track.extractFaceMeasurements',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{TrackExtractFaceMeasurementsKeys.layer: layer},
     extra: extra,
   );
 
@@ -313,13 +313,13 @@ final class TrackCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'track.mask', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'method': method,
-    'direction': direction,
-    'start': start,
-    'end': end,
-    'wait': wait,
+    TrackMaskKeys.layer: layer,
+    TrackMaskKeys.mask: mask,
+    TrackMaskKeys.method: method,
+    TrackMaskKeys.direction: direction,
+    TrackMaskKeys.start: start,
+    TrackMaskKeys.end: end,
+    TrackMaskKeys.wait: wait,
   }, extra: extra);
 
   /// Track Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -345,13 +345,13 @@ final class TrackCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.mask', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'method': method,
-    'direction': direction,
-    'start': start,
-    'end': end,
-    'wait': wait,
+    TrackMaskKeys.layer: layer,
+    TrackMaskKeys.mask: mask,
+    TrackMaskKeys.method: method,
+    TrackMaskKeys.direction: direction,
+    TrackMaskKeys.start: start,
+    TrackMaskKeys.end: end,
+    TrackMaskKeys.wait: wait,
   }, extra: extra);
 
   /// Mask Tracking Method.
@@ -368,7 +368,7 @@ final class TrackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'track.maskMethod',
-    <String, Object?>{'method': method},
+    <String, Object?>{TrackMaskMethodKeys.method: method},
     extra: extra,
   );
 
@@ -383,7 +383,7 @@ final class TrackCommands {
     required TrackMaskMethodMethod method,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.maskMethod', <String, Object?>{
-    'method': method,
+    TrackMaskMethodKeys.method: method,
   }, extra: extra);
 
   /// Track Motion.
@@ -400,7 +400,7 @@ final class TrackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'track.motion',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{TrackMotionKeys.layer: layer},
     extra: extra,
   );
 
@@ -415,7 +415,7 @@ final class TrackCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.motion', <String, Object?>{
-    'layer': layer,
+    TrackMotionKeys.layer: layer,
   }, extra: extra);
 
   /// New Tracker.
@@ -440,12 +440,12 @@ final class TrackCommands {
     Object? target,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'track.new', <String, Object?>{
-    'layer': layer,
-    'kind': kind,
-    'position': position,
-    'rotation': rotation,
-    'scale': scale,
-    'target': target,
+    TrackNewKeys.layer: layer,
+    TrackNewKeys.kind: kind,
+    TrackNewKeys.position: position,
+    TrackNewKeys.rotation: rotation,
+    TrackNewKeys.scale: scale,
+    TrackNewKeys.target: target,
   }, extra: extra);
 
   /// New Tracker. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -469,12 +469,12 @@ final class TrackCommands {
     Object? target,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.new', <String, Object?>{
-    'layer': layer,
-    'kind': kind,
-    'position': position,
-    'rotation': rotation,
-    'scale': scale,
-    'target': target,
+    TrackNewKeys.layer: layer,
+    TrackNewKeys.kind: kind,
+    TrackNewKeys.position: position,
+    TrackNewKeys.rotation: rotation,
+    TrackNewKeys.scale: scale,
+    TrackNewKeys.target: target,
   }, extra: extra);
 
   /// Motion Tracker Options.
@@ -510,17 +510,17 @@ final class TrackCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'track.options', <String, Object?>{
-        'layer': layer,
-        'tracker': tracker,
-        'name': name,
-        'channel': channel,
-        'blur': blur,
-        'enhance': enhance,
-        'subpixel': subpixel,
-        'adaptEveryFrame': adaptEveryFrame,
-        'threshold': threshold,
-        'action': action,
-        'trackShape': trackShape,
+        TrackOptionsKeys.layer: layer,
+        TrackOptionsKeys.tracker: tracker,
+        TrackOptionsKeys.name: name,
+        TrackOptionsKeys.channel: channel,
+        TrackOptionsKeys.blur: blur,
+        TrackOptionsKeys.enhance: enhance,
+        TrackOptionsKeys.subpixel: subpixel,
+        TrackOptionsKeys.adaptEveryFrame: adaptEveryFrame,
+        TrackOptionsKeys.threshold: threshold,
+        TrackOptionsKeys.action: action,
+        TrackOptionsKeys.trackShape: trackShape,
       }, extra: extra);
 
   /// Motion Tracker Options. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -554,17 +554,17 @@ final class TrackCommands {
     Object? trackShape,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.options', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
-    'name': name,
-    'channel': channel,
-    'blur': blur,
-    'enhance': enhance,
-    'subpixel': subpixel,
-    'adaptEveryFrame': adaptEveryFrame,
-    'threshold': threshold,
-    'action': action,
-    'trackShape': trackShape,
+    TrackOptionsKeys.layer: layer,
+    TrackOptionsKeys.tracker: tracker,
+    TrackOptionsKeys.name: name,
+    TrackOptionsKeys.channel: channel,
+    TrackOptionsKeys.blur: blur,
+    TrackOptionsKeys.enhance: enhance,
+    TrackOptionsKeys.subpixel: subpixel,
+    TrackOptionsKeys.adaptEveryFrame: adaptEveryFrame,
+    TrackOptionsKeys.threshold: threshold,
+    TrackOptionsKeys.action: action,
+    TrackOptionsKeys.trackShape: trackShape,
   }, extra: extra);
 
   /// Options.
@@ -613,7 +613,10 @@ final class TrackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'track.property',
-    <String, Object?>{'layer': layer, 'source': source},
+    <String, Object?>{
+      TrackPropertyKeys.layer: layer,
+      TrackPropertyKeys.source: source,
+    },
     extra: extra,
   );
 
@@ -630,8 +633,8 @@ final class TrackCommands {
     Object? source,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.property', <String, Object?>{
-    'layer': layer,
-    'source': source,
+    TrackPropertyKeys.layer: layer,
+    TrackPropertyKeys.source: source,
   }, extra: extra);
 
   /// Reset.
@@ -648,8 +651,8 @@ final class TrackCommands {
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'track.reset', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
+    TrackResetKeys.layer: layer,
+    TrackResetKeys.tracker: tracker,
   }, extra: extra);
 
   /// Reset. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -665,8 +668,8 @@ final class TrackCommands {
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.reset', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
+    TrackResetKeys.layer: layer,
+    TrackResetKeys.tracker: tracker,
   }, extra: extra);
 
   /// Current Track.
@@ -682,12 +685,11 @@ final class TrackCommands {
     Object? layer,
     ItemReference? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'track.select',
-    <String, Object?>{'layer': layer, 'tracker': tracker},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'track.select', <String, Object?>{
+        TrackSelectKeys.layer: layer,
+        TrackSelectKeys.tracker: tracker,
+      }, extra: extra);
 
   /// Current Track. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -702,8 +704,8 @@ final class TrackCommands {
     ItemReference? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.select', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
+    TrackSelectKeys.layer: layer,
+    TrackSelectKeys.tracker: tracker,
   }, extra: extra);
 
   /// Move Track Point.
@@ -739,16 +741,16 @@ final class TrackCommands {
     _engine,
     'track.setPoint',
     <String, Object?>{
-      'layer': layer,
-      'tracker': tracker,
-      'point': point,
-      'center': center,
-      'featureSize': featureSize,
-      'searchOffset': searchOffset,
-      'searchSize': searchSize,
-      'attachOffset': attachOffset,
-      'move': move,
-      'time': time,
+      TrackSetPointKeys.layer: layer,
+      TrackSetPointKeys.tracker: tracker,
+      TrackSetPointKeys.point: point,
+      TrackSetPointKeys.center: center,
+      TrackSetPointKeys.featureSize: featureSize,
+      TrackSetPointKeys.searchOffset: searchOffset,
+      TrackSetPointKeys.searchSize: searchSize,
+      TrackSetPointKeys.attachOffset: attachOffset,
+      TrackSetPointKeys.move: move,
+      TrackSetPointKeys.time: time,
     },
     extra: extra,
   );
@@ -782,16 +784,16 @@ final class TrackCommands {
     num? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.setPoint', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
-    'point': point,
-    'center': center,
-    'featureSize': featureSize,
-    'searchOffset': searchOffset,
-    'searchSize': searchSize,
-    'attachOffset': attachOffset,
-    'move': move,
-    'time': time,
+    TrackSetPointKeys.layer: layer,
+    TrackSetPointKeys.tracker: tracker,
+    TrackSetPointKeys.point: point,
+    TrackSetPointKeys.center: center,
+    TrackSetPointKeys.featureSize: featureSize,
+    TrackSetPointKeys.searchOffset: searchOffset,
+    TrackSetPointKeys.searchSize: searchSize,
+    TrackSetPointKeys.attachOffset: attachOffset,
+    TrackSetPointKeys.move: move,
+    TrackSetPointKeys.time: time,
   }, extra: extra);
 
   /// Edit Target.
@@ -812,7 +814,11 @@ final class TrackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'track.setTarget',
-    <String, Object?>{'layer': layer, 'tracker': tracker, 'target': target},
+    <String, Object?>{
+      TrackSetTargetKeys.layer: layer,
+      TrackSetTargetKeys.tracker: tracker,
+      TrackSetTargetKeys.target: target,
+    },
     extra: extra,
   );
 
@@ -831,9 +837,9 @@ final class TrackCommands {
     required Object target,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.setTarget', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
-    'target': target,
+    TrackSetTargetKeys.layer: layer,
+    TrackSetTargetKeys.tracker: tracker,
+    TrackSetTargetKeys.target: target,
   }, extra: extra);
 
   /// Track Type.
@@ -859,12 +865,12 @@ final class TrackCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'track.setType', <String, Object?>{
-        'layer': layer,
-        'tracker': tracker,
-        'kind': kind,
-        'position': position,
-        'rotation': rotation,
-        'scale': scale,
+        TrackSetTypeKeys.layer: layer,
+        TrackSetTypeKeys.tracker: tracker,
+        TrackSetTypeKeys.kind: kind,
+        TrackSetTypeKeys.position: position,
+        TrackSetTypeKeys.rotation: rotation,
+        TrackSetTypeKeys.scale: scale,
       }, extra: extra);
 
   /// Track Type. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -888,12 +894,12 @@ final class TrackCommands {
     Object? scale,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.setType', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
-    'kind': kind,
-    'position': position,
-    'rotation': rotation,
-    'scale': scale,
+    TrackSetTypeKeys.layer: layer,
+    TrackSetTypeKeys.tracker: tracker,
+    TrackSetTypeKeys.kind: kind,
+    TrackSetTypeKeys.position: position,
+    TrackSetTypeKeys.rotation: rotation,
+    TrackSetTypeKeys.scale: scale,
   }, extra: extra);
 
   /// Stabilize Motion.
@@ -910,7 +916,7 @@ final class TrackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'track.stabilize',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{TrackStabilizeKeys.layer: layer},
     extra: extra,
   );
 
@@ -925,7 +931,7 @@ final class TrackCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.stabilize', <String, Object?>{
-    'layer': layer,
+    TrackStabilizeKeys.layer: layer,
   }, extra: extra);
 
   /// Tracker Status.
@@ -941,12 +947,11 @@ final class TrackCommands {
     Object? layer,
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'track.status',
-    <String, Object?>{'layer': layer, 'tracker': tracker},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'track.status', <String, Object?>{
+        TrackStatusKeys.layer: layer,
+        TrackStatusKeys.tracker: tracker,
+      }, extra: extra);
 
   /// Tracker Status. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -961,8 +966,8 @@ final class TrackCommands {
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.status', <String, Object?>{
-    'layer': layer,
-    'tracker': tracker,
+    TrackStatusKeys.layer: layer,
+    TrackStatusKeys.tracker: tracker,
   }, extra: extra);
 
   /// Stop Analysis.
@@ -1011,7 +1016,10 @@ final class TrackCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'track.warpStabilizer',
-    <String, Object?>{'layer': layer, 'wait': wait},
+    <String, Object?>{
+      TrackWarpStabilizerKeys.layer: layer,
+      TrackWarpStabilizerKeys.wait: wait,
+    },
     extra: extra,
   );
 
@@ -1028,8 +1036,8 @@ final class TrackCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.warpStabilizer', <String, Object?>{
-    'layer': layer,
-    'wait': wait,
+    TrackWarpStabilizerKeys.layer: layer,
+    TrackWarpStabilizerKeys.wait: wait,
   }, extra: extra);
 }
 

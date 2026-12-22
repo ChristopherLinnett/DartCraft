@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'engine_life.dart';
 import 'mcp_json.dart';
+import 'sent_params.dart';
 
 /// What one request sent: the method, and the parameters as the JSON text an encoder writes.
 typedef Sent = ({String method, String json});
@@ -198,21 +199,20 @@ base class RecordingTransport implements EngineTransport {
 
 /// The parameters of each command [transport] was sent, in order: what an `exec` carries under
 /// `params`.
-List<Map<String, Object?>> commandParams(RecordingTransport transport) =>
+List<SentParams> commandParams(RecordingTransport transport) =>
     commandParamsOf(transport.requests);
 
 /// The parameters of each command [requests] ran, in order: what an `exec` carries under
 /// `params`. A request that runs no command fails the test.
-List<Map<String, Object?>> commandParamsOf(Iterable<Sent> requests) =>
-    <Map<String, Object?>>[
-      for (final Sent request in requests)
-        if (jsonDecode(request.json) case {
-          'params': final Map<String, Object?> params,
-        })
-          params
-        else
-          throw TestFailure('this request runs no command: ${request.json}'),
-    ];
+List<SentParams> commandParamsOf(Iterable<Sent> requests) => <SentParams>[
+  for (final Sent request in requests)
+    if (jsonDecode(request.json) case {
+      'params': final Map<String, Object?> params,
+    })
+      SentParams(params)
+    else
+      throw TestFailure('this request runs no command: ${request.json}'),
+];
 
 /// Fails unless [transport] was sent exactly one request, of [expected]'s method and with the
 /// JSON data [expected] holds.

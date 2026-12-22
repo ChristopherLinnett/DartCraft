@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `expr` commands.
 final class ExprCommands {
@@ -26,8 +27,8 @@ final class ExprCommands {
     num? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'expr.errors', <String, Object?>{
-    'comp': comp,
-    'time': time,
+    ExprErrorsKeys.comp: comp,
+    ExprErrorsKeys.time: time,
   }, extra: extra);
 
   /// Expression errors (the error bar). The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -43,8 +44,8 @@ final class ExprCommands {
     num? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('expr.errors', <String, Object?>{
-    'comp': comp,
-    'time': time,
+    ExprErrorsKeys.comp: comp,
+    ExprErrorsKeys.time: time,
   }, extra: extra);
 
   /// Expression Language menu.

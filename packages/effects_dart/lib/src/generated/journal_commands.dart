@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `journal` commands.
 final class JournalCommands {
@@ -26,7 +27,7 @@ final class JournalCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'journal.export',
-    <String, Object?>{'path': path},
+    <String, Object?>{JournalExportKeys.path: path},
     extra: extra,
   );
 
@@ -41,7 +42,7 @@ final class JournalCommands {
     Object? path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('journal.export', <String, Object?>{
-    'path': path,
+    JournalExportKeys.path: path,
   }, extra: extra);
 }
 

@@ -5,6 +5,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `essential` commands.
 final class EssentialCommands {
@@ -31,7 +32,11 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.addComment',
-    <String, Object?>{'comp': comp, 'text': text, 'group': group},
+    <String, Object?>{
+      EssentialAddCommentKeys.comp: comp,
+      EssentialAddCommentKeys.text: text,
+      EssentialAddCommentKeys.group: group,
+    },
     extra: extra,
   );
 
@@ -50,9 +55,9 @@ final class EssentialCommands {
     Object? group,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.addComment', <String, Object?>{
-    'comp': comp,
-    'text': text,
-    'group': group,
+    EssentialAddCommentKeys.comp: comp,
+    EssentialAddCommentKeys.text: text,
+    EssentialAddCommentKeys.group: group,
   }, extra: extra);
 
   /// Add Group.
@@ -73,7 +78,11 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.addGroup',
-    <String, Object?>{'comp': comp, 'name': name, 'index': index},
+    <String, Object?>{
+      EssentialAddGroupKeys.comp: comp,
+      EssentialAddGroupKeys.name: name,
+      EssentialAddGroupKeys.index: index,
+    },
     extra: extra,
   );
 
@@ -92,9 +101,9 @@ final class EssentialCommands {
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.addGroup', <String, Object?>{
-    'comp': comp,
-    'name': name,
-    'index': index,
+    EssentialAddGroupKeys.comp: comp,
+    EssentialAddGroupKeys.name: name,
+    EssentialAddGroupKeys.index: index,
   }, extra: extra);
 
   /// Add Media Replacement.
@@ -115,7 +124,11 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.addMedia',
-    <String, Object?>{'layer': layer, 'name': name, 'group': group},
+    <String, Object?>{
+      EssentialAddMediaKeys.layer: layer,
+      EssentialAddMediaKeys.name: name,
+      EssentialAddMediaKeys.group: group,
+    },
     extra: extra,
   );
 
@@ -134,9 +147,9 @@ final class EssentialCommands {
     Object? group,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.addMedia', <String, Object?>{
-    'layer': layer,
-    'name': name,
-    'group': group,
+    EssentialAddMediaKeys.layer: layer,
+    EssentialAddMediaKeys.name: name,
+    EssentialAddMediaKeys.group: group,
   }, extra: extra);
 
   /// Add Mirror.
@@ -162,11 +175,11 @@ final class EssentialCommands {
     _engine,
     'essential.addMirror',
     <String, Object?>{
-      'comp': comp,
-      'control': control,
-      'name': name,
-      'group': group,
-      'index': index,
+      EssentialAddMirrorKeys.comp: comp,
+      EssentialAddMirrorKeys.control: control,
+      EssentialAddMirrorKeys.name: name,
+      EssentialAddMirrorKeys.group: group,
+      EssentialAddMirrorKeys.index: index,
     },
     extra: extra,
   );
@@ -190,11 +203,11 @@ final class EssentialCommands {
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.addMirror', <String, Object?>{
-    'comp': comp,
-    'control': control,
-    'name': name,
-    'group': group,
-    'index': index,
+    EssentialAddMirrorKeys.comp: comp,
+    EssentialAddMirrorKeys.control: control,
+    EssentialAddMirrorKeys.name: name,
+    EssentialAddMirrorKeys.group: group,
+    EssentialAddMirrorKeys.index: index,
   }, extra: extra);
 
   /// Add Property to Essential Graphics.
@@ -228,15 +241,15 @@ final class EssentialCommands {
     _engine,
     'essential.addProperty',
     <String, Object?>{
-      'comp': comp,
-      'layer': layer,
-      'path': path,
-      'prop': prop,
-      'name': name,
-      'group': group,
-      'index': index,
-      'as': as_,
-      'mirror': mirror,
+      EssentialAddPropertyKeys.comp: comp,
+      EssentialAddPropertyKeys.layer: layer,
+      EssentialAddPropertyKeys.path: path,
+      EssentialAddPropertyKeys.prop: prop,
+      EssentialAddPropertyKeys.name: name,
+      EssentialAddPropertyKeys.group: group,
+      EssentialAddPropertyKeys.index: index,
+      EssentialAddPropertyKeys.as_: as_,
+      EssentialAddPropertyKeys.mirror: mirror,
     },
     extra: extra,
   );
@@ -268,15 +281,15 @@ final class EssentialCommands {
     bool? mirror,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.addProperty', <String, Object?>{
-    'comp': comp,
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'name': name,
-    'group': group,
-    'index': index,
-    'as': as_,
-    'mirror': mirror,
+    EssentialAddPropertyKeys.comp: comp,
+    EssentialAddPropertyKeys.layer: layer,
+    EssentialAddPropertyKeys.path: path,
+    EssentialAddPropertyKeys.prop: prop,
+    EssentialAddPropertyKeys.name: name,
+    EssentialAddPropertyKeys.group: group,
+    EssentialAddPropertyKeys.index: index,
+    EssentialAddPropertyKeys.as_: as_,
+    EssentialAddPropertyKeys.mirror: mirror,
   }, extra: extra);
 
   /// Can Add Property to Essential Graphics.
@@ -299,7 +312,12 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.canAdd',
-    <String, Object?>{'layer': layer, 'path': path, 'prop': prop, 'as': as_},
+    <String, Object?>{
+      EssentialCanAddKeys.layer: layer,
+      EssentialCanAddKeys.path: path,
+      EssentialCanAddKeys.prop: prop,
+      EssentialCanAddKeys.as_: as_,
+    },
     extra: extra,
   );
 
@@ -320,10 +338,10 @@ final class EssentialCommands {
     Object? as_,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.canAdd', <String, Object?>{
-    'layer': layer,
-    'path': path,
-    'prop': prop,
-    'as': as_,
+    EssentialCanAddKeys.layer: layer,
+    EssentialCanAddKeys.path: path,
+    EssentialCanAddKeys.prop: prop,
+    EssentialCanAddKeys.as_: as_,
   }, extra: extra);
 
   /// Essential Graphics Template.
@@ -344,7 +362,11 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.exportTemplate',
-    <String, Object?>{'comp': comp, 'path': path, 'name': name},
+    <String, Object?>{
+      EssentialExportTemplateKeys.comp: comp,
+      EssentialExportTemplateKeys.path: path,
+      EssentialExportTemplateKeys.name: name,
+    },
     extra: extra,
   );
 
@@ -362,11 +384,12 @@ final class EssentialCommands {
     required Object path,
     Object? name,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'essential.exportTemplate',
-    <String, Object?>{'comp': comp, 'path': path, 'name': name},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.step('essential.exportTemplate', <String, Object?>{
+        EssentialExportTemplateKeys.comp: comp,
+        EssentialExportTemplateKeys.path: path,
+        EssentialExportTemplateKeys.name: name,
+      }, extra: extra);
 
   /// Essential Graphics Template.
   ///
@@ -386,7 +409,11 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.importTemplate',
-    <String, Object?>{'path': path, 'comp': comp, 'addToComp': addToComp},
+    <String, Object?>{
+      EssentialImportTemplateKeys.path: path,
+      EssentialImportTemplateKeys.comp: comp,
+      EssentialImportTemplateKeys.addToComp: addToComp,
+    },
     extra: extra,
   );
 
@@ -404,11 +431,12 @@ final class EssentialCommands {
     Object? comp,
     bool? addToComp,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'essential.importTemplate',
-    <String, Object?>{'path': path, 'comp': comp, 'addToComp': addToComp},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.step('essential.importTemplate', <String, Object?>{
+        EssentialImportTemplateKeys.path: path,
+        EssentialImportTemplateKeys.comp: comp,
+        EssentialImportTemplateKeys.addToComp: addToComp,
+      }, extra: extra);
 
   /// Essential Properties of a precomp layer.
   ///
@@ -426,7 +454,10 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.instance',
-    <String, Object?>{'instance': instance, 'layer': layer},
+    <String, Object?>{
+      EssentialInstanceKeys.instance: instance,
+      EssentialInstanceKeys.layer: layer,
+    },
     extra: extra,
   );
 
@@ -443,8 +474,8 @@ final class EssentialCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.instance', <String, Object?>{
-    'instance': instance,
-    'layer': layer,
+    EssentialInstanceKeys.instance: instance,
+    EssentialInstanceKeys.layer: layer,
   }, extra: extra);
 
   /// Link Property to Control.
@@ -470,11 +501,11 @@ final class EssentialCommands {
     _engine,
     'essential.linkProperty',
     <String, Object?>{
-      'comp': comp,
-      'control': control,
-      'layer': layer,
-      'path': path,
-      'prop': prop,
+      EssentialLinkPropertyKeys.comp: comp,
+      EssentialLinkPropertyKeys.control: control,
+      EssentialLinkPropertyKeys.layer: layer,
+      EssentialLinkPropertyKeys.path: path,
+      EssentialLinkPropertyKeys.prop: prop,
     },
     extra: extra,
   );
@@ -498,11 +529,11 @@ final class EssentialCommands {
     Object? prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.linkProperty', <String, Object?>{
-    'comp': comp,
-    'control': control,
-    'layer': layer,
-    'path': path,
-    'prop': prop,
+    EssentialLinkPropertyKeys.comp: comp,
+    EssentialLinkPropertyKeys.control: control,
+    EssentialLinkPropertyKeys.layer: layer,
+    EssentialLinkPropertyKeys.path: path,
+    EssentialLinkPropertyKeys.prop: prop,
   }, extra: extra);
 
   /// Essential Graphics controls.
@@ -521,7 +552,10 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.list',
-    <String, Object?>{'comp': comp, 'supported': supported},
+    <String, Object?>{
+      EssentialListKeys.comp: comp,
+      EssentialListKeys.supported: supported,
+    },
     extra: extra,
   );
 
@@ -538,8 +572,8 @@ final class EssentialCommands {
     bool? supported,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.list', <String, Object?>{
-    'comp': comp,
-    'supported': supported,
+    EssentialListKeys.comp: comp,
+    EssentialListKeys.supported: supported,
   }, extra: extra);
 
   /// Move Control.
@@ -563,10 +597,10 @@ final class EssentialCommands {
     _engine,
     'essential.move',
     <String, Object?>{
-      'comp': comp,
-      'control': control,
-      'group': group,
-      'index': index,
+      EssentialMoveKeys.comp: comp,
+      EssentialMoveKeys.control: control,
+      EssentialMoveKeys.group: group,
+      EssentialMoveKeys.index: index,
     },
     extra: extra,
   );
@@ -588,10 +622,10 @@ final class EssentialCommands {
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.move', <String, Object?>{
-    'comp': comp,
-    'control': control,
-    'group': group,
-    'index': index,
+    EssentialMoveKeys.comp: comp,
+    EssentialMoveKeys.control: control,
+    EssentialMoveKeys.group: group,
+    EssentialMoveKeys.index: index,
   }, extra: extra);
 
   /// Push Override Values to Source.
@@ -612,7 +646,11 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.pushToComp',
-    <String, Object?>{'instance': instance, 'layer': layer, 'control': control},
+    <String, Object?>{
+      EssentialPushToCompKeys.instance: instance,
+      EssentialPushToCompKeys.layer: layer,
+      EssentialPushToCompKeys.control: control,
+    },
     extra: extra,
   );
 
@@ -631,9 +669,9 @@ final class EssentialCommands {
     Object? control,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.pushToComp', <String, Object?>{
-    'instance': instance,
-    'layer': layer,
-    'control': control,
+    EssentialPushToCompKeys.instance: instance,
+    EssentialPushToCompKeys.layer: layer,
+    EssentialPushToCompKeys.control: control,
   }, extra: extra);
 
   /// Remove Control.
@@ -652,7 +690,10 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.remove',
-    <String, Object?>{'comp': comp, 'control': control},
+    <String, Object?>{
+      EssentialRemoveKeys.comp: comp,
+      EssentialRemoveKeys.control: control,
+    },
     extra: extra,
   );
 
@@ -669,8 +710,8 @@ final class EssentialCommands {
     required Object control,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.remove', <String, Object?>{
-    'comp': comp,
-    'control': control,
+    EssentialRemoveKeys.comp: comp,
+    EssentialRemoveKeys.control: control,
   }, extra: extra);
 
   /// Rename Control.
@@ -691,7 +732,11 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.rename',
-    <String, Object?>{'comp': comp, 'control': control, 'name': name},
+    <String, Object?>{
+      EssentialRenameKeys.comp: comp,
+      EssentialRenameKeys.control: control,
+      EssentialRenameKeys.name: name,
+    },
     extra: extra,
   );
 
@@ -710,9 +755,9 @@ final class EssentialCommands {
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.rename', <String, Object?>{
-    'comp': comp,
-    'control': control,
-    'name': name,
+    EssentialRenameKeys.comp: comp,
+    EssentialRenameKeys.control: control,
+    EssentialRenameKeys.name: name,
   }, extra: extra);
 
   /// Revert.
@@ -733,7 +778,11 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.revert',
-    <String, Object?>{'instance': instance, 'layer': layer, 'control': control},
+    <String, Object?>{
+      EssentialRevertKeys.instance: instance,
+      EssentialRevertKeys.layer: layer,
+      EssentialRevertKeys.control: control,
+    },
     extra: extra,
   );
 
@@ -752,9 +801,9 @@ final class EssentialCommands {
     Object? control,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.revert', <String, Object?>{
-    'instance': instance,
-    'layer': layer,
-    'control': control,
+    EssentialRevertKeys.instance: instance,
+    EssentialRevertKeys.layer: layer,
+    EssentialRevertKeys.control: control,
   }, extra: extra);
 
   /// Set Essential Property.
@@ -778,11 +827,11 @@ final class EssentialCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'essential.set', <String, Object?>{
-        'instance': instance,
-        'layer': layer,
-        'control': control,
-        'value': value,
-        'item': item,
+        EssentialSetKeys.instance: instance,
+        EssentialSetKeys.layer: layer,
+        EssentialSetKeys.control: control,
+        EssentialSetKeys.value: value,
+        EssentialSetKeys.item: item,
       }, extra: extra);
 
   /// Set Essential Property. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -804,11 +853,11 @@ final class EssentialCommands {
     Object? item,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.set', <String, Object?>{
-    'instance': instance,
-    'layer': layer,
-    'control': control,
-    'value': value,
-    'item': item,
+    EssentialSetKeys.instance: instance,
+    EssentialSetKeys.layer: layer,
+    EssentialSetKeys.control: control,
+    EssentialSetKeys.value: value,
+    EssentialSetKeys.item: item,
   }, extra: extra);
 
   /// Essential Graphics Name.
@@ -827,7 +876,10 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.setName',
-    <String, Object?>{'comp': comp, 'name': name},
+    <String, Object?>{
+      EssentialSetNameKeys.comp: comp,
+      EssentialSetNameKeys.name: name,
+    },
     extra: extra,
   );
 
@@ -844,8 +896,8 @@ final class EssentialCommands {
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.setName', <String, Object?>{
-    'comp': comp,
-    'name': name,
+    EssentialSetNameKeys.comp: comp,
+    EssentialSetNameKeys.name: name,
   }, extra: extra);
 
   /// Primary Composition.
@@ -862,7 +914,7 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.setPrimary',
-    <String, Object?>{'comp': comp},
+    <String, Object?>{EssentialSetPrimaryKeys.comp: comp},
     extra: extra,
   );
 
@@ -877,7 +929,7 @@ final class EssentialCommands {
     required Object comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.setPrimary', <String, Object?>{
-    'comp': comp,
+    EssentialSetPrimaryKeys.comp: comp,
   }, extra: extra);
 
   /// Solo Supported Properties.
@@ -894,7 +946,7 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.soloSupported',
-    <String, Object?>{'on': on},
+    <String, Object?>{EssentialSoloSupportedKeys.on: on},
     extra: extra,
   );
 
@@ -909,7 +961,7 @@ final class EssentialCommands {
     Object? on,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.soloSupported', <String, Object?>{
-    'on': on,
+    EssentialSoloSupportedKeys.on: on,
   }, extra: extra);
 
   /// Read a template's manifest.
@@ -926,7 +978,7 @@ final class EssentialCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'essential.templateInfo',
-    <String, Object?>{'path': path},
+    <String, Object?>{EssentialTemplateInfoKeys.path: path},
     extra: extra,
   );
 
@@ -941,7 +993,7 @@ final class EssentialCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('essential.templateInfo', <String, Object?>{
-    'path': path,
+    EssentialTemplateInfoKeys.path: path,
   }, extra: extra);
 
   /// Unlink Property.
@@ -967,11 +1019,11 @@ final class EssentialCommands {
     _engine,
     'essential.unlinkProperty',
     <String, Object?>{
-      'comp': comp,
-      'control': control,
-      'layer': layer,
-      'path': path,
-      'prop': prop,
+      EssentialUnlinkPropertyKeys.comp: comp,
+      EssentialUnlinkPropertyKeys.control: control,
+      EssentialUnlinkPropertyKeys.layer: layer,
+      EssentialUnlinkPropertyKeys.path: path,
+      EssentialUnlinkPropertyKeys.prop: prop,
     },
     extra: extra,
   );
@@ -996,11 +1048,11 @@ final class EssentialCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.step('essential.unlinkProperty', <String, Object?>{
-        'comp': comp,
-        'control': control,
-        'layer': layer,
-        'path': path,
-        'prop': prop,
+        EssentialUnlinkPropertyKeys.comp: comp,
+        EssentialUnlinkPropertyKeys.control: control,
+        EssentialUnlinkPropertyKeys.layer: layer,
+        EssentialUnlinkPropertyKeys.path: path,
+        EssentialUnlinkPropertyKeys.prop: prop,
       }, extra: extra);
 }
 

@@ -8,6 +8,7 @@ import '../../test/support/document_harness.dart';
 import '../../test/support/expected_requests.dart';
 import '../../test/support/manual_frames.dart';
 import '../../test/support/recording_transport.dart';
+import '../../test/support/sent_params.dart';
 import 'stand_in_engine.dart';
 import 'timeline_fake.dart' hide settle;
 
@@ -19,12 +20,11 @@ const int otherId = 28;
 
 /// The command's requests among those [engine] was sent, in order: a round's reads are lines, not
 /// requests.
-List<Map<String, Object?>> commandsSent(StandInEngine engine) =>
-    commandParamsOf(<Sent>[
-      for (final String line in engine.sent)
-        if (line.startsWith('exec '))
-          (method: 'exec', json: line.substring('exec '.length)),
-    ]);
+List<SentParams> commandsSent(StandInEngine engine) => commandParamsOf(<Sent>[
+  for (final String line in engine.sent)
+    if (line.startsWith('exec '))
+      (method: 'exec', json: line.substring('exec '.length)),
+]);
 
 void main() {
   for (final (String name, bool inPoints) in <(String, bool)>[
@@ -106,9 +106,11 @@ void main() {
       await Future.wait(<Future<Object?>>[drag.end(), other.end()]);
 
       expect(point(), written + second, reason: 'from the written point');
-      final List<Map<String, Object?>> sent = commandsSent(engine)
-          .sublist(sentBefore);
-      final String undoStep = await undoStepOf(sent.first);
+      final List<SentParams> sent = commandsSent(engine).sublist(sentBefore);
+      final String undoStep = undoStepOf(
+        EngineCommandIds.layerTiming,
+        sent.first,
+      );
       await expectMadeBy(sent, (
         EffectsEngine engine,
         Map<String, Object?> Function(int composition) inComposition,

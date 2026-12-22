@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 import 'mask_feather_point_commands.dart';
 
 /// The `mask` commands.
@@ -44,12 +45,12 @@ final class MaskCommands {
     _engine,
     'mask.addVertex',
     <String, Object?>{
-      'layer': layer,
-      'mask': mask,
-      'point': point,
-      'in': in_,
-      'out': out,
-      'index': index,
+      MaskAddVertexKeys.layer: layer,
+      MaskAddVertexKeys.mask: mask,
+      MaskAddVertexKeys.point: point,
+      MaskAddVertexKeys.in_: in_,
+      MaskAddVertexKeys.out: out,
+      MaskAddVertexKeys.index: index,
     },
     extra: extra,
   );
@@ -75,12 +76,12 @@ final class MaskCommands {
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.addVertex', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'point': point,
-    'in': in_,
-    'out': out,
-    'index': index,
+    MaskAddVertexKeys.layer: layer,
+    MaskAddVertexKeys.mask: mask,
+    MaskAddVertexKeys.point: point,
+    MaskAddVertexKeys.in_: in_,
+    MaskAddVertexKeys.out: out,
+    MaskAddVertexKeys.index: index,
   }, extra: extra);
 
   /// Convert Vertex.
@@ -104,10 +105,10 @@ final class MaskCommands {
     _engine,
     'mask.convertVertex',
     <String, Object?>{
-      'layer': layer,
-      'mask': mask,
-      'index': index,
-      'smooth': smooth,
+      MaskConvertVertexKeys.layer: layer,
+      MaskConvertVertexKeys.mask: mask,
+      MaskConvertVertexKeys.index: index,
+      MaskConvertVertexKeys.smooth: smooth,
     },
     extra: extra,
   );
@@ -129,10 +130,10 @@ final class MaskCommands {
     Object? smooth,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.convertVertex', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'index': index,
-    'smooth': smooth,
+    MaskConvertVertexKeys.layer: layer,
+    MaskConvertVertexKeys.mask: mask,
+    MaskConvertVertexKeys.index: index,
+    MaskConvertVertexKeys.smooth: smooth,
   }, extra: extra);
 
   /// Delete Mask Vertices.
@@ -149,7 +150,7 @@ final class MaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mask.deleteVertices',
-    <String, Object?>{'vertices': vertices},
+    <String, Object?>{MaskDeleteVerticesKeys.vertices: vertices},
     extra: extra,
   );
 
@@ -164,7 +165,7 @@ final class MaskCommands {
     Object? vertices,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.deleteVertices', <String, Object?>{
-    'vertices': vertices,
+    MaskDeleteVerticesKeys.vertices: vertices,
   }, extra: extra);
 
   /// Add Vertex.
@@ -187,7 +188,12 @@ final class MaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mask.insertVertex',
-    <String, Object?>{'layer': layer, 'mask': mask, 'segment': segment, 't': t},
+    <String, Object?>{
+      MaskInsertVertexKeys.layer: layer,
+      MaskInsertVertexKeys.mask: mask,
+      MaskInsertVertexKeys.segment: segment,
+      MaskInsertVertexKeys.t: t,
+    },
     extra: extra,
   );
 
@@ -208,10 +214,10 @@ final class MaskCommands {
     Object? t,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.insertVertex', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'segment': segment,
-    't': t,
+    MaskInsertVertexKeys.layer: layer,
+    MaskInsertVertexKeys.mask: mask,
+    MaskInsertVertexKeys.segment: segment,
+    MaskInsertVertexKeys.t: t,
   }, extra: extra);
 
   /// Apply Mask Interpolation.
@@ -253,19 +259,19 @@ final class MaskCommands {
     _engine,
     'mask.interpolate',
     <String, Object?>{
-      'layer': layer,
-      'mask': mask,
-      'times': times,
-      'keyframeRate': keyframeRate,
-      'keyframeFields': keyframeFields,
-      'linearVertexPaths': linearVertexPaths,
-      'bendingResistance': bendingResistance,
-      'quality': quality,
-      'addVertices': addVertices,
-      'addVerticesUnit': addVerticesUnit,
-      'matchingMethod': matchingMethod,
-      'oneToOne': oneToOne,
-      'firstVerticesMatch': firstVerticesMatch,
+      MaskInterpolateKeys.layer: layer,
+      MaskInterpolateKeys.mask: mask,
+      MaskInterpolateKeys.times: times,
+      MaskInterpolateKeys.keyframeRate: keyframeRate,
+      MaskInterpolateKeys.keyframeFields: keyframeFields,
+      MaskInterpolateKeys.linearVertexPaths: linearVertexPaths,
+      MaskInterpolateKeys.bendingResistance: bendingResistance,
+      MaskInterpolateKeys.quality: quality,
+      MaskInterpolateKeys.addVertices: addVertices,
+      MaskInterpolateKeys.addVerticesUnit: addVerticesUnit,
+      MaskInterpolateKeys.matchingMethod: matchingMethod,
+      MaskInterpolateKeys.oneToOne: oneToOne,
+      MaskInterpolateKeys.firstVerticesMatch: firstVerticesMatch,
     },
     extra: extra,
   );
@@ -305,19 +311,19 @@ final class MaskCommands {
     Object? firstVerticesMatch,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.interpolate', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'times': times,
-    'keyframeRate': keyframeRate,
-    'keyframeFields': keyframeFields,
-    'linearVertexPaths': linearVertexPaths,
-    'bendingResistance': bendingResistance,
-    'quality': quality,
-    'addVertices': addVertices,
-    'addVerticesUnit': addVerticesUnit,
-    'matchingMethod': matchingMethod,
-    'oneToOne': oneToOne,
-    'firstVerticesMatch': firstVerticesMatch,
+    MaskInterpolateKeys.layer: layer,
+    MaskInterpolateKeys.mask: mask,
+    MaskInterpolateKeys.times: times,
+    MaskInterpolateKeys.keyframeRate: keyframeRate,
+    MaskInterpolateKeys.keyframeFields: keyframeFields,
+    MaskInterpolateKeys.linearVertexPaths: linearVertexPaths,
+    MaskInterpolateKeys.bendingResistance: bendingResistance,
+    MaskInterpolateKeys.quality: quality,
+    MaskInterpolateKeys.addVertices: addVertices,
+    MaskInterpolateKeys.addVerticesUnit: addVerticesUnit,
+    MaskInterpolateKeys.matchingMethod: matchingMethod,
+    MaskInterpolateKeys.oneToOne: oneToOne,
+    MaskInterpolateKeys.firstVerticesMatch: firstVerticesMatch,
   }, extra: extra);
 
   /// Mask Interpolation Options.
@@ -353,16 +359,16 @@ final class MaskCommands {
     _engine,
     'mask.interpolationOptions',
     <String, Object?>{
-      'keyframeRate': keyframeRate,
-      'keyframeFields': keyframeFields,
-      'linearVertexPaths': linearVertexPaths,
-      'bendingResistance': bendingResistance,
-      'quality': quality,
-      'addVertices': addVertices,
-      'addVerticesUnit': addVerticesUnit,
-      'matchingMethod': matchingMethod,
-      'oneToOne': oneToOne,
-      'firstVerticesMatch': firstVerticesMatch,
+      MaskInterpolationOptionsKeys.keyframeRate: keyframeRate,
+      MaskInterpolationOptionsKeys.keyframeFields: keyframeFields,
+      MaskInterpolationOptionsKeys.linearVertexPaths: linearVertexPaths,
+      MaskInterpolationOptionsKeys.bendingResistance: bendingResistance,
+      MaskInterpolationOptionsKeys.quality: quality,
+      MaskInterpolationOptionsKeys.addVertices: addVertices,
+      MaskInterpolationOptionsKeys.addVerticesUnit: addVerticesUnit,
+      MaskInterpolationOptionsKeys.matchingMethod: matchingMethod,
+      MaskInterpolationOptionsKeys.oneToOne: oneToOne,
+      MaskInterpolationOptionsKeys.firstVerticesMatch: firstVerticesMatch,
     },
     extra: extra,
   );
@@ -397,16 +403,16 @@ final class MaskCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.step('mask.interpolationOptions', <String, Object?>{
-        'keyframeRate': keyframeRate,
-        'keyframeFields': keyframeFields,
-        'linearVertexPaths': linearVertexPaths,
-        'bendingResistance': bendingResistance,
-        'quality': quality,
-        'addVertices': addVertices,
-        'addVerticesUnit': addVerticesUnit,
-        'matchingMethod': matchingMethod,
-        'oneToOne': oneToOne,
-        'firstVerticesMatch': firstVerticesMatch,
+        MaskInterpolationOptionsKeys.keyframeRate: keyframeRate,
+        MaskInterpolationOptionsKeys.keyframeFields: keyframeFields,
+        MaskInterpolationOptionsKeys.linearVertexPaths: linearVertexPaths,
+        MaskInterpolationOptionsKeys.bendingResistance: bendingResistance,
+        MaskInterpolationOptionsKeys.quality: quality,
+        MaskInterpolationOptionsKeys.addVertices: addVertices,
+        MaskInterpolationOptionsKeys.addVerticesUnit: addVerticesUnit,
+        MaskInterpolationOptionsKeys.matchingMethod: matchingMethod,
+        MaskInterpolationOptionsKeys.oneToOne: oneToOne,
+        MaskInterpolationOptionsKeys.firstVerticesMatch: firstVerticesMatch,
       }, extra: extra);
 
   /// Move Mask Vertices.
@@ -427,7 +433,11 @@ final class MaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mask.moveVertices',
-    <String, Object?>{'vertices': vertices, 'delta': delta, 'merge': merge},
+    <String, Object?>{
+      MaskMoveVerticesKeys.vertices: vertices,
+      MaskMoveVerticesKeys.delta: delta,
+      MaskMoveVerticesKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -446,9 +456,9 @@ final class MaskCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.moveVertices', <String, Object?>{
-    'vertices': vertices,
-    'delta': delta,
-    'merge': merge,
+    MaskMoveVerticesKeys.vertices: vertices,
+    MaskMoveVerticesKeys.delta: delta,
+    MaskMoveVerticesKeys.merge: merge,
   }, extra: extra);
 
   /// New Mask from Points.
@@ -473,12 +483,12 @@ final class MaskCommands {
     Object? mode,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'mask.new', <String, Object?>{
-    'layer': layer,
-    'vertices': vertices,
-    'inTangents': inTangents,
-    'outTangents': outTangents,
-    'closed': closed,
-    'mode': mode,
+    MaskNewKeys.layer: layer,
+    MaskNewKeys.vertices: vertices,
+    MaskNewKeys.inTangents: inTangents,
+    MaskNewKeys.outTangents: outTangents,
+    MaskNewKeys.closed: closed,
+    MaskNewKeys.mode: mode,
   }, extra: extra);
 
   /// New Mask from Points. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -502,12 +512,12 @@ final class MaskCommands {
     Object? mode,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.new', <String, Object?>{
-    'layer': layer,
-    'vertices': vertices,
-    'inTangents': inTangents,
-    'outTangents': outTangents,
-    'closed': closed,
-    'mode': mode,
+    MaskNewKeys.layer: layer,
+    MaskNewKeys.vertices: vertices,
+    MaskNewKeys.inTangents: inTangents,
+    MaskNewKeys.outTangents: outTangents,
+    MaskNewKeys.closed: closed,
+    MaskNewKeys.mode: mode,
   }, extra: extra);
 
   /// Remove Mask.
@@ -524,8 +534,8 @@ final class MaskCommands {
     required Object mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'mask.remove', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
+    MaskRemoveKeys.layer: layer,
+    MaskRemoveKeys.mask: mask,
   }, extra: extra);
 
   /// Remove Mask. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -541,8 +551,8 @@ final class MaskCommands {
     required Object mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.remove', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
+    MaskRemoveKeys.layer: layer,
+    MaskRemoveKeys.mask: mask,
   }, extra: extra);
 
   /// Remove All Masks.
@@ -559,7 +569,7 @@ final class MaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mask.removeAll',
-    <String, Object?>{'layer': layer},
+    <String, Object?>{MaskRemoveAllKeys.layer: layer},
     extra: extra,
   );
 
@@ -574,7 +584,7 @@ final class MaskCommands {
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.removeAll', <String, Object?>{
-    'layer': layer,
+    MaskRemoveAllKeys.layer: layer,
   }, extra: extra);
 
   /// Select Mask Vertices.
@@ -595,7 +605,11 @@ final class MaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mask.selectVertices',
-    <String, Object?>{'vertices': vertices, 'add': add, 'toggle': toggle},
+    <String, Object?>{
+      MaskSelectVerticesKeys.vertices: vertices,
+      MaskSelectVerticesKeys.add: add,
+      MaskSelectVerticesKeys.toggle: toggle,
+    },
     extra: extra,
   );
 
@@ -614,9 +628,9 @@ final class MaskCommands {
     Object? toggle,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.selectVertices', <String, Object?>{
-    'vertices': vertices,
-    'add': add,
-    'toggle': toggle,
+    MaskSelectVerticesKeys.vertices: vertices,
+    MaskSelectVerticesKeys.add: add,
+    MaskSelectVerticesKeys.toggle: toggle,
   }, extra: extra);
 
   /// Closed.
@@ -637,7 +651,11 @@ final class MaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mask.setClosed',
-    <String, Object?>{'layer': layer, 'mask': mask, 'closed': closed},
+    <String, Object?>{
+      MaskSetClosedKeys.layer: layer,
+      MaskSetClosedKeys.mask: mask,
+      MaskSetClosedKeys.closed: closed,
+    },
     extra: extra,
   );
 
@@ -656,9 +674,9 @@ final class MaskCommands {
     Object? closed,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.setClosed', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'closed': closed,
+    MaskSetClosedKeys.layer: layer,
+    MaskSetClosedKeys.mask: mask,
+    MaskSetClosedKeys.closed: closed,
   }, extra: extra);
 
   /// Set Mask Roundness.
@@ -679,7 +697,11 @@ final class MaskCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mask.setRoundness',
-    <String, Object?>{'layer': layer, 'mask': mask, 'roundness': roundness},
+    <String, Object?>{
+      MaskSetRoundnessKeys.layer: layer,
+      MaskSetRoundnessKeys.mask: mask,
+      MaskSetRoundnessKeys.roundness: roundness,
+    },
     extra: extra,
   );
 
@@ -698,9 +720,9 @@ final class MaskCommands {
     required Object roundness,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.setRoundness', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'roundness': roundness,
+    MaskSetRoundnessKeys.layer: layer,
+    MaskSetRoundnessKeys.mask: mask,
+    MaskSetRoundnessKeys.roundness: roundness,
   }, extra: extra);
 
   /// Set Mask Vertex.
@@ -730,13 +752,13 @@ final class MaskCommands {
     _engine,
     'mask.setVertex',
     <String, Object?>{
-      'layer': layer,
-      'mask': mask,
-      'index': index,
-      'point': point,
-      'in': in_,
-      'out': out,
-      'merge': merge,
+      MaskSetVertexKeys.layer: layer,
+      MaskSetVertexKeys.mask: mask,
+      MaskSetVertexKeys.index: index,
+      MaskSetVertexKeys.point: point,
+      MaskSetVertexKeys.in_: in_,
+      MaskSetVertexKeys.out: out,
+      MaskSetVertexKeys.merge: merge,
     },
     extra: extra,
   );
@@ -764,13 +786,13 @@ final class MaskCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.setVertex', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'index': index,
-    'point': point,
-    'in': in_,
-    'out': out,
-    'merge': merge,
+    MaskSetVertexKeys.layer: layer,
+    MaskSetVertexKeys.mask: mask,
+    MaskSetVertexKeys.index: index,
+    MaskSetVertexKeys.point: point,
+    MaskSetVertexKeys.in_: in_,
+    MaskSetVertexKeys.out: out,
+    MaskSetVertexKeys.merge: merge,
   }, extra: extra);
 }
 

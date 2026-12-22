@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart_example/editor/common/editor_environment.dart';
 import 'package:effects_dart_example/editor/common/project_store.dart';
@@ -12,6 +13,7 @@ import 'package:effects_dart_example/editor/shell/workspace_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../test/support/sent_params.dart';
 import 'drawing.dart';
 import 'stand_in_engine.dart';
 
@@ -41,7 +43,7 @@ void main() {
     (String method, Map<String, Object?> params) => switch (method) {
       'exec' => history.command(
         params['command']! as String,
-        params['params']! as Map<String, Object?>,
+        SentParams(params['params']! as Map<String, Object?>),
       ),
       _ => null,
     },
@@ -110,7 +112,10 @@ void main() {
         expect(labels(tester), <String>['Original', 'New Solid', 'Move Layer']);
         expect(selected(tester), <String>['Move Layer']);
 
-        history.command(EngineCommandIds.editUndo, const <String, Object?>{});
+        history.command(
+          EngineCommandIds.editUndo,
+          SentParams(const <String, Object?>{}),
+        );
         await tester.runAsync(document.refresh);
         await tester.pump();
         expect(selected(tester), <String>['New Solid']);
@@ -185,9 +190,15 @@ void main() {
                 (Map<String, Object?> run) =>
                     run['command'] == EngineCommandIds.editHistoryGoto,
               )
-              .map((Map<String, Object?> run) => run['params']),
+              .map(
+                (Map<String, Object?> run) =>
+                    SentParams(run['params']! as Map<String, Object?>),
+              ),
           <Object?>[
-            <String, Object?>{'id': idOf(0), 'expect': idOf(2)},
+            <String, Object?>{
+              EditHistoryGotoKeys.id: idOf(0),
+              EditHistoryGotoKeys.expect: idOf(2),
+            },
           ],
         );
         expect(said(tester), 'Went to: Original');

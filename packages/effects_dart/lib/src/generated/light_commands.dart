@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `light` commands.
 final class LightCommands {
@@ -33,10 +34,10 @@ final class LightCommands {
     _engine,
     'light.controlWithCamera',
     <String, Object?>{
-      'comp': comp,
-      'layers': layers,
-      'camera': camera,
-      'on': on,
+      LightControlWithCameraKeys.comp: comp,
+      LightControlWithCameraKeys.layers: layers,
+      LightControlWithCameraKeys.camera: camera,
+      LightControlWithCameraKeys.on: on,
     },
     extra: extra,
   );
@@ -58,10 +59,10 @@ final class LightCommands {
     bool? on,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('light.controlWithCamera', <String, Object?>{
-    'comp': comp,
-    'layers': layers,
-    'camera': camera,
-    'on': on,
+    LightControlWithCameraKeys.comp: comp,
+    LightControlWithCameraKeys.layers: layers,
+    LightControlWithCameraKeys.camera: camera,
+    LightControlWithCameraKeys.on: on,
   }, extra: extra);
 
   /// Create Environment Light Background Layer.
@@ -80,7 +81,10 @@ final class LightCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'light.environmentBackground',
-    <String, Object?>{'comp': comp, 'layer': layer},
+    <String, Object?>{
+      LightEnvironmentBackgroundKeys.comp: comp,
+      LightEnvironmentBackgroundKeys.layer: layer,
+    },
     extra: extra,
   );
 
@@ -98,7 +102,10 @@ final class LightCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'light.environmentBackground',
-    <String, Object?>{'comp': comp, 'layer': layer},
+    <String, Object?>{
+      LightEnvironmentBackgroundKeys.comp: comp,
+      LightEnvironmentBackgroundKeys.layer: layer,
+    },
     extra: extra,
   );
 
@@ -118,7 +125,10 @@ final class LightCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'light.fromModel',
-    <String, Object?>{'comp': comp, 'layers': layers},
+    <String, Object?>{
+      LightFromModelKeys.comp: comp,
+      LightFromModelKeys.layers: layers,
+    },
     extra: extra,
   );
 
@@ -135,8 +145,8 @@ final class LightCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('light.fromModel', <String, Object?>{
-    'comp': comp,
-    'layers': layers,
+    LightFromModelKeys.comp: comp,
+    LightFromModelKeys.layers: layers,
   }, extra: extra);
 }
 

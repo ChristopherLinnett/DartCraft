@@ -51,8 +51,14 @@ abstract final class EngineMethods {
   static const Set<String> reads = <String>{props, get, timings};
 }
 
-/// The envelope the engine reads a command in, [command]'s id under `command` and its [params]
-/// under `params`: what an [EngineMethods.exec] sends, what each step of an [EngineMethods.run] is,
-/// and what each step of the engine's own batch command is.
+/// The key a command's id stands under in [commandEnvelope].
+const String envelopeCommandKey = 'command';
+
+/// The key a command's parameters stand under in [commandEnvelope].
+const String envelopeParamsKey = 'params';
+
+/// The envelope the engine reads a command in, [command]'s id under [envelopeCommandKey] and its
+/// [params] under [envelopeParamsKey]: what an [EngineMethods.exec] sends, what each step of an
+/// [EngineMethods.run] is, and what each step of the engine's own batch command is.
 Map<String, Object?> commandEnvelope(String command, Object? params) =>
-    <String, Object?>{'command': command, 'params': params};
+    <String, Object?>{envelopeCommandKey: command, envelopeParamsKey: params};

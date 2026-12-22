@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `objectMatte` commands.
 final class ObjectMatteCommands {
@@ -43,14 +44,14 @@ final class ObjectMatteCommands {
     _engine,
     'objectMatte.apply',
     <String, Object?>{
-      'layer': layer,
-      'effect': effect,
-      'point': point,
-      'box': box,
-      'frame': frame,
-      'track': track,
-      'before': before,
-      'after': after,
+      ObjectMatteApplyKeys.layer: layer,
+      ObjectMatteApplyKeys.effect: effect,
+      ObjectMatteApplyKeys.point: point,
+      ObjectMatteApplyKeys.box: box,
+      ObjectMatteApplyKeys.frame: frame,
+      ObjectMatteApplyKeys.track: track,
+      ObjectMatteApplyKeys.before: before,
+      ObjectMatteApplyKeys.after: after,
     },
     extra: extra,
   );
@@ -80,14 +81,14 @@ final class ObjectMatteCommands {
     Object? after,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('objectMatte.apply', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'point': point,
-    'box': box,
-    'frame': frame,
-    'track': track,
-    'before': before,
-    'after': after,
+    ObjectMatteApplyKeys.layer: layer,
+    ObjectMatteApplyKeys.effect: effect,
+    ObjectMatteApplyKeys.point: point,
+    ObjectMatteApplyKeys.box: box,
+    ObjectMatteApplyKeys.frame: frame,
+    ObjectMatteApplyKeys.track: track,
+    ObjectMatteApplyKeys.before: before,
+    ObjectMatteApplyKeys.after: after,
   }, extra: extra);
 
   /// Freeze Object Matte.
@@ -108,7 +109,11 @@ final class ObjectMatteCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'objectMatte.freeze',
-    <String, Object?>{'layer': layer, 'effect': effect, 'wait': wait},
+    <String, Object?>{
+      ObjectMatteFreezeKeys.layer: layer,
+      ObjectMatteFreezeKeys.effect: effect,
+      ObjectMatteFreezeKeys.wait: wait,
+    },
     extra: extra,
   );
 
@@ -127,9 +132,9 @@ final class ObjectMatteCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('objectMatte.freeze', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'wait': wait,
+    ObjectMatteFreezeKeys.layer: layer,
+    ObjectMatteFreezeKeys.effect: effect,
+    ObjectMatteFreezeKeys.wait: wait,
   }, extra: extra);
 
   /// Track Object Matte.
@@ -153,10 +158,10 @@ final class ObjectMatteCommands {
     _engine,
     'objectMatte.propagate',
     <String, Object?>{
-      'layer': layer,
-      'effect': effect,
-      'direction': direction,
-      'wait': wait,
+      ObjectMattePropagateKeys.layer: layer,
+      ObjectMattePropagateKeys.effect: effect,
+      ObjectMattePropagateKeys.direction: direction,
+      ObjectMattePropagateKeys.wait: wait,
     },
     extra: extra,
   );
@@ -178,10 +183,10 @@ final class ObjectMatteCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('objectMatte.propagate', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'direction': direction,
-    'wait': wait,
+    ObjectMattePropagateKeys.layer: layer,
+    ObjectMattePropagateKeys.effect: effect,
+    ObjectMattePropagateKeys.direction: direction,
+    ObjectMattePropagateKeys.wait: wait,
   }, extra: extra);
 
   /// Object Matte Status.
@@ -200,7 +205,10 @@ final class ObjectMatteCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'objectMatte.status',
-    <String, Object?>{'layer': layer, 'effect': effect},
+    <String, Object?>{
+      ObjectMatteStatusKeys.layer: layer,
+      ObjectMatteStatusKeys.effect: effect,
+    },
     extra: extra,
   );
 
@@ -217,8 +225,8 @@ final class ObjectMatteCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('objectMatte.status', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    ObjectMatteStatusKeys.layer: layer,
+    ObjectMatteStatusKeys.effect: effect,
   }, extra: extra);
 
   /// Unfreeze Object Matte.
@@ -237,7 +245,10 @@ final class ObjectMatteCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'objectMatte.unfreeze',
-    <String, Object?>{'layer': layer, 'effect': effect},
+    <String, Object?>{
+      ObjectMatteUnfreezeKeys.layer: layer,
+      ObjectMatteUnfreezeKeys.effect: effect,
+    },
     extra: extra,
   );
 
@@ -254,8 +265,8 @@ final class ObjectMatteCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('objectMatte.unfreeze', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    ObjectMatteUnfreezeKeys.layer: layer,
+    ObjectMatteUnfreezeKeys.effect: effect,
   }, extra: extra);
 }
 

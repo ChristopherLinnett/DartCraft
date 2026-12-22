@@ -10,12 +10,14 @@ import 'dart:developer' show Timeline;
 import 'dart:ui' show Size;
 
 import 'package:dart_craft/testing.dart';
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/core_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'recorded_engine.dart';
 import 'reply_changes.dart';
+import 'sent_params.dart';
 
 /// A host with an engine started over it and a document over that engine, whose answers of the
 /// document's reads a test may change between the reads.
@@ -206,15 +208,16 @@ final class PreviewRig {
     final Map<String, Object?> whole =
         jsonDecode(call.params) as Map<String, Object?>;
     final String name = whole['command']! as String;
-    final Map<String, Object?> arguments =
-        (whole['params'] ?? const <String, Object?>{}) as Map<String, Object?>;
+    final SentParams arguments = SentParams(
+      (whole['params'] ?? const <String, Object?>{}) as Map<String, Object?>,
+    );
     switch (name) {
       case EngineCommandIds.timeSet:
         if (refuseTime case final CraftException refusal?) {
           refuseTime = null;
           throw refusal;
         }
-        playhead = (arguments['time']! as num).toDouble();
+        playhead = (arguments[TimeSetKeys.time]! as num).toDouble();
       case EngineCommandIds.fileOpen ||
           EngineCommandIds.fileSaveAs ||
           EngineCommandIds.fileNewProject ||

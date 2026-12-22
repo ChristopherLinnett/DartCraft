@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `shape.dashes` commands.
 final class ShapeDashesCommands {
@@ -28,7 +29,10 @@ final class ShapeDashesCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'shape.dashes.add',
-    <String, Object?>{'layer': layer, 'prop': prop},
+    <String, Object?>{
+      ShapeDashesAddKeys.layer: layer,
+      ShapeDashesAddKeys.prop: prop,
+    },
     extra: extra,
   );
 
@@ -45,8 +49,8 @@ final class ShapeDashesCommands {
     Object? prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shape.dashes.add', <String, Object?>{
-    'layer': layer,
-    'prop': prop,
+    ShapeDashesAddKeys.layer: layer,
+    ShapeDashesAddKeys.prop: prop,
   }, extra: extra);
 
   /// Remove Dash or Gap.
@@ -65,7 +69,10 @@ final class ShapeDashesCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'shape.dashes.remove',
-    <String, Object?>{'layer': layer, 'prop': prop},
+    <String, Object?>{
+      ShapeDashesRemoveKeys.layer: layer,
+      ShapeDashesRemoveKeys.prop: prop,
+    },
     extra: extra,
   );
 
@@ -82,7 +89,7 @@ final class ShapeDashesCommands {
     Object? prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shape.dashes.remove', <String, Object?>{
-    'layer': layer,
-    'prop': prop,
+    ShapeDashesRemoveKeys.layer: layer,
+    ShapeDashesRemoveKeys.prop: prop,
   }, extra: extra);
 }

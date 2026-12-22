@@ -24,6 +24,15 @@ const String commandIdsFile = 'engine_command_ids.dart';
 /// The file of the counts.
 const String countsFile = 'facade_counts.dart';
 
+/// The file of the commands' keys: imported by every file whose methods write
+/// a key, and exported by the package's library of its own for them, never by
+/// the barrel.
+const String keysFile = 'command_keys.dart';
+
+/// The files the barrel leaves out: what the package itself reads, or exports
+/// through a library of its own.
+const Set<String> unexportedFiles = <String>{countsFile, keysFile};
+
 /// Every file of the facade as its text, by its name in the generated folder.
 ///
 /// [generator] is the name the gate registers the generator by, which every
@@ -66,10 +75,14 @@ Map<String, String> writeFacade(
     toolsFile: render(const <Directive>[], <Spec>[_tools(plan)]),
     commandIdsFile: render(const <Directive>[], <Spec>[_commandIds(plan)]),
     countsFile: render(const <Directive>[], <Spec>[_counts(plan)]),
+    keysFile: render(const <Directive>[], <Spec>[
+      _keyType,
+      for (final PlannedMethod method in plan.keys) _keys(method),
+    ]),
   };
   files[barrelFile] = render(<Directive>[
     for (final String file in <String>[...files.keys]..sort())
-      if (file != countsFile) Directive.export(file),
+      if (!unexportedFiles.contains(file)) Directive.export(file),
   ], const <Spec>[]);
   return files;
 }
@@ -113,11 +126,12 @@ TypeReference get _extraType => TypeReference(
 
 /// What a file of [namespace] imports: only what it names. The engine, which
 /// every namespace is made with; the entry, when it has a method or a step;
-/// the step's type, when it has a step; the library each key's type comes
-/// from, as the type table names it; `dart_craft`'s for what an enum type is
-/// written as; the files of the namespaces it hands out or takes a call's
-/// types from; and Flutter's name for the analyzer's mark on the member calls
-/// written beside it reach the engine through.
+/// the step's type, when it has a step; the commands' keys, when a method or a
+/// step writes one; the library each key's type comes from, as the type table
+/// names it; `dart_craft`'s for what an enum type is written as; the files of
+/// the namespaces it hands out or takes a call's types from; and Flutter's name
+/// for the analyzer's mark on the member calls written beside it reach the
+/// engine through.
 List<Directive> _imports(PlannedNamespace namespace) {
   final Iterable<PlannedMethod> methods = <PlannedMethod>[
     ...namespace.methods,
@@ -128,6 +142,8 @@ List<Directive> _imports(PlannedNamespace namespace) {
     '$fromGenerated/$engineSource',
     if (methods.isNotEmpty) '$fromGenerated/$entrySource',
     if (namespace.steps.isNotEmpty) '$fromGenerated/$stepSource',
+    if (methods.any((PlannedMethod method) => method.params.isNotEmpty))
+      keysFile,
     if (namespace.enums.isNotEmpty) coreLibrary,
     for (final PlannedMethod method in methods)
       for (final PlannedParam param in method.params) ?param.library,
@@ -290,7 +306,9 @@ Method _step(FacadePlan plan, PlannedStep step) => _command(
 /// The one writer of a command's call and of its step: the documentation, the
 /// parameters, and the generated entry's member [entry] handed the command's
 /// id, its keys and its extra keys, after [engine] where it takes one, naming
-/// nothing a key could take. A step throws nothing, so it has no [throwsDoc].
+/// nothing a key could take. Each key is written through its constant in the
+/// class of the command's keys, the one a stand-in reads it by, so the two
+/// cannot spell it apart. A step throws nothing, so it has no [throwsDoc].
 Method _command(
   FacadePlan plan,
   PlannedMethod method, {
@@ -317,7 +335,7 @@ Method _command(
   final Expression keys = literalMap(
     <Object?, Object?>{
       for (final PlannedParam param in method.params)
-        stringLiteral(param.key): refer(param.name),
+        refer(method.keysClass).property(param.name): refer(param.name),
     },
     _type('String'),
     _type('Object', nullable: true),
@@ -492,6 +510,63 @@ Class _constants(
     ]),
 );
 
+/// The type of every constant of the keys, written once: a `String`, so that a
+/// map of a command's parameters takes a key unchanged, and a type of its own,
+/// so that a reader of what a command was sent can take a key and refuse every
+/// other string. Only this file makes one: its constructor is private.
+ExtensionType get _keyType => ExtensionType(
+  (ExtensionTypeBuilder t) => t
+    ..name = keyType
+    ..constant = true
+    ..primaryConstructorName = '_'
+    ..representationDeclaration = RepresentationDeclaration(
+      (RepresentationDeclarationBuilder r) => r
+        ..name = '_spelled'
+        ..declaredRepresentationType = _type('String'),
+    )
+    ..implements.add(_type('String'))
+    ..docs.addAll(
+      docLines(
+        'A key of a command\'s parameters, as the engine spells it: the type '
+        'of every constant of the keys. It is a `String`, so a map of a '
+        'command\'s parameters takes it as a key unchanged; and a type of its '
+        'own, which only this file makes, so that a reader of what a command '
+        'was sent can take a key and refuse every other string.',
+      ),
+    ),
+);
+
+/// The class of [method]'s keys: one constant for each key, named as the
+/// parameter that sends it and holding the key as the engine spells it, in the
+/// order of the parameters, each a [keyType]. No list of them is written: a key
+/// the model names `all`, as some do, would take its name.
+Class _keys(PlannedMethod method) => Class(
+  (ClassBuilder c) => c
+    ..name = method.keysClass
+    ..modifier = ClassModifier.final$
+    ..abstract = true
+    ..docs.addAll(
+      docLines(
+        '${method.summary} The keys its typed call and its typed step write, '
+        'each as the engine spells it.',
+      ),
+    )
+    ..fields.addAll(<Field>[
+      for (final PlannedParam param in method.params)
+        Field(
+          (FieldBuilder f) => f
+            ..name = param.name
+            ..static = true
+            ..modifier = FieldModifier.constant
+            ..type = _type(keyType)
+            ..docs.addAll(docLines(param.doc))
+            ..assignment = refer(keyType)
+                .newInstanceNamed('_', <Expression>[stringLiteral(param.key)])
+                .code,
+        ),
+    ]),
+);
+
 Class _tools(FacadePlan plan) => _constants(
   toolsClass,
   const <String>[
@@ -541,6 +616,13 @@ Class _counts(FacadePlan plan) {
           'enums',
           'The number of open enum types the facade declares.',
           literalNum(plan.model.enumCount),
+          'int',
+        ),
+        (
+          'keyClasses',
+          "The number of commands whose keys `$keysFile` holds, a class of "
+              'them for each command that takes a key.',
+          literalNum(plan.keys.length),
           'int',
         ),
         (

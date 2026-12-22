@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `shortcuts` commands.
 final class ShortcutsCommands {
@@ -60,7 +61,10 @@ final class ShortcutsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'shortcuts.export',
-    <String, Object?>{'preset': preset, 'path': path},
+    <String, Object?>{
+      ShortcutsExportKeys.preset: preset,
+      ShortcutsExportKeys.path: path,
+    },
     extra: extra,
   );
 
@@ -77,8 +81,8 @@ final class ShortcutsCommands {
     Object? path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shortcuts.export', <String, Object?>{
-    'preset': preset,
-    'path': path,
+    ShortcutsExportKeys.preset: preset,
+    ShortcutsExportKeys.path: path,
   }, extra: extra);
 
   /// Import Keyboard Shortcuts.
@@ -99,7 +103,11 @@ final class ShortcutsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'shortcuts.import',
-    <String, Object?>{'path': path, 'preset': preset, 'name': name},
+    <String, Object?>{
+      ShortcutsImportKeys.path: path,
+      ShortcutsImportKeys.preset: preset,
+      ShortcutsImportKeys.name: name,
+    },
     extra: extra,
   );
 
@@ -118,9 +126,9 @@ final class ShortcutsCommands {
     Object? name,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shortcuts.import', <String, Object?>{
-    'path': path,
-    'preset': preset,
-    'name': name,
+    ShortcutsImportKeys.path: path,
+    ShortcutsImportKeys.preset: preset,
+    ShortcutsImportKeys.name: name,
   }, extra: extra);
 
   /// List Keyboard Shortcuts.
@@ -141,7 +149,11 @@ final class ShortcutsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'shortcuts.list',
-    <String, Object?>{'query': query, 'keys': keys, 'assigned': assigned},
+    <String, Object?>{
+      ShortcutsListKeys.query: query,
+      ShortcutsListKeys.keys: keys,
+      ShortcutsListKeys.assigned: assigned,
+    },
     extra: extra,
   );
 
@@ -160,9 +172,9 @@ final class ShortcutsCommands {
     bool? assigned,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shortcuts.list', <String, Object?>{
-    'query': query,
-    'keys': keys,
-    'assigned': assigned,
+    ShortcutsListKeys.query: query,
+    ShortcutsListKeys.keys: keys,
+    ShortcutsListKeys.assigned: assigned,
   }, extra: extra);
 
   /// Keyboard Shortcut Preset.
@@ -185,7 +197,12 @@ final class ShortcutsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'shortcuts.preset',
-    <String, Object?>{'op': op, 'name': name, 'from': from, 'newName': newName},
+    <String, Object?>{
+      ShortcutsPresetKeys.op: op,
+      ShortcutsPresetKeys.name: name,
+      ShortcutsPresetKeys.from: from,
+      ShortcutsPresetKeys.newName: newName,
+    },
     extra: extra,
   );
 
@@ -206,10 +223,10 @@ final class ShortcutsCommands {
     Object? newName,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shortcuts.preset', <String, Object?>{
-    'op': op,
-    'name': name,
-    'from': from,
-    'newName': newName,
+    ShortcutsPresetKeys.op: op,
+    ShortcutsPresetKeys.name: name,
+    ShortcutsPresetKeys.from: from,
+    ShortcutsPresetKeys.newName: newName,
   }, extra: extra);
 
   /// Reset Keyboard Shortcuts.
@@ -228,7 +245,10 @@ final class ShortcutsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'shortcuts.reset',
-    <String, Object?>{'command': command, 'params': params},
+    <String, Object?>{
+      ShortcutsResetKeys.command: command,
+      ShortcutsResetKeys.params: params,
+    },
     extra: extra,
   );
 
@@ -245,8 +265,8 @@ final class ShortcutsCommands {
     Object? params,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shortcuts.reset', <String, Object?>{
-    'command': command,
-    'params': params,
+    ShortcutsResetKeys.command: command,
+    ShortcutsResetKeys.params: params,
   }, extra: extra);
 
   /// Set Keyboard Shortcut.
@@ -264,12 +284,12 @@ final class ShortcutsCommands {
     Object? params,
     required Object keys,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'shortcuts.set',
-    <String, Object?>{'command': command, 'params': params, 'keys': keys},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'shortcuts.set', <String, Object?>{
+        ShortcutsSetKeys.command: command,
+        ShortcutsSetKeys.params: params,
+        ShortcutsSetKeys.keys: keys,
+      }, extra: extra);
 
   /// Set Keyboard Shortcut. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -286,9 +306,9 @@ final class ShortcutsCommands {
     required Object keys,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('shortcuts.set', <String, Object?>{
-    'command': command,
-    'params': params,
-    'keys': keys,
+    ShortcutsSetKeys.command: command,
+    ShortcutsSetKeys.params: params,
+    ShortcutsSetKeys.keys: keys,
   }, extra: extra);
 }
 

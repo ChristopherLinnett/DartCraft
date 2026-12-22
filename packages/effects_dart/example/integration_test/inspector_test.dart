@@ -357,7 +357,9 @@ void main() {
             layer: inspected.layer,
             path: opacityPath,
             value: text,
-            extra: <String, Object?>{'comp': inspected.comp},
+            extra: <String, Object?>{
+              EffectsEngine.compositionKey: inspected.comp,
+            },
           ),
           'the value set',
         );
@@ -465,7 +467,7 @@ void main() {
         side: KeysSetEaseSide.out,
         speed: 0,
         influence: 50,
-        extra: <String, Object?>{'comp': inspected.comp},
+        extra: <String, Object?>{EffectsEngine.compositionKey: inspected.comp},
       ),
       'the ease set',
     );

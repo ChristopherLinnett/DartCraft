@@ -5,6 +5,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `item` commands.
 final class ItemCommands {
@@ -27,7 +28,7 @@ final class ItemCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'item.metadata',
-    <String, Object?>{'item': item},
+    <String, Object?>{ItemMetadataKeys.item: item},
     extra: extra,
   );
 
@@ -42,7 +43,7 @@ final class ItemCommands {
     ItemReference? item,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('item.metadata', <String, Object?>{
-    'item': item,
+    ItemMetadataKeys.item: item,
   }, extra: extra);
 }
 

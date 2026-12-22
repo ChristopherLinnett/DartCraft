@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `script.settings` commands.
 final class ScriptSettingsCommands {
@@ -28,7 +29,10 @@ final class ScriptSettingsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'script.settings.get',
-    <String, Object?>{'section': section, 'key': key},
+    <String, Object?>{
+      ScriptSettingsGetKeys.section: section,
+      ScriptSettingsGetKeys.key: key,
+    },
     extra: extra,
   );
 
@@ -45,8 +49,8 @@ final class ScriptSettingsCommands {
     required Object key,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('script.settings.get', <String, Object?>{
-    'section': section,
-    'key': key,
+    ScriptSettingsGetKeys.section: section,
+    ScriptSettingsGetKeys.key: key,
   }, extra: extra);
 
   /// Save Script Setting.
@@ -67,7 +71,11 @@ final class ScriptSettingsCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'script.settings.save',
-    <String, Object?>{'section': section, 'key': key, 'value': value},
+    <String, Object?>{
+      ScriptSettingsSaveKeys.section: section,
+      ScriptSettingsSaveKeys.key: key,
+      ScriptSettingsSaveKeys.value: value,
+    },
     extra: extra,
   );
 
@@ -86,8 +94,8 @@ final class ScriptSettingsCommands {
     required Object value,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('script.settings.save', <String, Object?>{
-    'section': section,
-    'key': key,
-    'value': value,
+    ScriptSettingsSaveKeys.section: section,
+    ScriptSettingsSaveKeys.key: key,
+    ScriptSettingsSaveKeys.value: value,
   }, extra: extra);
 }

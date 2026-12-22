@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `liquify` commands.
 final class LiquifyCommands {
@@ -27,12 +28,11 @@ final class LiquifyCommands {
     Object? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'liquify.clear',
-    <String, Object?>{'layer': layer, 'effect': effect},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'liquify.clear', <String, Object?>{
+        LiquifyClearKeys.layer: layer,
+        LiquifyClearKeys.effect: effect,
+      }, extra: extra);
 
   /// Clear Liquify Mesh. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -47,8 +47,8 @@ final class LiquifyCommands {
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('liquify.clear', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
+    LiquifyClearKeys.layer: layer,
+    LiquifyClearKeys.effect: effect,
   }, extra: extra);
 
   /// Liquify Stroke.
@@ -84,16 +84,16 @@ final class LiquifyCommands {
     _engine,
     'liquify.stroke',
     <String, Object?>{
-      'layer': layer,
-      'effect': effect,
-      'tool': tool,
-      'points': points,
-      'size': size,
-      'pressure': pressure,
-      'jitter': jitter,
-      'cloneOffset': cloneOffset,
-      'time': time,
-      'frame': frame,
+      LiquifyStrokeKeys.layer: layer,
+      LiquifyStrokeKeys.effect: effect,
+      LiquifyStrokeKeys.tool: tool,
+      LiquifyStrokeKeys.points: points,
+      LiquifyStrokeKeys.size: size,
+      LiquifyStrokeKeys.pressure: pressure,
+      LiquifyStrokeKeys.jitter: jitter,
+      LiquifyStrokeKeys.cloneOffset: cloneOffset,
+      LiquifyStrokeKeys.time: time,
+      LiquifyStrokeKeys.frame: frame,
     },
     extra: extra,
   );
@@ -127,16 +127,16 @@ final class LiquifyCommands {
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('liquify.stroke', <String, Object?>{
-    'layer': layer,
-    'effect': effect,
-    'tool': tool,
-    'points': points,
-    'size': size,
-    'pressure': pressure,
-    'jitter': jitter,
-    'cloneOffset': cloneOffset,
-    'time': time,
-    'frame': frame,
+    LiquifyStrokeKeys.layer: layer,
+    LiquifyStrokeKeys.effect: effect,
+    LiquifyStrokeKeys.tool: tool,
+    LiquifyStrokeKeys.points: points,
+    LiquifyStrokeKeys.size: size,
+    LiquifyStrokeKeys.pressure: pressure,
+    LiquifyStrokeKeys.jitter: jitter,
+    LiquifyStrokeKeys.cloneOffset: cloneOffset,
+    LiquifyStrokeKeys.time: time,
+    LiquifyStrokeKeys.frame: frame,
   }, extra: extra);
 }
 

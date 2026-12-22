@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/state/document_jobs.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,10 +91,10 @@ final class ImportRig {
   /// Starts the background import through the document, as an app does.
   Future<void> startImport() async {
     await document.engine.exec(
-      'file.import',
+      EngineCommandIds.fileImport,
       params: <String, Object?>{
-        'paths': <String>['$containerMarker/tiny.png'],
-        'background': true,
+        FileImportKeys.paths: <String>['$containerMarker/tiny.png'],
+        FileImportKeys.background: true,
       },
     );
     await settle();
@@ -190,10 +191,10 @@ void main() {
         final HeldTime time = HeldTime(document);
         await settle();
         await document.engine.exec(
-          'file.import',
+          EngineCommandIds.fileImport,
           params: <String, Object?>{
-            'paths': <String>['$containerMarker/missing.png'],
-            'background': true,
+            FileImportKeys.paths: <String>['$containerMarker/missing.png'],
+            FileImportKeys.background: true,
           },
         );
         await settle();

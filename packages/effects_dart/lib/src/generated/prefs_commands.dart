@@ -4,6 +4,7 @@
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `prefs` commands.
 final class PrefsCommands {
@@ -24,7 +25,7 @@ final class PrefsCommands {
     Object? key,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prefs.get', <String, Object?>{
-    'key': key,
+    PrefsGetKeys.key: key,
   }, extra: extra);
 
   /// Get Setting. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -38,7 +39,7 @@ final class PrefsCommands {
     Object? key,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prefs.get', <String, Object?>{
-    'key': key,
+    PrefsGetKeys.key: key,
   }, extra: extra);
 
   /// Open Settings.
@@ -53,7 +54,7 @@ final class PrefsCommands {
     Object? page,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prefs.open', <String, Object?>{
-    'page': page,
+    PrefsOpenKeys.page: page,
   }, extra: extra);
 
   /// Open Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -67,7 +68,7 @@ final class PrefsCommands {
     Object? page,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prefs.open', <String, Object?>{
-    'page': page,
+    PrefsOpenKeys.page: page,
   }, extra: extra);
 
   /// Settings Pages.
@@ -112,7 +113,7 @@ final class PrefsCommands {
     Object? page,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prefs.reset', <String, Object?>{
-    'page': page,
+    PrefsResetKeys.page: page,
   }, extra: extra);
 
   /// Reset Settings. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -126,7 +127,7 @@ final class PrefsCommands {
     Object? page,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prefs.reset', <String, Object?>{
-    'page': page,
+    PrefsResetKeys.page: page,
   }, extra: extra);
 
   /// Change Setting.
@@ -145,9 +146,9 @@ final class PrefsCommands {
     Object? values,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prefs.set', <String, Object?>{
-    'key': key,
-    'value': value,
-    'values': values,
+    PrefsSetKeys.key: key,
+    PrefsSetKeys.value: value,
+    PrefsSetKeys.values: values,
   }, extra: extra);
 
   /// Change Setting. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -165,9 +166,9 @@ final class PrefsCommands {
     Object? values,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prefs.set', <String, Object?>{
-    'key': key,
-    'value': value,
-    'values': values,
+    PrefsSetKeys.key: key,
+    PrefsSetKeys.value: value,
+    PrefsSetKeys.values: values,
   }, extra: extra);
 }
 

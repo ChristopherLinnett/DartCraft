@@ -6,6 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `mask.featherPoint` commands.
 final class MaskFeatherPointCommands {
@@ -41,13 +42,13 @@ final class MaskFeatherPointCommands {
     _engine,
     'mask.featherPoint.add',
     <String, Object?>{
-      'layer': layer,
-      'mask': mask,
-      'segment': segment,
-      't': t,
-      'point': point,
-      'radius': radius,
-      'tension': tension,
+      MaskFeatherPointAddKeys.layer: layer,
+      MaskFeatherPointAddKeys.mask: mask,
+      MaskFeatherPointAddKeys.segment: segment,
+      MaskFeatherPointAddKeys.t: t,
+      MaskFeatherPointAddKeys.point: point,
+      MaskFeatherPointAddKeys.radius: radius,
+      MaskFeatherPointAddKeys.tension: tension,
     },
     extra: extra,
   );
@@ -75,13 +76,13 @@ final class MaskFeatherPointCommands {
     num? tension,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.featherPoint.add', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'segment': segment,
-    't': t,
-    'point': point,
-    'radius': radius,
-    'tension': tension,
+    MaskFeatherPointAddKeys.layer: layer,
+    MaskFeatherPointAddKeys.mask: mask,
+    MaskFeatherPointAddKeys.segment: segment,
+    MaskFeatherPointAddKeys.t: t,
+    MaskFeatherPointAddKeys.point: point,
+    MaskFeatherPointAddKeys.radius: radius,
+    MaskFeatherPointAddKeys.tension: tension,
   }, extra: extra);
 
   /// Mask Feather Points.
@@ -100,7 +101,10 @@ final class MaskFeatherPointCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mask.featherPoint.list',
-    <String, Object?>{'layer': layer, 'mask': mask},
+    <String, Object?>{
+      MaskFeatherPointListKeys.layer: layer,
+      MaskFeatherPointListKeys.mask: mask,
+    },
     extra: extra,
   );
 
@@ -117,8 +121,8 @@ final class MaskFeatherPointCommands {
     required Object mask,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.featherPoint.list', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
+    MaskFeatherPointListKeys.layer: layer,
+    MaskFeatherPointListKeys.mask: mask,
   }, extra: extra);
 
   /// Delete Mask Feather Point.
@@ -141,7 +145,12 @@ final class MaskFeatherPointCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'mask.featherPoint.remove',
-    <String, Object?>{'layer': layer, 'mask': mask, 'index': index, 'all': all},
+    <String, Object?>{
+      MaskFeatherPointRemoveKeys.layer: layer,
+      MaskFeatherPointRemoveKeys.mask: mask,
+      MaskFeatherPointRemoveKeys.index: index,
+      MaskFeatherPointRemoveKeys.all: all,
+    },
     extra: extra,
   );
 
@@ -161,11 +170,13 @@ final class MaskFeatherPointCommands {
     Object? index,
     Object? all,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'mask.featherPoint.remove',
-    <String, Object?>{'layer': layer, 'mask': mask, 'index': index, 'all': all},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.step('mask.featherPoint.remove', <String, Object?>{
+        MaskFeatherPointRemoveKeys.layer: layer,
+        MaskFeatherPointRemoveKeys.mask: mask,
+        MaskFeatherPointRemoveKeys.index: index,
+        MaskFeatherPointRemoveKeys.all: all,
+      }, extra: extra);
 
   /// Move Mask Feather Point.
   ///
@@ -200,16 +211,16 @@ final class MaskFeatherPointCommands {
     _engine,
     'mask.featherPoint.set',
     <String, Object?>{
-      'layer': layer,
-      'mask': mask,
-      'index': index,
-      'segment': segment,
-      't': t,
-      'point': point,
-      'radius': radius,
-      'toward': toward,
-      'tension': tension,
-      'merge': merge,
+      MaskFeatherPointSetKeys.layer: layer,
+      MaskFeatherPointSetKeys.mask: mask,
+      MaskFeatherPointSetKeys.index: index,
+      MaskFeatherPointSetKeys.segment: segment,
+      MaskFeatherPointSetKeys.t: t,
+      MaskFeatherPointSetKeys.point: point,
+      MaskFeatherPointSetKeys.radius: radius,
+      MaskFeatherPointSetKeys.toward: toward,
+      MaskFeatherPointSetKeys.tension: tension,
+      MaskFeatherPointSetKeys.merge: merge,
     },
     extra: extra,
   );
@@ -243,15 +254,15 @@ final class MaskFeatherPointCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('mask.featherPoint.set', <String, Object?>{
-    'layer': layer,
-    'mask': mask,
-    'index': index,
-    'segment': segment,
-    't': t,
-    'point': point,
-    'radius': radius,
-    'toward': toward,
-    'tension': tension,
-    'merge': merge,
+    MaskFeatherPointSetKeys.layer: layer,
+    MaskFeatherPointSetKeys.mask: mask,
+    MaskFeatherPointSetKeys.index: index,
+    MaskFeatherPointSetKeys.segment: segment,
+    MaskFeatherPointSetKeys.t: t,
+    MaskFeatherPointSetKeys.point: point,
+    MaskFeatherPointSetKeys.radius: radius,
+    MaskFeatherPointSetKeys.toward: toward,
+    MaskFeatherPointSetKeys.tension: tension,
+    MaskFeatherPointSetKeys.merge: merge,
   }, extra: extra);
 }

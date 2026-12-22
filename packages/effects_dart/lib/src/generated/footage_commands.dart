@@ -5,6 +5,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `footage` commands.
 final class FootageCommands {
@@ -26,12 +27,11 @@ final class FootageCommands {
     Object? items,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'footage.check',
-    <String, Object?>{'items': items, 'wait': wait},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'footage.check', <String, Object?>{
+        FootageCheckKeys.items: items,
+        FootageCheckKeys.wait: wait,
+      }, extra: extra);
 
   /// Check Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -46,8 +46,8 @@ final class FootageCommands {
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('footage.check', <String, Object?>{
-    'items': items,
-    'wait': wait,
+    FootageCheckKeys.items: items,
+    FootageCheckKeys.wait: wait,
   }, extra: extra);
 
   /// Clear In and Out.
@@ -154,7 +154,7 @@ final class FootageCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'footage.open',
-    <String, Object?>{'item': item},
+    <String, Object?>{FootageOpenKeys.item: item},
     extra: extra,
   );
 
@@ -169,7 +169,7 @@ final class FootageCommands {
     required ItemReference item,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('footage.open', <String, Object?>{
-    'item': item,
+    FootageOpenKeys.item: item,
   }, extra: extra);
 
   /// Overlay Edit.
@@ -195,11 +195,11 @@ final class FootageCommands {
     _engine,
     'footage.overlayEdit',
     <String, Object?>{
-      'item': item,
-      'comp': comp,
-      'in': in_,
-      'out': out,
-      'at': at,
+      FootageOverlayEditKeys.item: item,
+      FootageOverlayEditKeys.comp: comp,
+      FootageOverlayEditKeys.in_: in_,
+      FootageOverlayEditKeys.out: out,
+      FootageOverlayEditKeys.at: at,
     },
     extra: extra,
   );
@@ -223,11 +223,11 @@ final class FootageCommands {
     Object? at,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('footage.overlayEdit', <String, Object?>{
-    'item': item,
-    'comp': comp,
-    'in': in_,
-    'out': out,
-    'at': at,
+    FootageOverlayEditKeys.item: item,
+    FootageOverlayEditKeys.comp: comp,
+    FootageOverlayEditKeys.in_: in_,
+    FootageOverlayEditKeys.out: out,
+    FootageOverlayEditKeys.at: at,
   }, extra: extra);
 
   /// Relink Footage.
@@ -246,7 +246,10 @@ final class FootageCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'footage.relink',
-    <String, Object?>{'item': item, 'path': path},
+    <String, Object?>{
+      FootageRelinkKeys.item: item,
+      FootageRelinkKeys.path: path,
+    },
     extra: extra,
   );
 
@@ -263,8 +266,8 @@ final class FootageCommands {
     required Object path,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('footage.relink', <String, Object?>{
-    'item': item,
-    'path': path,
+    FootageRelinkKeys.item: item,
+    FootageRelinkKeys.path: path,
   }, extra: extra);
 
   /// Reload Changed Footage.
@@ -320,11 +323,11 @@ final class FootageCommands {
     _engine,
     'footage.rippleInsertEdit',
     <String, Object?>{
-      'item': item,
-      'comp': comp,
-      'in': in_,
-      'out': out,
-      'at': at,
+      FootageRippleInsertEditKeys.item: item,
+      FootageRippleInsertEditKeys.comp: comp,
+      FootageRippleInsertEditKeys.in_: in_,
+      FootageRippleInsertEditKeys.out: out,
+      FootageRippleInsertEditKeys.at: at,
     },
     extra: extra,
   );
@@ -349,11 +352,11 @@ final class FootageCommands {
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.step('footage.rippleInsertEdit', <String, Object?>{
-        'item': item,
-        'comp': comp,
-        'in': in_,
-        'out': out,
-        'at': at,
+        FootageRippleInsertEditKeys.item: item,
+        FootageRippleInsertEditKeys.comp: comp,
+        FootageRippleInsertEditKeys.in_: in_,
+        FootageRippleInsertEditKeys.out: out,
+        FootageRippleInsertEditKeys.at: at,
       }, extra: extra);
 
   /// Set In Point.
@@ -369,12 +372,11 @@ final class FootageCommands {
     Object? time,
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'footage.setIn',
-    <String, Object?>{'time': time, 'frame': frame},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'footage.setIn', <String, Object?>{
+        FootageSetInKeys.time: time,
+        FootageSetInKeys.frame: frame,
+      }, extra: extra);
 
   /// Set In Point. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
@@ -389,8 +391,8 @@ final class FootageCommands {
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('footage.setIn', <String, Object?>{
-    'time': time,
-    'frame': frame,
+    FootageSetInKeys.time: time,
+    FootageSetInKeys.frame: frame,
   }, extra: extra);
 
   /// Set Out Point.
@@ -409,7 +411,10 @@ final class FootageCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'footage.setOut',
-    <String, Object?>{'time': time, 'frame': frame},
+    <String, Object?>{
+      FootageSetOutKeys.time: time,
+      FootageSetOutKeys.frame: frame,
+    },
     extra: extra,
   );
 
@@ -426,8 +431,8 @@ final class FootageCommands {
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('footage.setOut', <String, Object?>{
-    'time': time,
-    'frame': frame,
+    FootageSetOutKeys.time: time,
+    FootageSetOutKeys.frame: frame,
   }, extra: extra);
 
   /// Footage Panel Time.
@@ -446,7 +451,10 @@ final class FootageCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'footage.setTime',
-    <String, Object?>{'time': time, 'frame': frame},
+    <String, Object?>{
+      FootageSetTimeKeys.time: time,
+      FootageSetTimeKeys.frame: frame,
+    },
     extra: extra,
   );
 
@@ -463,8 +471,8 @@ final class FootageCommands {
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('footage.setTime', <String, Object?>{
-    'time': time,
-    'frame': frame,
+    FootageSetTimeKeys.time: time,
+    FootageSetTimeKeys.frame: frame,
   }, extra: extra);
 }
 

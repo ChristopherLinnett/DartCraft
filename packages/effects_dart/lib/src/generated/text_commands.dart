@@ -7,6 +7,7 @@ import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../item_reference.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `text` commands.
 final class TextCommands {
@@ -33,7 +34,11 @@ final class TextCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'text.addSelector',
-    <String, Object?>{'layer': layer, 'animator': animator, 'kind': kind},
+    <String, Object?>{
+      TextAddSelectorKeys.layer: layer,
+      TextAddSelectorKeys.animator: animator,
+      TextAddSelectorKeys.kind: kind,
+    },
     extra: extra,
   );
 
@@ -52,9 +57,9 @@ final class TextCommands {
     required TextAddSelectorKind kind,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.addSelector', <String, Object?>{
-    'layer': layer,
-    'animator': animator,
-    'kind': kind,
+    TextAddSelectorKeys.layer: layer,
+    TextAddSelectorKeys.animator: animator,
+    TextAddSelectorKeys.kind: kind,
   }, extra: extra);
 
   /// Variable Font Axes.
@@ -75,7 +80,11 @@ final class TextCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'text.animatorFontAxes',
-    <String, Object?>{'layer': layer, 'axis': axis, 'animator': animator},
+    <String, Object?>{
+      TextAnimatorFontAxesKeys.layer: layer,
+      TextAnimatorFontAxesKeys.axis: axis,
+      TextAnimatorFontAxesKeys.animator: animator,
+    },
     extra: extra,
   );
 
@@ -94,9 +103,9 @@ final class TextCommands {
     ItemReference? animator,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.animatorFontAxes', <String, Object?>{
-    'layer': layer,
-    'axis': axis,
-    'animator': animator,
+    TextAnimatorFontAxesKeys.layer: layer,
+    TextAnimatorFontAxesKeys.axis: axis,
+    TextAnimatorFontAxesKeys.animator: animator,
   }, extra: extra);
 
   /// Text Animator Properties.
@@ -149,11 +158,11 @@ final class TextCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'text.delete', <String, Object?>{
-    'layer': layer,
-    'direction': direction,
-    'word': word,
-    'range': range,
-    'merge': merge,
+    TextDeleteKeys.layer: layer,
+    TextDeleteKeys.direction: direction,
+    TextDeleteKeys.word: word,
+    TextDeleteKeys.range: range,
+    TextDeleteKeys.merge: merge,
   }, extra: extra);
 
   /// Delete Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -175,11 +184,11 @@ final class TextCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.delete', <String, Object?>{
-    'layer': layer,
-    'direction': direction,
-    'word': word,
-    'range': range,
-    'merge': merge,
+    TextDeleteKeys.layer: layer,
+    TextDeleteKeys.direction: direction,
+    TextDeleteKeys.word: word,
+    TextDeleteKeys.range: range,
+    TextDeleteKeys.merge: merge,
   }, extra: extra);
 
   /// Delete Text Around Selection.
@@ -205,11 +214,11 @@ final class TextCommands {
     _engine,
     'text.deleteSurrounding',
     <String, Object?>{
-      'layer': layer,
-      'before': before,
-      'after': after,
-      'bytes': bytes,
-      'merge': merge,
+      TextDeleteSurroundingKeys.layer: layer,
+      TextDeleteSurroundingKeys.before: before,
+      TextDeleteSurroundingKeys.after: after,
+      TextDeleteSurroundingKeys.bytes: bytes,
+      TextDeleteSurroundingKeys.merge: merge,
     },
     extra: extra,
   );
@@ -233,11 +242,11 @@ final class TextCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.deleteSurrounding', <String, Object?>{
-    'layer': layer,
-    'before': before,
-    'after': after,
-    'bytes': bytes,
-    'merge': merge,
+    TextDeleteSurroundingKeys.layer: layer,
+    TextDeleteSurroundingKeys.before: before,
+    TextDeleteSurroundingKeys.after: after,
+    TextDeleteSurroundingKeys.bytes: bytes,
+    TextDeleteSurroundingKeys.merge: merge,
   }, extra: extra);
 
   /// Edit Text.
@@ -258,10 +267,10 @@ final class TextCommands {
     Object? created,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'text.edit', <String, Object?>{
-    'layer': layer,
-    'select': select,
-    'caret': caret,
-    'created': created,
+    TextEditKeys.layer: layer,
+    TextEditKeys.select: select,
+    TextEditKeys.caret: caret,
+    TextEditKeys.created: created,
   }, extra: extra);
 
   /// Edit Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -281,10 +290,10 @@ final class TextCommands {
     Object? created,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.edit', <String, Object?>{
-    'layer': layer,
-    'select': select,
-    'caret': caret,
-    'created': created,
+    TextEditKeys.layer: layer,
+    TextEditKeys.select: select,
+    TextEditKeys.caret: caret,
+    TextEditKeys.created: created,
   }, extra: extra);
 
   /// Exit Text Editing.
@@ -335,7 +344,11 @@ final class TextCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'text.fontFeatures',
-    <String, Object?>{'layer': layer, 'font': font, 'style': style},
+    <String, Object?>{
+      TextFontFeaturesKeys.layer: layer,
+      TextFontFeaturesKeys.font: font,
+      TextFontFeaturesKeys.style: style,
+    },
     extra: extra,
   );
 
@@ -354,9 +367,9 @@ final class TextCommands {
     Object? style,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.fontFeatures', <String, Object?>{
-    'layer': layer,
-    'font': font,
-    'style': style,
+    TextFontFeaturesKeys.layer: layer,
+    TextFontFeaturesKeys.font: font,
+    TextFontFeaturesKeys.style: style,
   }, extra: extra);
 
   /// List Fonts.
@@ -375,9 +388,9 @@ final class TextCommands {
     Object? rescan,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'text.fonts', <String, Object?>{
-    'query': query,
-    'variable': variable,
-    'rescan': rescan,
+    TextFontsKeys.query: query,
+    TextFontsKeys.variable: variable,
+    TextFontsKeys.rescan: rescan,
   }, extra: extra);
 
   /// List Fonts. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -395,9 +408,9 @@ final class TextCommands {
     Object? rescan,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.fonts', <String, Object?>{
-    'query': query,
-    'variable': variable,
-    'rescan': rescan,
+    TextFontsKeys.query: query,
+    TextFontsKeys.variable: variable,
+    TextFontsKeys.rescan: rescan,
   }, extra: extra);
 
   /// Type Text.
@@ -418,10 +431,10 @@ final class TextCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'text.insert', <String, Object?>{
-    'layer': layer,
-    'text': text,
-    'range': range,
-    'merge': merge,
+    TextInsertKeys.layer: layer,
+    TextInsertKeys.text: text,
+    TextInsertKeys.range: range,
+    TextInsertKeys.merge: merge,
   }, extra: extra);
 
   /// Type Text. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -441,10 +454,10 @@ final class TextCommands {
     Object? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.insert', <String, Object?>{
-    'layer': layer,
-    'text': text,
-    'range': range,
-    'merge': merge,
+    TextInsertKeys.layer: layer,
+    TextInsertKeys.text: text,
+    TextInsertKeys.range: range,
+    TextInsertKeys.merge: merge,
   }, extra: extra);
 
   /// Move Text Caret.
@@ -463,7 +476,10 @@ final class TextCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'text.moveCaret',
-    <String, Object?>{'to': to, 'extend': extend},
+    <String, Object?>{
+      TextMoveCaretKeys.to: to,
+      TextMoveCaretKeys.extend: extend,
+    },
     extra: extra,
   );
 
@@ -480,8 +496,8 @@ final class TextCommands {
     Object? extend,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.moveCaret', <String, Object?>{
-    'to': to,
-    'extend': extend,
+    TextMoveCaretKeys.to: to,
+    TextMoveCaretKeys.extend: extend,
   }, extra: extra);
 
   /// Text Animation Presets.
@@ -528,7 +544,7 @@ final class TextCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'text.removeAllAnimators',
-    <String, Object?>{'layers': layers},
+    <String, Object?>{TextRemoveAllAnimatorsKeys.layers: layers},
     extra: extra,
   );
 
@@ -543,7 +559,7 @@ final class TextCommands {
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.removeAllAnimators', <String, Object?>{
-    'layers': layers,
+    TextRemoveAllAnimatorsKeys.layers: layers,
   }, extra: extra);
 
   /// Set Text Selection.
@@ -564,7 +580,11 @@ final class TextCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'text.setSelection',
-    <String, Object?>{'layer': layer, 'start': start, 'end': end},
+    <String, Object?>{
+      TextSetSelectionKeys.layer: layer,
+      TextSetSelectionKeys.start: start,
+      TextSetSelectionKeys.end: end,
+    },
     extra: extra,
   );
 
@@ -583,9 +603,9 @@ final class TextCommands {
     Object? end,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.setSelection', <String, Object?>{
-    'layer': layer,
-    'start': start,
-    'end': end,
+    TextSetSelectionKeys.layer: layer,
+    TextSetSelectionKeys.start: start,
+    TextSetSelectionKeys.end: end,
   }, extra: extra);
 }
 

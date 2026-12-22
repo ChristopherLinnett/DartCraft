@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show internal;
 import '../command_entry.dart';
 import '../effects_engine.dart';
 import '../run_step.dart';
+import 'command_keys.dart';
 
 /// The `templates` commands.
 final class TemplatesCommands {
@@ -41,10 +42,10 @@ final class TemplatesCommands {
     _engine,
     'templates.create',
     <String, Object?>{
-      'id': id,
-      'path': path,
-      'projectPath': projectPath,
-      'footageDir': footageDir,
+      TemplatesCreateKeys.id: id,
+      TemplatesCreateKeys.path: path,
+      TemplatesCreateKeys.projectPath: projectPath,
+      TemplatesCreateKeys.footageDir: footageDir,
     },
     extra: extra,
   );
@@ -66,10 +67,10 @@ final class TemplatesCommands {
     Object? footageDir,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('templates.create', <String, Object?>{
-    'id': id,
-    'path': path,
-    'projectPath': projectPath,
-    'footageDir': footageDir,
+    TemplatesCreateKeys.id: id,
+    TemplatesCreateKeys.path: path,
+    TemplatesCreateKeys.projectPath: projectPath,
+    TemplatesCreateKeys.footageDir: footageDir,
   }, extra: extra);
 
   /// Delete Template.
@@ -86,7 +87,7 @@ final class TemplatesCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'templates.delete',
-    <String, Object?>{'id': id},
+    <String, Object?>{TemplatesDeleteKeys.id: id},
     extra: extra,
   );
 
@@ -101,7 +102,7 @@ final class TemplatesCommands {
     required Object id,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('templates.delete', <String, Object?>{
-    'id': id,
+    TemplatesDeleteKeys.id: id,
   }, extra: extra);
 
   /// Project Templates.
@@ -118,7 +119,7 @@ final class TemplatesCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'templates.list',
-    <String, Object?>{'thumbnails': thumbnails},
+    <String, Object?>{TemplatesListKeys.thumbnails: thumbnails},
     extra: extra,
   );
 
@@ -133,7 +134,7 @@ final class TemplatesCommands {
     bool? thumbnails,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('templates.list', <String, Object?>{
-    'thumbnails': thumbnails,
+    TemplatesListKeys.thumbnails: thumbnails,
   }, extra: extra);
 
   /// Save as Template.
@@ -161,12 +162,12 @@ final class TemplatesCommands {
     _engine,
     'templates.saveAs',
     <String, Object?>{
-      'name': name,
-      'description': description,
-      'category': category,
-      'overwrite': overwrite,
-      'embedFootage': embedFootage,
-      'embedLimitMB': embedLimitMB,
+      TemplatesSaveAsKeys.name: name,
+      TemplatesSaveAsKeys.description: description,
+      TemplatesSaveAsKeys.category: category,
+      TemplatesSaveAsKeys.overwrite: overwrite,
+      TemplatesSaveAsKeys.embedFootage: embedFootage,
+      TemplatesSaveAsKeys.embedLimitMB: embedLimitMB,
     },
     extra: extra,
   );
@@ -192,12 +193,12 @@ final class TemplatesCommands {
     Object? embedLimitMB,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('templates.saveAs', <String, Object?>{
-    'name': name,
-    'description': description,
-    'category': category,
-    'overwrite': overwrite,
-    'embedFootage': embedFootage,
-    'embedLimitMB': embedLimitMB,
+    TemplatesSaveAsKeys.name: name,
+    TemplatesSaveAsKeys.description: description,
+    TemplatesSaveAsKeys.category: category,
+    TemplatesSaveAsKeys.overwrite: overwrite,
+    TemplatesSaveAsKeys.embedFootage: embedFootage,
+    TemplatesSaveAsKeys.embedLimitMB: embedLimitMB,
   }, extra: extra);
 
   /// Template Thumbnail.
@@ -214,7 +215,7 @@ final class TemplatesCommands {
   }) => GeneratedCommandEntry.command(
     _engine,
     'templates.thumbnail',
-    <String, Object?>{'id': id},
+    <String, Object?>{TemplatesThumbnailKeys.id: id},
     extra: extra,
   );
 
@@ -229,7 +230,7 @@ final class TemplatesCommands {
     required Object id,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('templates.thumbnail', <String, Object?>{
-    'id': id,
+    TemplatesThumbnailKeys.id: id,
   }, extra: extra);
 }
 
