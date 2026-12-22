@@ -3,6 +3,7 @@ package io.github.christopherlinnett.dartcraft
 import android.content.Context
 import io.github.christopherlinnett.craftbridge.core.Folders
 import io.github.christopherlinnett.craftbridge.core.ProgressHandler
+import io.github.christopherlinnett.craftbridge.core.TaskHandler
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.GpuChoice
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
@@ -18,7 +19,9 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * A member this interface gains after its first four has a body of its own, which refuses the call as the
  * `unsupported` kind. So a plugin written before the member existed still builds against a newer core, and Dart is
- * told, by a typed error, what that plugin's engine does not do.
+ * told, by a typed error, what that plugin's engine does not do. [gpuPreview] is an answer and no call, so its own is
+ * none, and [listenForTasks] is no call of Dart's but the bridge's own as an engine starts, so its own listens to
+ * nothing and refuses nothing.
  */
 interface BridgeEngine {
     /**
@@ -73,6 +76,16 @@ interface BridgeEngine {
      * a plugin's wrapper keeps the GPU feed without naming it.
      */
     val gpuPreview: EnginePreview? get() = null
+
+    /**
+     * Hands [handler] each word of the engine's background tasks from now on, in place of the handler handed so far,
+     * as the parent's `Engine.listenForTasks` does: each task that lands, with its record, and the word that tasks may
+     * have landed untold. [handler] is told on the engine's own thread, between two calls, so it returns at once.
+     *
+     * The bridge calls this once, as the engine starts, and Dart never does, so it refuses nothing by default: an
+     * engine whose plugin gave it no background tasks tells of none, and its start goes on.
+     */
+    suspend fun listenForTasks(handler: TaskHandler?) = Unit
 }
 
 /** How a Craft app's engine starts: the one thing a Craft plugin tells the core about its engine. */

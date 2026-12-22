@@ -298,6 +298,7 @@ class BridgeHostTest : HostTesting() {
             watched("beginSession") { host.beginSession() }
             watched("appDefaultFolders") { host.appDefaultFolders() }
             val handle = watched("startEngine") { host.startEngine("threads", options) }
+            watched("boundTaskWords") { host.boundTaskWords(1, 1) }
             watched("runningEngines") { host.runningEngines() }
             watched("request") { host.request(SESSION, handle, "echo", json("{}")) }
             watched("mcp") { host.mcp(SESSION, handle, json("line")) }

@@ -307,6 +307,7 @@ class PreviewTest : HostTesting() {
         assertEquals(listOf(Posted(PixelSize(540, 960), PixelSize(540, 960), 1.5)), surface.posts)
         val events = events()
         assertEquals(listOf(PreviewStateMessage.READY), events.mapNotNull { it.status?.state })
+        assertEquals(PreviewFeedMessage.FRAME, events.mapNotNull { it.status }.single().feed)
         assertEquals(listOf(shown), events.mapNotNull { it.shown })
         assertEquals(1L, events.mapNotNull { it.stats }.single().drawn)
         assertTrue(events.all { it.preview == preview.preview })
@@ -1915,7 +1916,7 @@ class PreviewTest : HostTesting() {
         assertEquals(0, untouched.get())
         // The seam cannot ask it either: the bridge's engine has no call that finds a device.
         assertEquals(
-            setOf("request", "mcp", "recovery", "shutDown", "job", "frame", "getGpuPreview"),
+            setOf("request", "mcp", "recovery", "shutDown", "job", "frame", "getGpuPreview", "listenForTasks"),
             // What the compiler adds to an interface member that has a body is no member of the engine.
             BridgeEngine::class.java.declaredMethods.map { it.name }.filterNot { '$' in it }.toSet(),
         )
@@ -1963,6 +1964,8 @@ class PreviewTest : HostTesting() {
         assertEquals(0, door.detaches.get())
         assertEquals(0, door.frames.get())
         assertTrue(surfaces.made.single().posts.isEmpty())
+        // The status names the feed that drew the frame shown.
+        assertEquals(PreviewFeedMessage.GPU, events().mapNotNull { it.status }.last().feed)
     }
 
     @Test fun `a present whose surface showed nothing counts as replaced, not drawn`() {

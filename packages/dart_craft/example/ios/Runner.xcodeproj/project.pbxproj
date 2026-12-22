@@ -18,6 +18,7 @@
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		9A1C0DE0000000000000C3C1 /* HostTesting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C3C2 /* HostTesting.swift */; };
 		9A1C0DE0000000000000C3C3 /* JobsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C3C4 /* JobsTests.swift */; };
+		9A1C0DE0000000000000CAC1 /* TasksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000CAC2 /* TasksTests.swift */; };
 		9A1C0DE0000000000000C3C5 /* FramesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C3C6 /* FramesTests.swift */; };
 		9A1C0DE0000000000000C9E1 /* EnginePreviewRequestsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C9E2 /* EnginePreviewRequestsTests.swift */; };
 		9A1C0DE0000000000000C4C5 /* BlockDeliveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1C0DE0000000000000C4C6 /* BlockDeliveryTests.swift */; };
@@ -68,6 +69,7 @@
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		9A1C0DE0000000000000C3C2 /* HostTesting.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HostTesting.swift; sourceTree = "<group>"; };
 		9A1C0DE0000000000000C3C4 /* JobsTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = JobsTests.swift; sourceTree = "<group>"; };
+		9A1C0DE0000000000000CAC2 /* TasksTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TasksTests.swift; sourceTree = "<group>"; };
 		9A1C0DE0000000000000C3C6 /* FramesTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FramesTests.swift; sourceTree = "<group>"; };
 		9A1C0DE0000000000000C9E2 /* EnginePreviewRequestsTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = EnginePreviewRequestsTests.swift; sourceTree = "<group>"; };
 		9A1C0DE0000000000000C4C6 /* BlockDeliveryTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BlockDeliveryTests.swift; sourceTree = "<group>"; };
@@ -109,6 +111,7 @@
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 				9A1C0DE0000000000000C3C2 /* HostTesting.swift */,
 				9A1C0DE0000000000000C3C4 /* JobsTests.swift */,
+				9A1C0DE0000000000000CAC2 /* TasksTests.swift */,
 				9A1C0DE0000000000000C3C6 /* FramesTests.swift */,
 				9A1C0DE0000000000000C4C6 /* BlockDeliveryTests.swift */,
 				9A1C0DE0000000000000C7C2 /* ReplyLimitTests.swift */,
@@ -322,6 +325,7 @@
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
 				9A1C0DE0000000000000C3C1 /* HostTesting.swift in Sources */,
 				9A1C0DE0000000000000C3C3 /* JobsTests.swift in Sources */,
+				9A1C0DE0000000000000CAC1 /* TasksTests.swift in Sources */,
 				9A1C0DE0000000000000C3C5 /* FramesTests.swift in Sources */,
 				9A1C0DE0000000000000C4C5 /* BlockDeliveryTests.swift in Sources */,
 				9A1C0DE0000000000000C7C1 /* ReplyLimitTests.swift in Sources */,

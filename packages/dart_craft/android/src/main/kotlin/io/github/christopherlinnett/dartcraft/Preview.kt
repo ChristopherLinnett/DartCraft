@@ -124,6 +124,9 @@ internal class Preview(
     private var inUse = asked
     private var content: PixelSize? = null
     private var status = PreviewStatusMessage(PreviewStateMessage.STARTING, null)
+
+    /** The feed that drew the last frame shown, which the status names; null until one is shown. */
+    private var drewBy: PreviewFeedMessage? = null
     private var surfaceGone = false
     private var returned = false
 
@@ -499,6 +502,7 @@ internal class Preview(
     ) {
         val playing = ask.play
         if (drawn.shown) {
+            drewBy = feed.kind
             val late =
                 playing != null &&
                     drawn.presentedMicros - ask.chosenAtMicros > maxOf(playing.clock.periodMicros, playing.vsyncPeriodMicros.toDouble())
@@ -699,7 +703,7 @@ internal class Preview(
         error: FlutterError?,
         serving: Ask? = null,
     ) {
-        val next = PreviewStatusMessage(to, error?.toPreviewFailure())
+        val next = PreviewStatusMessage(to, error?.toPreviewFailure(), drewBy)
         if (next == status) return
         status = next
         post(event(status = next), serving)

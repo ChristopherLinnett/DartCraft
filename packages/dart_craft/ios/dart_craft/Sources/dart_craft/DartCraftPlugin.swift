@@ -2,24 +2,32 @@ import Flutter
 
 /// The plugin Flutter registers with every Flutter engine of the app: it answers the bridge's calls with a
 /// `CraftBridgeHost` of its own, and ends the previews that host made and the engines it started when the Flutter
-/// engine goes. The streams of job events and of preview events are registered once, here, each with the one sender
-/// that host's jobs or previews report through.
+/// engine goes. The streams of job events, of task words and of preview events are registered once, here, each with the
+/// one sender that host's jobs, engines or previews report through.
 public final class DartCraftPlugin: NSObject, FlutterPlugin {
     private let jobSender: JobEventSender
-    private let previewSender: PreviewEventSender
+    private let taskSender: TaskEventSender
+    /// What every preview of the host reports through, to Dart's one stream of preview events. Internal, not
+    /// private, so the GPU acceptance case the plugin example holds natively can attach its own sink and hear what
+    /// the previews report, as Dart hears it.
+    let previewSender: PreviewEventSender
     private let previews: PreviewHost
-    private let host: CraftBridgeHost
+    /// What answers the bridge's calls, as Pigeon hands them over. Internal, not private, for that same case: it
+    /// drives the plugin's own host, as Pigeon drives it.
+    let host: CraftBridgeHost
 
     /// The channel whose handler lives exactly as long as the Flutter engine's context. Nothing is ever sent on it.
     private static let contextChannel = "dart_craft/flutter_engine_context"
 
     init(textures: any FlutterTextureRegistry) {
         let jobSender = JobEventSender()
+        let taskSender = TaskEventSender()
         let previewSender = PreviewEventSender()
         self.jobSender = jobSender
+        self.taskSender = taskSender
         self.previewSender = previewSender
         previews = PreviewHost(textures: RegistryTextures(textures), events: previewSender)
-        host = CraftBridgeHost(events: jobSender, previews: previews)
+        host = CraftBridgeHost(events: jobSender, tasks: taskSender, previews: previews)
     }
 
     /// Flutter's entry to a plugin, once for each Flutter engine: from here on the bridge's calls on that engine's
@@ -29,6 +37,7 @@ public final class DartCraftPlugin: NSObject, FlutterPlugin {
         let plugin = DartCraftPlugin(textures: registrar.textures())
         CraftBridgeApiSetup.setUp(binaryMessenger: messenger, api: plugin.host)
         JobEventsStreamHandler.register(with: messenger, streamHandler: plugin.jobSender)
+        TaskEventsStreamHandler.register(with: messenger, streamHandler: plugin.taskSender)
         PreviewEventsStreamHandler.register(with: messenger, streamHandler: plugin.previewSender)
         plugin.watchContext(on: messenger)
         plugin.previews.followApp()
@@ -44,9 +53,12 @@ public final class DartCraftPlugin: NSObject, FlutterPlugin {
     /// Flutter's teardown has returned. That release is the embedder's behaviour rather than its contract, so
     /// `flutterLetsGoOfAChannelHandlerBeforeDestroyContextReturns` fails by name on a Flutter that changes it.
     private func watchContext(on messenger: any FlutterBinaryMessenger) {
-        let (jobSender, previewSender, host) = (self.jobSender, self.previewSender, self.host)
+        let (jobSender, taskSender, previewSender, host) = (
+            self.jobSender, self.taskSender, self.previewSender, self.host
+        )
         let watch = ContextWatch {
             jobSender.onCancel(withArguments: nil)
+            taskSender.onCancel(withArguments: nil)
             previewSender.onCancel(withArguments: nil)
             mainQueue(0) { host.detach() }
         }

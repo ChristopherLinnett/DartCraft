@@ -73,18 +73,21 @@ enum RefreshOutcome {
 /// no document in front of them: what is done through one of those is read by no round until
 /// [refresh] is asked for.
 ///
-/// **Every call goes through [engine].** The engine pushes nothing, so the document reads again
-/// after every call an app makes that can change it: `exec`, `run`, `set`, `replay`, any `mcp`
-/// line and the start of an export, whether the call succeeded or failed. An export is followed
-/// by one more read when it ends. The bridge's own reads, `props`, `get` and `timings`, change
-/// nothing and are followed by no read, and neither is `recovery`, which only tells back what the
-/// engine's start did. An app that changes the document some other way calls [refresh].
+/// **Every call goes through [engine].** The document reads again after every call an app makes
+/// that can change it: `exec`, `run`, `set`, `replay`, any `mcp` line and the start of an export,
+/// whether the call succeeded or failed. An export is followed by one more read when it ends. The
+/// bridge's own reads, `props`, `get` and `timings`, change nothing and are followed by no read,
+/// and neither is `recovery`, which only tells back what the engine's start did. The one change
+/// no call brings is a background task that lands, which the engine applies by itself and tells
+/// of: each such word of a `TaskTellingTransport`'s is followed by a read too, the word that tasks
+/// may have landed untold among them. An app that changes the document some other way calls
+/// [refresh].
 ///
 /// **A read is one round, and rounds never pile up.** A round is one line to the engine that reads
 /// the jobs, the editor's state and the history, and then each slice that has a listener. One round
 /// runs at a time and exactly one more waits behind it, however many calls are answered meanwhile,
-/// so a burst of calls ends with one round that reads once for all of them. There is no timer
-/// between a call and its round; the one wait is between two reads of the jobs while a task runs.
+/// so a burst of calls ends with one round that reads once for all of them. There is no timer:
+/// nothing is read between a call and its round, nor while a task runs and nothing is called.
 ///
 /// **State is slices.** Each is a [DocumentSlice]: a `ValueListenable` of an immutable value,
 /// read only while it is listened to, whose listeners are called only when its value changed.
@@ -446,16 +449,15 @@ final class EffectsDocument {
   /// The engine's background work: its own tasks, such as an import that runs with no call from the
   /// app, and the exports started through [engine] or found running by [running].
   ///
-  /// A task that ends lands in the engine's document by itself, with no call of the app, and this
-  /// document sees it in the next read of the jobs, which lists it as finished. So while a task runs
-  /// the document reads the jobs alone, one read at a time and the next one 100 milliseconds after
-  /// the last read of the jobs was answered, and a read that lists a finished task the read before
-  /// it did not is followed by a round that reads every slice. Until that read, this slice can still
-  /// show the task running though the engine's document already holds its work, and the other
-  /// slices show that work from the next round on. A round reads the jobs first, so the read alone
-  /// is never sent beside a round, and the 100 milliseconds count from the round's read when one ran
-  /// meanwhile. It never waits for the tasks, which would block the engine. The read stops when
-  /// nothing runs and when the document ends, and leaves no timer behind.
+  /// A task that ends lands in the engine's document by itself, with no call of the app, and the
+  /// engine then tells the document, over a transport that tells it (a `TaskTellingTransport`, as
+  /// the one [start] makes is): the word asks for one round, which reads the jobs, listing the task
+  /// as finished, and every slice that shows what it made. A word that tasks may have landed untold
+  /// asks for the same one round. Between the landing and that round this slice can still show the
+  /// task running. Nothing is read while a task runs and nothing is called: the document holds no
+  /// timer, and never waits for the tasks, which would block the engine. A document over a
+  /// transport that tells of no task shows a landing from the next round its calls ask for, or a
+  /// [refresh].
   ///
   /// An export is a job of the bridge, not a task of the engine, and its progress is pushed by the
   /// engine: the slice shows it from the moment `engine.export` answers its job, or [running]

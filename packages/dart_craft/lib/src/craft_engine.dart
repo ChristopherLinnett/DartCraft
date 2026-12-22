@@ -21,6 +21,7 @@ import 'own_words.dart';
 import 'preview.dart';
 import 'recovery.dart';
 import 'replies.dart';
+import 'tasks.dart';
 
 /// One engine of a Craft app, running natively, and the calls an app makes on it.
 ///
@@ -279,6 +280,39 @@ final class CraftEngine {
   /// Throws a [CraftException] when the native side cannot answer.
   Future<List<CraftJob>> jobs() => _bridge._jobs.running(handle);
 
+  /// Each word this engine says of its background tasks from the moment it is listened to: a [TaskLanded] for each
+  /// task that lands, with the engine's record of it, and [TasksMissed] where tasks may have landed untold.
+  ///
+  /// A background task lands by itself: the engine applies it to its document with no call of the app's, and then
+  /// says so, so this is how an app that keeps anything of the document hears that it changed. The native side
+  /// listens to the engine from its start and sends its words to this Dart on the main thread, in the order the engine
+  /// said them.
+  ///
+  /// **One rule holds wherever words wait for a listener,** natively for the main thread and in Dart for each listener
+  /// of this stream: the listener's first word is [TasksMissed], and at most [maxTaskBacklogWords] words, a waiting
+  /// [TasksMissed] among them, and [maxTaskBacklogBytes] bytes of records wait for it; a word past either lets go of
+  /// what waits, and one [TasksMissed] stands for it all, the words said after it following it. In the order of time:
+  ///
+  /// - **A listener of this stream** hears [TasksMissed] first, since it heard nothing of what landed before it
+  ///   listened.
+  /// - **The first listener of any engine's words, and the first after every one had left,** opens this Dart's one
+  ///   subscription to the native side, having given it the bound; the native side hears of it only some time later, so
+  ///   its own first word for every engine is [TasksMissed] too, which covers a landing between the two. A word said
+  ///   while no Dart listened is not kept, and a word sent to the Dart that listened before never reaches the next.
+  ///   So a listener that opens the subscription hears [TasksMissed] twice, once from each side.
+  /// - **Then each word as the engine says it.** A listener that is paused, or still reading a long record, holds what
+  ///   comes meanwhile within the bound, and the native side holds within it what waits for its main thread; past it,
+  ///   one [TasksMissed]. So a landing can be told only within a [TasksMissed], with no record.
+  ///
+  /// So an app that reads what it keeps again on each [TasksMissed] misses no landing. Any number of listeners may
+  /// listen, at any time. An engine that has ended says nothing more, and neither does one whose Craft plugin tells of
+  /// no task.
+  ///
+  /// A landing whose record is not JSON is told as an [InternalErrorException] in its place: the task landed all the
+  /// same. What the native side refuses the subscription with, as its typed error, and a message of a shape this
+  /// version cannot read, as an [InternalErrorException], are told to every listener.
+  Stream<TaskEvent> get tasks => _bridge._tasks.of(handle);
+
   /// Renders one frame as [layout] and answers its bytes with their size: the one call that [frameBytes], [frameRgba]
   /// and [framePng] each make for a layout of theirs.
   ///
@@ -397,18 +431,23 @@ Previews previewsOf(CraftEngine engine) => engine._bridge._previews;
 @visibleForTesting
 final class CraftBridge {
   /// A bridge over [binaryMessenger], or the app's own when there is none, whose large replies go to
-  /// [runOffIsolate], whose jobs hear the native side's reports from [events], whose frames take their forms from
-  /// [frames], and whose previews hear the native side's own reports as the Dart isolate [session] names: a number
-  /// no earlier isolate of the app gave, which is how the native side tells a Dart that restarted from the one
-  /// before.
+  /// [runOffIsolate], whose jobs hear the native side's reports from [events], whose engines hear the words of their
+  /// background tasks from [taskEvents], whose frames take their forms from [frames], and whose previews hear the
+  /// native side's own reports as the Dart isolate [session] names: a number no earlier isolate of the app gave, which
+  /// is how the native side tells a Dart that restarted from the one before.
   CraftBridge({
     BinaryMessenger? binaryMessenger,
     this.runOffIsolate = _defaultRunner,
     Stream<JobEventMessage> Function() events = _platformEvents,
+    Stream<TaskEventMessage> Function() taskEvents = _platformTaskEvents,
     FrameForms? frames,
     int? session,
   }) : _api = CraftBridgeApi(binaryMessenger: binaryMessenger),
        frames = frames ?? FrameForms() {
+    _tasks = Tasks(
+      taskEvents,
+      (words, bytes) => _crossing(() => _api.boundTaskWords(words, bytes)),
+    );
     replies = Replies(this.frames.blocks, runOffIsolate);
     _jobs = Jobs(
       api: _api,
@@ -425,11 +464,14 @@ final class CraftBridge {
 
   static Stream<JobEventMessage> _platformEvents() => jobEvents();
 
+  static Stream<TaskEventMessage> _platformTaskEvents() => taskEvents();
+
   /// Read once for each isolate: no two isolates of an app start in the same microsecond.
   static final int _isolateSession = DateTime.now().microsecondsSinceEpoch;
 
   final CraftBridgeApi _api;
   late final Jobs _jobs;
+  late final Tasks _tasks;
   late final Previews _previews;
 
   /// The number of this isolate's [BlockSession], which every call that can be answered with a block names.
@@ -526,11 +568,7 @@ final class CraftBridge {
     try {
       return await call();
     } on PlatformException catch (error) {
-      throw CraftException.fromReport(
-        kind: error.code,
-        message: error.message,
-        details: error.details,
-      );
+      throw refusalOf(error);
     }
   }
 }

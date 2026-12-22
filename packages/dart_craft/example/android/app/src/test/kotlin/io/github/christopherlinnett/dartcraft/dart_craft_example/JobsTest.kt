@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
 /** The job a long call is, on the bridge's native side, with the stand-in engine. */
 class JobsTest : HostTesting() {
     private val main = ThreadMain()
-    private val heard = RecordingSink()
+    private val heard = RecordingSink<JobEventMessage>()
     private val sender = JobEventSender(main).apply { onListen(null, heard.sink) }
 
     private fun text(reply: ReplyMessage) = reply.text()
@@ -430,7 +430,7 @@ class JobsTest : HostTesting() {
         heard.awaitEvents { it.isNotEmpty() }
         // Nobody listens while Dart restarts; then the new Dart does.
         sender.onCancel(null)
-        val again = RecordingSink()
+        val again = RecordingSink<JobEventMessage>()
         sender.onListen(null, again.sink)
         // The reports that come after the restart are the new sink's, each opened by the test and waited for.
         gate.open(2)

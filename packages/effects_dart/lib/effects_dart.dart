@@ -27,6 +27,7 @@ export 'src/item_reference.dart' show ItemReference;
 export 'src/json_null.dart' show JsonNull, jsonNull;
 export 'src/preview_transport.dart' show PreviewingTransport;
 export 'src/run_step.dart' show RunStep;
+export 'src/task_telling_transport.dart' show TaskTellingTransport;
 export 'src/state/composition_values.dart';
 export 'src/state/document_slice.dart' show DocumentSlice;
 export 'src/state/editor_values.dart';
