@@ -414,6 +414,12 @@ String? constantText(Expression expression) {
   };
 }
 
+/// The text [key] spells by hand: a string written out, or a constant of the code's own that holds
+/// one, which a key the engine renames would leave behind as much; `null` for a generated key's
+/// constant, for [everyCommandKey], and for what is no constant.
+String? handWrittenText(Expression key) =>
+    namesAKey(key) ? null : constantText(key);
+
 /// Whether [parameter] takes a command's keys: the parameters of a step made by hand, of an `exec`,
 /// the extra keys of a call or a step of the facade, and what a stand-in was sent.
 bool takesKeys(FormalParameterElement parameter) {
@@ -516,7 +522,7 @@ final class _Keys extends RecursiveAstVisitor<void> {
       for (final CollectionElement element in elements) {
         switch (element) {
           case MapLiteralEntry(:final Expression key):
-            if (writtenString(key) case final String text
+            if (handWrittenText(key) case final String text
                 when keys.contains(text)) {
               _report(
                 key,
@@ -728,7 +734,7 @@ final class _Keys extends RecursiveAstVisitor<void> {
         }.contains(methodName.name)) {
           if (argumentList.arguments.firstOrNull?.argumentExpression
               case final Expression key) {
-            if (writtenString(key) case final String text
+            if (handWrittenText(key) case final String text
                 when _keys.contains(text)) {
               _report(key, '$how ${key.toSource()}');
             }
@@ -807,7 +813,8 @@ final class _Keys extends RecursiveAstVisitor<void> {
     SetOrMapLiteral? params;
     for (final CollectionElement element in map.elements) {
       if (element case MapLiteralEntry(:final Expression key, :final value)) {
-        switch (writtenString(key)) {
+        // An envelope's key is one whether it is written out or named by its constant.
+        switch (constantText(key)) {
           case envelopeCommandKey:
             named = value;
           case envelopeParamsKey when value is SetOrMapLiteral && value.isMap:

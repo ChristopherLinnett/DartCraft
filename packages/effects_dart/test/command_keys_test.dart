@@ -78,6 +78,7 @@ void writes(SentParams sent) {
 const String standInProbe = r'''
 import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/engine_methods.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/sent_params.dart';
@@ -147,11 +148,24 @@ Future<Object?> probe(
       'no.such.key': true,
     },
   };
+  // The same envelope, its two keys named by their constants as `commandEnvelope` writes them.
+  final Map<String, Object?> named = <String, Object?>{
+    envelopeCommandKey: EngineCommandIds.fileImport,
+    envelopeParamsKey: <String, Object?>{
+      'paths': <String>['a.png'], // found
+      'no.such.key': true,
+    },
+  };
+  // A key kept in a String constant of the test's own is written by hand as much as a literal.
+  await engine.exec(
+    EngineCommandIds.layerTiming,
+    params: <String, Object?>{start: 1}, // found
+  );
   final SentParams made = SentParams(<String, Object?>{
     'merge': 'x', // found
     for (final int each in <int>[1]) 'out': each, // found
   });
-  return <Object?>[read, steps, made, expected];
+  return <Object?>[read, steps, made, expected, named];
 }
 
 /// What a test may hold what a command was sent to.
@@ -164,6 +178,7 @@ void expectations(SentParams sent, List<SentParams> all) {
     <String, Object?>{'layers': <int>[1]}, // found
   ]);
   expect(sent, containsPair('merge', 'a')); // found
+  expect(sent, containsPair(start, 1)); // found
   expect(sent, allOf(isNot(contains('inDelta')), hasLength(1))); // found
   expect(sent, containsPair(LayerTimingKeys.out, <String, Object?>{'in': 1}));
   // A map the test holds its expectation in, rather than writing in place.
