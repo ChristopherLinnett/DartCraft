@@ -235,6 +235,12 @@ Future<ItemReference> makeSolidComposition(
 TemplateControl controlNamed(List<TemplateControl> controls, String name) =>
     controls.singleWhere((TemplateControl control) => control.name == name);
 
+/// The words the engine answers a call on a template instance that has gone with, after the
+/// identity it names. Nothing of this package writes them: they are the engine's.
+const String goneWords =
+    'no longer exists: its project was replaced, or an undo, a history jump '
+    'or a delete removed it';
+
 /// One pixel as the frame answers it: blue, green, red and alpha, each colour multiplied by its alpha.
 typedef Pixel = ({int b, int g, int r, int a});
 

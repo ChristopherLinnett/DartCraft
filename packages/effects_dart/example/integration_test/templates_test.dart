@@ -1,6 +1,7 @@
 // Templates on a device, against a running EffectCraft engine: the parent's own Birthday Card is
-// opened, its controls are set and read back, it is rendered to files with progress, and a render
-// is cancelled. Nothing in this file asks which platform it runs on.
+// opened, its controls are set and read back, it is rendered to files with progress, a render is
+// cancelled, and every call on an instance that has gone is the engine's refusal. Nothing in this
+// file asks which platform it runs on.
 //
 // The template is the parent's, made by its recipe and put in `assets/templates/` by
 // `tool/birthday_card.dart`, which the repository never commits and the package never publishes.
@@ -1066,12 +1067,40 @@ void main() {
       timeout: testLimit,
     );
 
-    /// Matches the engine's own refusal of an instance that has gone, by the identity it was opened
-    /// with.
-    Matcher gone(TemplateInstance card) => refusedAs<NotFoundException>(
-      'instance ${card.instance} no longer exists: its project was replaced, '
-      'or an undo, a history jump or a delete removed it',
-    );
+    /// Holds every call on [card], an instance that has gone, to the engine's refusal of the
+    /// identity it was opened with, caught as the type Dart gives it, and the history to stand as it
+    /// stood: a refused call changes nothing. The engine refuses an identity that names no instance
+    /// any more (`InstanceGone`), and the parent answers that as `NotFound`, the kind of a missing
+    /// item (`map_engine`, `rust/effects/craftbridge-effects/src/methods.rs`:380-389 at the pin),
+    /// which Dart already types.
+    Future<void> expectEveryCallGone(TemplateInstance card) async {
+      await answered(document.refresh(), 'the refreshed document');
+      final HistoryState before = document.history.value!;
+      final List<NotFoundException> refusals = <NotFoundException>[
+        await refusalOf<NotFoundException>(
+          card.set('Name', 'Gone'),
+          'the set of an instance that has gone',
+        ),
+        await refusalOf<NotFoundException>(
+          card.setMedia('Photo', red.path),
+          'the media set of an instance that has gone',
+        ),
+        await refusalOf<NotFoundException>(
+          card.controls(),
+          'the controls asked of an instance that has gone',
+        ),
+      ];
+      expect(
+        refusals.map((NotFoundException refusal) => refusal.detail),
+        everyElement('instance ${card.instance} $goneWords'),
+      );
+      await answered(document.refresh(), 'the refreshed document');
+      expect(
+        document.history.value,
+        before,
+        reason: 'a refused call changes nothing',
+      );
+    }
 
     /// Undoes [count] steps of the engine's history.
     Future<void> undo(int count) async {
@@ -1095,10 +1124,7 @@ void main() {
         await undo(made);
         await answered(document.refresh(), 'the refreshed document');
         expect(document.compositions.value!.compositions, isEmpty);
-        await expectLater(
-          answered(card.controls(), 'the controls asked of an undone template'),
-          throwsA(gone(card)),
-        );
+        await expectEveryCallGone(card);
 
         for (int step = 0; step < made; step++) {
           await answered(engine.edit.redo(), 'the redo');
@@ -1137,17 +1163,7 @@ void main() {
         ),
         isNot(contains(deleted.comp.toJson())),
       );
-      await expectLater(
-        answered(deleted.set('Name', 'Gone'), 'the deleted template being set'),
-        throwsA(gone(deleted)),
-      );
-      await expectLater(
-        answered(
-          deleted.controls(),
-          'the controls asked of the deleted template',
-        ),
-        throwsA(gone(deleted)),
-      );
+      await expectEveryCallGone(deleted);
       expect(
         controlNamed(
           await answered(other.controls(), 'the controls'),
@@ -1156,6 +1172,61 @@ void main() {
         isFalse,
       );
     }, timeout: testLimit);
+
+    boundedTest(
+      'an instance whose project a new project replaced is refused as the '
+      'engine refuses it, and the instance opened in the new project is '
+      'untouched',
+      () async {
+        final EffectsEngine engine = document.engine;
+        final TemplateInstance replaced = await answered(
+          engine.templates.open(folders.template.path),
+          'the instance to be replaced, opened',
+        );
+        await answered(engine.file.newProject(), 'the new project');
+        final TemplateInstance other = await answered(
+          engine.templates.open(folders.template.path),
+          'the instance of the new project, opened',
+        );
+        await expectEveryCallGone(replaced);
+        expect(
+          controlNamed(
+            await answered(other.controls(), 'the controls'),
+            'Name',
+          ).overridden,
+          isFalse,
+        );
+      },
+      timeout: testLimit,
+    );
+
+    boundedTest(
+      'an instance whose project was opened again from its file is refused as '
+      'the engine refuses it, though the file holds its composition again',
+      () async {
+        final EffectsEngine engine = document.engine;
+        final TemplateInstance replaced = await answered(
+          engine.templates.open(folders.template.path),
+          'the instance to be replaced, opened',
+        );
+        final String file = '${folders.container}/Card.ecproj';
+        await answered(engine.file.saveAs(path: file), 'the saved project');
+        await answered(
+          engine.file.open(path: file),
+          'the project opened again from its file',
+        );
+        await answered(document.refresh(), 'the refreshed document');
+        expect(
+          document.compositions.value!.compositions.map(
+            (CompositionSummary composition) => composition.id,
+          ),
+          contains(replaced.comp.toJson()),
+          reason: 'the file holds the instance\'s composition, under its id',
+        );
+        await expectEveryCallGone(replaced);
+      },
+      timeout: testLimit,
+    );
 
     boundedTest(
       'two open instances each keep to their own composition',

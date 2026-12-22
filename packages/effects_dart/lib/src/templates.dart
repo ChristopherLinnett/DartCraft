@@ -141,7 +141,10 @@ Map<String, Object?> _fields(
 /// An opened template: the composition it plays in, and the controls to set on it.
 ///
 /// Every call on the instance names it by the identity the engine gave it as it opened it,
-/// [instance], and by nothing else, as the parent's own instance names it.
+/// [instance], and by nothing else, as the parent's own instance names it. Whether the instance
+/// still stands is the engine's to say: a call on one whose project was replaced, as a new project
+/// or one opened from a file replaces it, or that an undo, a history jump or a delete removed, is
+/// refused as a [NotFoundException], in the engine's words, and changes nothing.
 final class TemplateInstance {
   TemplateInstance._(this._engine, this.comp, this.instance, this.warnings);
 

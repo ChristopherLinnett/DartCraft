@@ -33,12 +33,6 @@ import 'editor_steps.dart';
 import 'parent_assets.dart';
 import 'support.dart';
 
-/// The words the engine answers a call on an instance that has gone with, after the identity it
-/// names. Nothing of this package writes them: they are the engine's.
-const String goneWords =
-    'no longer exists: its project was replaced, or an undo, a history jump '
-    'or a delete removed it';
-
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
