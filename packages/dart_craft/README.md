@@ -199,11 +199,14 @@ await preview.dispose();
   call in flight when the process is frozen is answered once it is thawed, because nothing in the bridge gives up on it
   by a clock, and so the next call is. A preview is `lost` by then, since the platform took its surface as the app left
   the screen, and it draws again on the app's return.
-- **During a long job** that reports its progress, such as an export, a frame waits behind the job as every call of the
-  engine does, but on Android's `gpu` feed: there the engine answers each of the preview's calls at the job's next
-  progress report with a `BusyException` naming the job, having run nothing, as CraftBridge's Android guide says
-  ("When a preview call waits"), and it fails as any refusal of the engine does. A `PreviewController.create` asked
-  then fails with it too, and may be asked again once the job has ended.
+- **During a long job** that reports its progress, such as an export, a frame waits behind the job, as every call of the
+  engine does. On Android's `gpu` feed the preview's own calls of the engine, its attach, the check that its surface is
+  still held and its present, ask not to wait: the engine answers each at the job's next progress report with a
+  `BusyException` naming the job, having run nothing, as CraftBridge's Android guide says ("When a preview call waits"),
+  and it fails as any refusal of the engine does. So a `PreviewController.create` asked then fails with it, and may be
+  asked again once the job has ended. A frame's request comes before those calls, and where the plugin's engine answers
+  it, as EffectCraft's does, it is an ordinary request, which CraftBridge gives no such turn: a frame asked during the
+  job waits behind it for its request, and is drawn once the job has ended.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
   `handle.status` carries the typed error the engine refused with, keeping its state: `ready` on Android, and on iOS
   whatever the preview had, since only a frame shown makes it `ready`; the next frame shown clears it, and a

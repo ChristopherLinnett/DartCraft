@@ -512,8 +512,23 @@ class GpuStandIn(
     /** The turn every preview call was asked on, in order. */
     val turns = CopyOnWriteArrayList<PreviewTurn>()
 
-    /** Set while the engine runs a long job, and completed as the job ends. */
-    @Volatile var job: CompletableDeferred<Unit>? = null
+    /** Set while the engine runs a long job ([duringJob]), and completed as the job ends. */
+    @Volatile private var job: CompletableDeferred<Unit>? = null
+
+    /**
+     * Runs [body] while the engine runs a long job, handing it the job, which ends as [body] does: completed, and
+     * `job ended` in [taken].
+     */
+    fun <T> duringJob(body: (CompletableDeferred<Unit>) -> T): T {
+        val running = CompletableDeferred<Unit>().also { job = it }
+        try {
+            return body(running)
+        } finally {
+            taken.add("job ended")
+            job = null
+            running.complete(Unit)
+        }
+    }
 
     /** Set to make every attach refuse, as an engine with no device does. */
     @Volatile var refusesAttach: Exception? = null
@@ -533,11 +548,21 @@ class GpuStandIn(
     /** Run at the start of the next present, once, for a test that needs something to happen during one. */
     @Volatile var duringPresent: (suspend () -> Unit)? = null
 
-    /** What the engine took, in its order: `attach <slot>`, `present <slot>` and `close <slot>`. */
+    /**
+     * What the engine took, in its order: `attach <slot>`, `present <slot>` and `close <slot>`, `request` for a frame's
+     * request where [requestsInOrder], and `job ended` as a long job ends.
+     */
     val taken = CopyOnWriteArrayList<String>()
 
     /** The content's size every request answers, when set, in place of the size asked. */
     @Volatile var content: PixelSize? = null
+
+    /**
+     * Set to answer each frame's request as an engine that answers it itself does (the parent's `previewRequest`, an
+     * ordinary request of its method table, which takes no turn): in order, behind a long job it runs. Unset, the
+     * requests are a plugin's own, which ask the engine nothing.
+     */
+    @Volatile var requestsInOrder = false
 
     /** How many presents began, and the most that were under way at once. */
     val presentsBegun = AtomicInteger()
@@ -596,6 +621,10 @@ class GpuStandIn(
         width: Int,
         height: Int,
     ): PreviewParams {
+        if (requestsInOrder) {
+            taken.add("request")
+            job?.await()
+        }
         // As the example's stand-in does, the content is the size asked, unless the test says what it is.
         val size = content ?: PixelSize(width, height)
         return PreviewParams("{}", size.width, size.height)

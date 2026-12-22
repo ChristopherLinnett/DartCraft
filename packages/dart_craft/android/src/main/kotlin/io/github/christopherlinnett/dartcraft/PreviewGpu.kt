@@ -67,8 +67,10 @@ interface GpuSlot {
  * letting the one before go, when the window is a new one, as the producer makes on a new size and when the platform
  * takes the surface, or when the engine answers that the slot holds its surface no more, as after its GPU went.
  *
- * Every call is asked on [TURN], so while the engine runs a long job it is refused at once with `BusyException`, which
- * is the answer of the call that asked, and nothing of the feed waits for the engine by a clock of its own.
+ * Every call of the feed is asked on [TURN], so while the engine runs a long job it is refused at once with
+ * `BusyException`, which is the answer of the draw or the attach that asked, and nothing of the feed waits for the
+ * engine by a clock of its own. A frame's request is no call of the feed's: it is asked before the draw, of the
+ * plugin's [PreviewRequests], and takes whatever turn the engine gives it.
  *
  * A refusal is the engine's answer, passed on as it is, and the draw tries nothing more. A refusal of the surface or
  * the device, a [GpuException] of the attach or the present, which carries the parent's reason, or the attach's
@@ -187,8 +189,8 @@ internal class GpuFeed(
 
     private companion object {
         /**
-         * The turn every call of the feed takes: a preview call made while the engine runs a long job is answered at
-         * once, as busy, where one made in order would wait out the job.
+         * The turn every call of the feed takes: a call of the feed made while the engine runs a long job is answered
+         * at once, as busy, where one made in order would wait out the job.
          */
         val TURN = PreviewTurn.UNLESS_BUSY
         const val MICROS_IN_A_MILLI = 1000.0

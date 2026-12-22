@@ -39,7 +39,6 @@ import io.github.christopherlinnett.dartcraft.PreviewRequests
 import io.github.christopherlinnett.dartcraft.PreviewSurface
 import io.github.christopherlinnett.dartcraft.StartMessage
 import io.github.christopherlinnett.dartcraft.utf8Length
-import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1984,7 +1983,7 @@ class PreviewTest : HostTesting() {
         assertEquals(1, door.closes.get())
         assertEquals(0, door.frames.get())
         assertTrue(surfaces.made.single().posts.isEmpty())
-        // Every call was asked on the turn that a long job answers at once.
+        // Every call of the feed was asked on the turn that a long job answers at once.
         assertEquals(setOf(PreviewTurn.UNLESS_BUSY), door.turns.toSet())
         // The status names the feed that drew the frame shown.
         assertEquals(PreviewFeedMessage.GPU, events().mapNotNull { it.status }.last().feed)
@@ -2351,14 +2350,14 @@ class PreviewTest : HostTesting() {
         assertNull(events().mapNotNull { it.status }.last().failure)
     }
 
-    @Test fun `a frame asked while the engine runs a long job is answered busy at once, with the status as it was, and one asked after it draws`() {
+    @Test fun `a frame whose request asks the engine nothing is answered busy at once by its slot while the engine runs a long job, and one asked after it draws`() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val preview = drawnPreview(asking, noun)
         val presents = door.presentsBegun.get()
-        val job = CompletableDeferred<Unit>().also { door.job = it }
-        try {
-            // Answered while the job still runs, which only this test ends: the engine's own refusal, which ran nothing.
+        door.duringJob { job ->
+            // The stand-in's requests are a plugin's own, so the frame's first call of the engine is its slot's. It is
+            // answered while the job still runs, which only this test ends: the engine's own refusal, which ran nothing.
             val error = failureWithin { asking.showPreview(preview.preview, 2, source(), 2.0) }
             assertEquals("busy", error.code)
             assertEquals("the engine is running export", error.message)
@@ -2367,12 +2366,30 @@ class PreviewTest : HostTesting() {
             val status = events().mapNotNull { it.status }.last()
             assertEquals(PreviewStateMessage.READY, status.state)
             assertNull(status.failure)
-        } finally {
-            door.job = null
-            job.complete(Unit)
         }
         assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
         assertEquals(setOf(PreviewTurn.UNLESS_BUSY), door.turns.toSet())
+    }
+
+    @Test fun `a frame whose request the engine answers in order waits behind a long job for it, and draws once the job has ended`() {
+        val door = GpuStandIn().apply { requestsInOrder = true }
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        val drawing =
+            door.duringJob {
+                CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }.also {
+                    eventually("the frame's request reached the engine") { door.taken.count { it == "request" } == 2 }
+                    // The job runs on well past a second: nothing of the core's gives up on the request meanwhile.
+                    Thread.sleep(HELD_MILLIS)
+                }
+            }
+        // The frame's request, which takes no turn, waited out the job: its slot, which the job would have refused, was
+        // asked nothing until the job had ended, and the frame drew then, refused by no one.
+        assertEquals(2.0, drawing.answer()!!.seconds, 0.0)
+        val taken = door.taken.toList()
+        assertEquals(taken.toString(), "job ended", taken[taken.lastIndexOf("request") + 1])
+        assertEquals(taken.toString(), "present 2", taken.last())
+        assertEquals(PreviewStateMessage.READY, states().last())
     }
 
     @Test fun `a present the engine holds is waited for as long as it takes, and its frame is the show's answer`() {
@@ -2418,8 +2435,7 @@ class PreviewTest : HostTesting() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val handle = pigeon { asking.startEngine(noun, options) }
-        val job = CompletableDeferred<Unit>().also { door.job = it }
-        try {
+        door.duringJob { job ->
             val error = failureWithin { asking.createPreview(SESSION, handle, size(540, 960)) }
             assertEquals("busy", error.code)
             assertFalse(job.isCompleted)
@@ -2427,9 +2443,6 @@ class PreviewTest : HostTesting() {
             assertEquals(1, surfaces.made.size)
             assertTrue(surfaces.made.single().released)
             assertTrue(door.slots.isEmpty())
-        } finally {
-            door.job = null
-            job.complete(Unit)
         }
         assertEquals(PreviewFeedMessage.GPU, created(of = handle, on = asking).feed)
     }
