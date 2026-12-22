@@ -1,5 +1,6 @@
 // The engine's door: its start, the calls of the engine's method table that need only a way to
-// send a method and read its reply, and its end.
+// send a method and read its reply, and its end. Each call names its method and its keys through the
+// generated method table.
 
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -8,9 +9,9 @@ import 'package:dart_craft/dart_craft.dart';
 
 import 'core_transport.dart';
 import 'engine_job.dart';
-import 'engine_methods.dart';
 import 'engine_transport.dart';
 import 'frame_request.dart';
+import 'generated/engine_methods.dart';
 import 'request_fields.dart';
 import 'item_reference.dart';
 import 'preview_transport.dart';
@@ -121,7 +122,7 @@ final class EffectsEngine {
     }
     final Object? reply = await _transport.request(
       EngineMethods.run,
-      <String, Object?>{'steps': envelopes},
+      <String, Object?>{RunMethodKeys.steps: envelopes},
     );
     return _list(EngineMethods.run, reply);
   }
@@ -140,11 +141,11 @@ final class EffectsEngine {
     double? time,
     int? depth,
   }) => _askForObject(EngineMethods.props, <String, Object?>{
-    'comp': comp,
-    'layer': layer,
-    'flat': flat,
-    'time': time,
-    'depth': depth,
+    PropsMethodKeys.comp: comp,
+    PropsMethodKeys.layer: layer,
+    PropsMethodKeys.flat: flat,
+    PropsMethodKeys.time: time,
+    PropsMethodKeys.depth: depth,
   });
 
   /// Reads the property [path] of [layer] in [comp], the active composition when left out, at
@@ -157,11 +158,11 @@ final class EffectsEngine {
     required ItemReference layer,
     ItemReference? comp,
     double? time,
-  }) => _askForObject(EngineMethods.get, <String, Object?>{
-    'comp': comp,
-    'layer': layer,
-    'path': path,
-    'time': time,
+  }) => _askForObject(EngineMethods.get_, <String, Object?>{
+    GetMethodKeys.comp: comp,
+    GetMethodKeys.layer: layer,
+    GetMethodKeys.path: path,
+    GetMethodKeys.time: time,
   });
 
   /// Sets the property [path] of [layer] in [comp], the active composition when left out, to
@@ -179,13 +180,13 @@ final class EffectsEngine {
     Object? value,
     String? expression,
     double? time,
-  }) => _askForObject(EngineMethods.set, <String, Object?>{
-    'comp': comp,
-    'layer': layer,
-    'path': path,
-    'value': value,
-    'expression': expression,
-    'time': time,
+  }) => _askForObject(EngineMethods.set_, <String, Object?>{
+    SetMethodKeys.comp: comp,
+    SetMethodKeys.layer: layer,
+    SetMethodKeys.path: path,
+    SetMethodKeys.value: value,
+    SetMethodKeys.expression: expression,
+    SetMethodKeys.time: time,
   });
 
   /// Times the render of [comp], the active composition when left out, as the engine's `timings`
@@ -204,12 +205,12 @@ final class EffectsEngine {
     int? play,
     bool? gpu,
   }) => _askForObject(EngineMethods.timings, <String, Object?>{
-    'comp': comp,
-    'time': time,
-    'scale': scale,
-    'runs': runs,
-    'play': play,
-    'gpu': gpu,
+    TimingsMethodKeys.comp: comp,
+    TimingsMethodKeys.time: time,
+    TimingsMethodKeys.scale: scale,
+    TimingsMethodKeys.runs: runs,
+    TimingsMethodKeys.play: play,
+    TimingsMethodKeys.gpu: gpu,
   });
 
   /// Replays the repro [script], the text of one step per line, through the engine's `replay` and
@@ -221,8 +222,8 @@ final class EffectsEngine {
   /// Throws a [CraftException] when the engine refuses the script before running any of it.
   Future<Map<String, Object?>> replay(String script, {bool? keepGoing}) =>
       _askForObject(EngineMethods.replay, <String, Object?>{
-        'script': script,
-        'keepGoing': keepGoing,
+        ReplayMethodKeys.script: script,
+        ReplayMethodKeys.keepGoing: keepGoing,
       });
 
   /// Renders one frame of [comp], the active composition when left out, and answers its pixels as

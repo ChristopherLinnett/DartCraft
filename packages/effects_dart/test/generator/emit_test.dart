@@ -467,9 +467,11 @@ void main() {
         commandIdsFile,
         countsFile,
         keysFile,
+        methodsFile,
       });
       expect(files[barrelFile], isNot(contains(countsFile)));
       expect(files[barrelFile], isNot(contains(keysFile)));
+      expect(files[barrelFile], isNot(contains(methodsFile)));
       expect(files[barrelFile], contains("export 'kcommands.dart';"));
     });
 
@@ -839,6 +841,101 @@ void main() {
       expect(command(17), 'k.child');
       expect(params(17), <String, Object?>{'how': 'up'});
       expect(command(18), 'k.child.deep');
+    });
+  });
+
+  group('the method table written from a model', () {
+    late Map<String, String> written;
+
+    setUpAll(() async {
+      written = writeFacade(
+        planOf(
+          <Map<String, Object?>>[],
+          await readRepositoryScope(),
+          tools: <String>['get_thing', 'set_thing'],
+          reading: <String>['get_thing'],
+          table: <Map<String, Object?>>[
+            tableMethodJson(
+              'a.read',
+              keys: <String>['in', 'b'],
+              changesDocument: false,
+            ),
+            tableMethodJson('job', progress: true),
+          ],
+        ),
+        generator: 'test-facade',
+        language: Version(3, 14, 0),
+      );
+    });
+
+    /// Each static constant of each class of [source], as the class's name, a dot and the
+    /// constant's, with the source of what it holds as the analyzer prints it.
+    Map<String, String> constantsOf(String source) => <String, String>{
+      for (final ClassDeclaration each in parseString(
+        content: source,
+      ).unit.declarations.whereType<ClassDeclaration>())
+        for (final ClassMember member in each.body.members)
+          if (member is FieldDeclaration && member.isStatic)
+            for (final VariableDeclaration constant in member.fields.variables)
+              '${each.namePart.typeName.lexeme}.${constant.name.lexeme}':
+                  constant.initializer!.toSource(),
+    };
+
+    test('holds a constant for each method, the list of them, the keys each '
+        'takes through the class of its keys, and the two sets of the '
+        'marks, and imports nothing', () {
+      final String source = written[methodsFile]!;
+      expect(
+        parseString(content: source).unit.directives,
+        isEmpty,
+        reason: 'a program of the plain Dart VM imports the file',
+      );
+      expect(constantsOf(source), <String, String>{
+        'EngineMethods.aRead': "'a.read'",
+        'EngineMethods.job': "'job'",
+        'EngineMethods.all': '<String>[aRead, job]',
+        'EngineMethods.keysOf':
+            '<String, List<String>>{aRead : <String>[AReadMethodKeys.in_, '
+            'AReadMethodKeys.b], job : <String>[]}',
+        'EngineMethods.changingNothing': '<String>{aRead}',
+        'EngineMethods.reportingProgress': '<String>{job}',
+        'AReadMethodKeys.in_': "'in'",
+        'AReadMethodKeys.b': "'b'",
+      });
+    });
+
+    test('documents each method by its name and its marks, and each key by '
+        'the model\'s sentence', () {
+      final String source = written[methodsFile]!;
+      expect(
+        source,
+        contains(
+          '/// The method `a.read`, which changes nothing in the document.\n',
+        ),
+      );
+      expect(
+        source,
+        contains(
+          '/// The method `job`, which can change the document and reports '
+          'progress.\n',
+        ),
+      );
+      expect(source, contains('/// The key `in`: The key in.\n'));
+    });
+
+    test('marks the tools the surface marks as changing nothing in a set of '
+        'the class of the tools', () {
+      expect(
+        constantsOf(written[toolsFile]!)['EngineTools.changingNothing'],
+        '<String>{getThing}',
+      );
+    });
+
+    test('counts the methods it names', () {
+      expect(
+        constantsOf(written[countsFile]!)['FacadeCounts.tableMethods'],
+        '2',
+      );
     });
   });
 }

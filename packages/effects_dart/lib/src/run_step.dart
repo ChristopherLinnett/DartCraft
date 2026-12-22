@@ -2,7 +2,7 @@
 
 import 'package:dart_craft/dart_craft.dart';
 
-import 'engine_methods.dart';
+import 'command_envelope.dart';
 
 /// One step of an `EffectsEngine.run`: the id of a command and the parameters it takes.
 ///

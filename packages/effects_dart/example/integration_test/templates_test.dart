@@ -10,6 +10,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart_example/editor/common/card_asset.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,9 +111,8 @@ Matcher commandRefused(String command, String detail) =>
           '$command: $detail',
         );
 
-/// Matches a typed refusal of a kind that holds its detail, with exactly [detail], or with a detail
-/// [detail] matches when it is a matcher.
-Matcher refusedAs<T extends CraftException>(Object detail) => isA<T>().having(
+/// Matches a typed refusal of a kind that holds its detail, with exactly [detail].
+Matcher refusedAs<T extends CraftException>(String detail) => isA<T>().having(
   (T e) => switch (e) {
     InvalidParamsException(:final String detail) => detail,
     NotFoundException(:final String detail) => detail,
@@ -502,8 +502,8 @@ void main() {
     boundedTest('refuses a call of the template methods that the typed calls do not '
         'make, through the generic doors, in the engine\'s words', () async {
       final String path = folders.template.path;
-      for (final (Map<String, Object?> params, Object words)
-          in <(Map<String, Object?>, Object)>[
+      for (final (Map<String, Object?> params, String words)
+          in <(Map<String, Object?>, String)>[
             (<String, Object?>{}, '`template.open`: needs a `template`'),
             (
               <String, Object?>{
@@ -515,30 +515,38 @@ void main() {
             ),
             (
               <String, Object?>{'template': path, 'frame': <String, Object?>{}},
-              namesUnknownKey('template.open', 'frame'),
+              refusedUnknownKey(
+                EngineMethods.templateOpen,
+                'frame',
+                EngineMethods.keysOf[EngineMethods.templateOpen]!,
+              ),
             ),
           ]) {
         await expectLater(
           answered(
-            engine.request('template.open', params),
+            engine.request(EngineMethods.templateOpen, params),
             'the open asked raw with unknown parameters',
           ),
           throwsA(refusedAs<InvalidParamsException>(words)),
         );
       }
-      for (final (Map<String, Object?> params, Object words)
-          in <(Map<String, Object?>, Object)>[
+      for (final (Map<String, Object?> params, String words)
+          in <(Map<String, Object?>, String)>[
             (
               <String, Object?>{'template': path},
               '`template.render`: needs an `output` request',
             ),
             (
               <String, Object?>{'template': path, 'frame': <String, Object?>{}},
-              namesUnknownKey('template.render', 'frame'),
+              refusedUnknownKey(
+                EngineMethods.templateRender,
+                'frame',
+                EngineMethods.keysOf[EngineMethods.templateRender]!,
+              ),
             ),
           ]) {
         final EngineJob job = await answered(
-          engine.job('template.render', params),
+          engine.job(EngineMethods.templateRender, params),
           'the started job',
         );
         await expectLater(

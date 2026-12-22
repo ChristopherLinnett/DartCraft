@@ -72,7 +72,8 @@ import 'dart:typed_data';
 
 import 'package:craft_gate/craft_gate.dart';
 import 'package:crypto/crypto.dart';
-import 'package:effects_dart/src/engine_methods.dart';
+import 'package:effects_dart/src/command_envelope.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:path/path.dart' as p;
 

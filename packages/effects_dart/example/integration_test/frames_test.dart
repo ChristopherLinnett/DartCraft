@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/frame_request.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -578,10 +579,10 @@ void main() {
     );
 
     /// Expects the engine to refuse a frame asked for with [params], in every layout, with a
-    /// [Refusal] that says [words], the message or a matcher of it.
+    /// [Refusal] that says [words].
     Future<void> refuses<Refusal extends CraftException>(
       Map<String, Object?> params,
-      Object words,
+      String words,
     ) async {
       for (final FrameLayout layout in FrameLayout.values) {
         await expectLater(
@@ -614,7 +615,7 @@ void main() {
           await refuses<InvalidParamsException>(<String, Object?>{
             'time': 0,
             key: 'png',
-          }, namesUnknownKey('frame', key));
+          }, refusedUnknownKey('frame', key, frameKeys));
         }
         await refuses<InvalidParamsException>(const <String, Object?>{
           'time': 0,

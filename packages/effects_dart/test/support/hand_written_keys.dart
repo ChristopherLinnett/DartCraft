@@ -16,8 +16,8 @@ import 'package:analyzer/file_system/overlay_file_system.dart';
 import 'package:analyzer/file_system/physical_file_system.dart';
 import 'package:analyzer/source/line_info.dart';
 import 'package:effects_dart/effects_dart.dart' show EffectsEngine;
-import 'package:effects_dart/src/engine_methods.dart'
-    show envelopeCommandKey, envelopeParamsKey;
+import 'package:effects_dart/src/generated/engine_methods.dart'
+    show ExecMethodKeys;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -815,9 +815,10 @@ final class _Keys extends RecursiveAstVisitor<void> {
       if (element case MapLiteralEntry(:final Expression key, :final value)) {
         // An envelope's key is one whether it is written out or named by its constant.
         switch (constantText(key)) {
-          case envelopeCommandKey:
+          case ExecMethodKeys.command:
             named = value;
-          case envelopeParamsKey when value is SetOrMapLiteral && value.isMap:
+          case ExecMethodKeys.params
+              when value is SetOrMapLiteral && value.isMap:
             params = value;
         }
       }

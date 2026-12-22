@@ -7,7 +7,7 @@
 import 'dart:convert';
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/engine_methods.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/document_harness.dart';

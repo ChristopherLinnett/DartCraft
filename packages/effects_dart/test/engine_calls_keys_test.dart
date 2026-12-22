@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -183,9 +184,9 @@ void main() {
     );
     return <String>{
       ...(source! as Map<String, Object?>).keys,
-      'time',
-      'width',
-      'height',
+      PreviewRequestMethodKeys.time,
+      PreviewRequestMethodKeys.width,
+      PreviewRequestMethodKeys.height,
     };
   }
 

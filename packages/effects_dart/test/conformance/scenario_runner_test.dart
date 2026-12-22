@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../example/integration_test/conformance/corpus.dart';
@@ -1059,7 +1060,7 @@ params = [1]'''),
     /// The engine's `info` where it renders on the GPU: its session names the adapter it holds,
     /// and `/gpu` names the same.
     Object? rendersOnTheGPU(String method, Map<String, Object?> params) =>
-        method != infoMethod
+        method != EngineMethods.info
         ? <String, Object?>{}
         : <String, Object?>{
             'project': <String, Object?>{
@@ -1071,7 +1072,7 @@ params = [1]'''),
     /// The engine's `info` where it renders on the CPU: no adapter is named, and `/gpu` says in
     /// words what there is none of.
     Object? rendersOnTheCPU(String method, Map<String, Object?> params) =>
-        method != infoMethod
+        method != EngineMethods.info
         ? <String, Object?>{}
         : <String, Object?>{'gpu': 'no GPU on this machine'};
 
@@ -1152,7 +1153,7 @@ $tolerance''');
         // The only request of either run is where it renders: a frame crosses no request.
         for (final RecordingTransport transport in rig.transports) {
           expect(transport.requests.map((Sent sent) => sent.method), <String>[
-            infoMethod,
+            EngineMethods.info,
           ]);
         }
         expect(outcome.rendersOn, <Object?>[
@@ -1243,12 +1244,16 @@ method = "noop"
     test('a scenario that fails as the GPU made it is made on the CPU all the '
         'same, and each failure tells which made it', () async {
       Object? refusesOnTheGPU(String method, Map<String, Object?> params) {
-        if (method == infoMethod) return rendersOnTheGPU(method, params);
+        if (method == EngineMethods.info) {
+          return rendersOnTheGPU(method, params);
+        }
         throw const NotFoundException('nothing', message: 'no such thing');
       }
 
       Object? refusesOnTheCPU(String method, Map<String, Object?> params) {
-        if (method == infoMethod) return rendersOnTheCPU(method, params);
+        if (method == EngineMethods.info) {
+          return rendersOnTheCPU(method, params);
+        }
         throw const NotFoundException('nothing', message: 'no such thing');
       }
 

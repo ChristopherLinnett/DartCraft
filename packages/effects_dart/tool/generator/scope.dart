@@ -30,6 +30,11 @@ Future<GenerationScope> readScope(Directory root, {String? sdkPath}) async {
     sdkPath: sdkPath,
   );
   final Map<String, Set<String>> calls = _writtenCalls(root);
+  final String generated = p.join(
+    root.absolute.path,
+    sourcesFolder,
+    'generated',
+  );
   final Set<String> imported = <String>{};
   Set<String>? engine;
   Set<String>? object;
@@ -43,12 +48,16 @@ Future<GenerationScope> readScope(Directory root, {String? sdkPath}) async {
       throw Refusal('the analyzer cannot read $source');
     }
     final LibraryElement library = result.element;
+    // A source may import a generated file, as the engine imports its method table: what that file
+    // declares is what this run writes again, so it is no name of another's that the run must keep
+    // clear of.
     imported
       ..addAll(library.exportNamespace.definedNames2.keys)
       ..addAll(<String>[
         for (final LibraryElement used
             in library.firstFragment.importedLibraries)
-          ...used.exportNamespace.definedNames2.keys,
+          if (!p.isWithin(generated, used.firstFragment.source.fullName))
+            ...used.exportNamespace.definedNames2.keys,
       ]);
     final ClassElement? found = library.getClass(engineClass);
     if (found != null) {

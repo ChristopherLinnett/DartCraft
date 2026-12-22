@@ -7,6 +7,7 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:effects_dart/effects_dart.dart' show RunStep;
 import 'package:effects_dart/src/generated/engine_command_ids.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:effects_dart/src/generated/facade_counts.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +24,7 @@ const Set<String> constantFiles = <String>{
   'engine_command_ids.dart',
   'facade_counts.dart',
   'command_keys.dart',
+  'engine_methods.dart',
 };
 
 /// The classes of the commands' keys the generated folder declares, each with its constants.
@@ -122,6 +124,15 @@ void main() {
     test('tools', () {
       expect(EngineTools.all, hasLength(FacadeCounts.tools));
       expect(EngineTools.all.toSet(), hasLength(FacadeCounts.tools));
+    });
+
+    test('the methods of the engine\'s method table, each with its keys', () {
+      expect(EngineMethods.all, hasLength(FacadeCounts.tableMethods));
+      expect(EngineMethods.all.toSet(), hasLength(FacadeCounts.tableMethods));
+      expect(EngineMethods.keysOf.keys, EngineMethods.all);
+      expect(EngineMethods.all, containsAll(EngineMethods.changingNothing));
+      expect(EngineMethods.all, containsAll(EngineMethods.reportingProgress));
+      expect(EngineTools.all, containsAll(EngineTools.changingNothing));
     });
 
     test('the command ids are the ids the methods call, and the ids the '
@@ -327,12 +338,14 @@ void main() {
     });
   });
 
-  group('hand-written Dart names no engine command and no tool', () {
-    // A tool whose name is one plain word is no part of this list: a string equal to it may be a reply's
-    // key as well, so review holds that such a tool is named through its constant.
+  group('hand-written Dart names no engine command, no tool and no method of '
+      'the method table', () {
+    // A tool or a method whose name is one plain word is no part of this list: a string equal to it may
+    // be a reply's key as well, so review holds that such a name is written through its constant.
     final Set<String> names = unmistakableNames(<String>[
       ...EngineCommandIds.all,
       ...EngineTools.all,
+      ...EngineMethods.all,
     ]);
 
     test('under lib/, outside the generated folder', () {
@@ -429,13 +442,24 @@ final c = <String>['made.up'];
       );
     });
 
-    test('holds every command id, none being a plain word, and every tool of '
-        'more than one word', () {
+    test('holds every command id, none being a plain word, every tool of '
+        'more than one word, and every method of more than one word', () {
       expect(EngineCommandIds.all.where(isPlainWord), isEmpty);
       expect(names, containsAll(EngineCommandIds.all));
       for (final String tool in EngineTools.all) {
         expect(names.contains(tool), tool.contains('_'), reason: tool);
       }
+      for (final String method in EngineMethods.all) {
+        expect(names.contains(method), !isPlainWord(method), reason: method);
+      }
+      expect(
+        names,
+        containsAll(<String>[
+          EngineMethods.templateOpen,
+          EngineMethods.saveAs,
+          EngineMethods.previewRequest,
+        ]),
+      );
     });
 
     test('has a list to read: the tools and the command ids are not empty', () {

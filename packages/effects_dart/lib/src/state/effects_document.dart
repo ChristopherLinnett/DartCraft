@@ -74,10 +74,13 @@ enum RefreshOutcome {
 /// [refresh] is asked for.
 ///
 /// **Every call goes through [engine].** The document reads again after every call an app makes
-/// that can change it: `exec`, `run`, `set`, `replay`, any `mcp` line and the start of an export,
-/// whether the call succeeded or failed. An export is followed by one more read when it ends. The
-/// bridge's own reads, `props`, `get` and `timings`, change nothing and are followed by no read,
-/// and neither is `recovery`, which only tells back what the engine's start did. The one change
+/// that can change it, whether the call succeeded or failed. A call of the engine's method table,
+/// the start of an export among them, and a line of the MCP transport can change it unless the
+/// engine's own surface marks the method, or every tool the line calls, as changing nothing, as it
+/// marks its reads; a line that calls anything but tools, or that is longer than a line the core
+/// decodes on the UI isolate, is taken to change it. An export is followed by one more read when it ends. A
+/// frame of a composition, a preview and `recovery`, which only tells back what the engine's start
+/// did, change nothing and are followed by no read; a template's frame changes it. The one change
 /// no call brings is a background task that lands, which the engine applies by itself and tells
 /// of: each such word of a `TaskTellingTransport`'s is followed by a read too, the word that tasks
 /// may have landed untold among them. An app that changes the document some other way calls

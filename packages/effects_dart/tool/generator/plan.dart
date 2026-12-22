@@ -37,9 +37,31 @@ const String commandIdsClass = 'EngineCommandIds';
 /// The name of the generated class that holds what was written.
 const String countsClass = 'FacadeCounts';
 
+/// The name of the generated class that holds the engine's method table: its
+/// methods, the keys each takes, and their marks.
+const String methodsClass = 'EngineMethods';
+
 /// The suffix of the name of the generated class that holds a command's keys:
 /// `LayerTimingKeys` holds those of `layer.timing`.
 const String keysSuffix = 'Keys';
+
+/// The suffix of the name of the generated class that holds the keys of a
+/// method of the engine's method table: `TemplateOpenMethodKeys` holds those of
+/// `template.open`. It sets them apart from a command's, whose class a command
+/// of the same words would name alike.
+const String methodKeysSuffix = 'MethodKeys';
+
+/// The name of the map, in [methodsClass], of the keys each method takes.
+const String keysOfName = 'keysOf';
+
+/// The name of the set, in [methodsClass] and in [toolsClass], of the methods
+/// and of the tools the engine's surface marks as changing nothing in the
+/// document.
+const String changingNothingName = 'changingNothing';
+
+/// The name of the set, in [methodsClass], of the methods that report
+/// progress.
+const String reportingProgressName = 'reportingProgress';
 
 /// The name of the generated type of every key of a command: a `String` of its
 /// own, so that what reads what a command was sent can take a key and no other
@@ -313,6 +335,7 @@ final class PlannedTool {
     required this.name,
     required this.constant,
     required this.description,
+    required this.changesDocument,
   });
 
   /// The tool's name.
@@ -323,6 +346,62 @@ final class PlannedTool {
 
   /// What the engine says it does.
   final String description;
+
+  /// Whether the engine's surface marks it as able to change the document.
+  final bool changesDocument;
+}
+
+/// One key of a method of the engine's method table, as the class of the
+/// method's keys holds it.
+final class PlannedTableKey {
+  /// A key.
+  const PlannedTableKey({
+    required this.key,
+    required this.constant,
+    required this.doc,
+  });
+
+  /// The key as the engine spells it.
+  final String key;
+
+  /// The constant's name.
+  final String constant;
+
+  /// Its documentation.
+  final String doc;
+}
+
+/// One method of the engine's method table: its constant in [methodsClass],
+/// the class of its keys, and its marks.
+final class PlannedTableMethod {
+  /// A method.
+  const PlannedTableMethod({
+    required this.name,
+    required this.constant,
+    required this.keysClass,
+    required this.keys,
+    required this.changesDocument,
+    required this.reportsProgress,
+  });
+
+  /// The method's name, as the engine spells it.
+  final String name;
+
+  /// The constant's name.
+  final String constant;
+
+  /// The name of the class of its keys, which is written only for a method
+  /// that takes a key.
+  final String keysClass;
+
+  /// Its keys, in the order the engine names them.
+  final List<PlannedTableKey> keys;
+
+  /// Whether the engine's surface marks it as able to change the document.
+  final bool changesDocument;
+
+  /// Whether it reports progress, and so runs as a job.
+  final bool reportsProgress;
 }
 
 /// One command id's constant.
@@ -353,6 +432,7 @@ final class FacadePlan {
     required this.tools,
     required this.commandIds,
     required this.keys,
+    required this.table,
   });
 
   /// The model it was made from.
@@ -370,6 +450,9 @@ final class FacadePlan {
   /// Each command that takes a key, once, in the model's order: the class of
   /// its keys holds one constant for each of [PlannedMethod.params].
   final List<PlannedMethod> keys;
+
+  /// The engine's method table, in the model's order.
+  final List<PlannedTableMethod> table;
 }
 
 /// Plans the facade of [model] beside [surface], within [scope], or refuses
@@ -412,13 +495,15 @@ FacadePlan planFacade(
   final List<PlannedTool> tools = _planTools(surface, scope);
   final List<PlannedCommandId> commandIds = _planCommandIds(model, scope);
   final List<PlannedMethod> keys = _planKeys(namespaces, scope);
-  _checkTopLevelNames(namespaces, keys, scope);
+  final List<PlannedTableMethod> table = _planTable(model, scope);
+  _checkTopLevelNames(namespaces, keys, table, scope);
   return FacadePlan(
     model: model,
     namespaces: namespaces,
     tools: tools,
     commandIds: commandIds,
     keys: keys,
+    table: table,
   );
 }
 
@@ -857,6 +942,7 @@ List<PlannedMethod> _planKeys(
 void _checkTopLevelNames(
   List<PlannedNamespace> namespaces,
   List<PlannedMethod> keys,
+  List<PlannedTableMethod> table,
   GenerationScope scope,
 ) {
   final Map<String, String> taken = <String, String>{
@@ -866,12 +952,21 @@ void _checkTopLevelNames(
     commandIdsClass: 'the class of the command ids',
     countsClass: 'the class of the counts',
     keyType: 'the type of the commands\' keys',
+    methodsClass: 'the class of the engine\'s methods',
   };
   for (final PlannedMethod method in keys) {
     _claim(
       taken,
       method.keysClass,
       'the class of the keys of command `${method.id}`',
+    );
+  }
+  for (final PlannedTableMethod method in table) {
+    if (method.keys.isEmpty) continue;
+    _claim(
+      taken,
+      method.keysClass,
+      'the class of the keys of method `${method.name}`',
     );
   }
   for (final PlannedNamespace namespace in namespaces) {
@@ -899,6 +994,7 @@ List<PlannedTool> _planTools(Surface surface, GenerationScope scope) {
   final Map<String, String> taken = <String, String>{
     ..._objectMembers(scope),
     allName: 'the list of every tool',
+    changingNothingName: 'the set of the tools that change nothing',
   };
   final List<PlannedTool> tools = <PlannedTool>[];
   for (final SurfaceTool tool in surface.tools) {
@@ -919,10 +1015,71 @@ List<PlannedTool> _planTools(Surface surface, GenerationScope scope) {
         name: tool.name,
         constant: constant,
         description: tool.description,
+        changesDocument: tool.changesDocument,
       ),
     );
   }
   return tools;
+}
+
+final RegExp _tableMethodName = RegExp(
+  r'^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)*$',
+);
+
+/// The engine's method table: each method's constant, named as its words
+/// joined, every word after the first with a capital (`templateOpen` of
+/// `template.open`), and the class of its keys, named as that with a capital
+/// and [methodKeysSuffix], holding a constant for each key, named as the key.
+List<PlannedTableMethod> _planTable(FacadeModel model, GenerationScope scope) {
+  final Map<String, String> taken = <String, String>{
+    ..._objectMembers(scope),
+    allName: 'the list of every method',
+    keysOfName: 'the map of each method\'s keys',
+    changingNothingName: 'the set of the methods that change nothing',
+    reportingProgressName: 'the set of the methods that report progress',
+  };
+  final List<PlannedTableMethod> table = <PlannedTableMethod>[];
+  for (final TableMethodModel method in model.table) {
+    if (!_tableMethodName.hasMatch(method.name)) {
+      throw Refusal(
+        'method `${method.name}`: its name is not words of letters and '
+        'digits, each beginning with a lower-case letter, joined by dots',
+      );
+    }
+    final List<String> words = method.name.split('.');
+    final String joined =
+        words.first +
+        words.skip(1).map((String word) => _upperFirst(word)).join();
+    final String constant = escapeName(joined);
+    _claim(
+      taken,
+      constant,
+      'method `${method.name}`',
+      where: '`$methodsClass`',
+    );
+    final String keysClass = '${_upperFirst(joined)}$methodKeysSuffix';
+    final Map<String, String> keysTaken = _objectMembers(scope);
+    final List<PlannedTableKey> keys = <PlannedTableKey>[];
+    for (final TableKeyModel key in method.keys) {
+      _requireMemberName(key.key, 'a key of method `${method.name}`');
+      final String keyConstant = escapeName(key.key);
+      _claim(keysTaken, keyConstant, 'key `${key.key}`', where: '`$keysClass`');
+      keys.add(
+        PlannedTableKey(key: key.key, constant: keyConstant, doc: key.doc),
+      );
+    }
+    table.add(
+      PlannedTableMethod(
+        name: method.name,
+        constant: constant,
+        keysClass: keysClass,
+        keys: keys,
+        changesDocument: method.changesDocument,
+        reportsProgress: method.reportsProgress,
+      ),
+    );
+  }
+  return table;
 }
 
 List<PlannedCommandId> _planCommandIds(

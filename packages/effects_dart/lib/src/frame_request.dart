@@ -1,5 +1,7 @@
 // The request of a frame of a composition: the one place its keys are named, for the engine that sends
-// them and for the document that watches them go by.
+// them and for the document that watches them go by. A frame is a door of the engine's own, which its
+// method table does not hold, so the surface the facade is generated from names none of them; the
+// tests hold them to the parent's two SDKs and to the engine's refusal of a key it does not take.
 
 import 'item_reference.dart';
 import 'request_fields.dart';
@@ -41,7 +43,9 @@ Map<String, Object?> frameRequest({
   ),
 );
 
-final Set<String> _keys = _arguments().keys.toSet();
+/// The keys of the six arguments, in the order the engine names them when it refuses a key a frame
+/// does not take.
+final List<String> frameKeys = List<String>.unmodifiable(_arguments().keys);
 
 /// Whether the frame [params] ask for is one of a composition the project holds, which is rendered
 /// and changes nothing in the document: every key of it is one a typed frame call sends.
@@ -49,4 +53,4 @@ final Set<String> _keys = _arguments().keys.toSet();
 /// A frame asked for with any other key may change the document, one this package does not know
 /// yet included: a template's makes an instance in the project before it renders it.
 bool changesNothing(Map<String, Object?> params) =>
-    params.keys.every(_keys.contains);
+    params.keys.every(frameKeys.contains);

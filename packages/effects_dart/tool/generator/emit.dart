@@ -29,9 +29,14 @@ const String countsFile = 'facade_counts.dart';
 /// the barrel.
 const String keysFile = 'command_keys.dart';
 
+/// The file of the engine's method table: its methods, the keys each takes,
+/// and their marks, which the package's own calls and its document read. It
+/// imports nothing, so a program of the plain Dart VM may import it too.
+const String methodsFile = 'engine_methods.dart';
+
 /// The files the barrel leaves out: what the package itself reads, or exports
 /// through a library of its own.
-const Set<String> unexportedFiles = <String>{countsFile, keysFile};
+const Set<String> unexportedFiles = <String>{countsFile, keysFile, methodsFile};
 
 /// Every file of the facade as its text, by its name in the generated folder.
 ///
@@ -78,6 +83,11 @@ Map<String, String> writeFacade(
     keysFile: render(const <Directive>[], <Spec>[
       _keyType,
       for (final PlannedMethod method in plan.keys) _keys(method),
+    ]),
+    methodsFile: render(const <Directive>[], <Spec>[
+      _engineMethods(plan),
+      for (final PlannedTableMethod method in plan.table)
+        if (method.keys.isNotEmpty) _tableKeys(method),
     ]),
   };
   files[barrelFile] = render(<Directive>[
@@ -474,12 +484,16 @@ Class _enum(FacadePlan plan, PlannedEnum each) => Class(
     ]),
 );
 
+/// A class named [name] of string [constants], each its name, its value and
+/// its doc lines, then the list of them all, documented by [allDoc], then the
+/// fields of [more].
 Class _constants(
   String name,
   List<String> classDocs,
   List<(String, String, List<String>)> constants,
-  String allDoc,
-) => Class(
+  String allDoc, {
+  List<Field> more = const <Field>[],
+}) => Class(
   (ClassBuilder c) => c
     ..name = name
     ..modifier = ClassModifier.final$
@@ -507,6 +521,7 @@ Class _constants(
             for (final (String name, _, _) in constants) refer(name),
           ], _type('String')).code,
       ),
+      ...more,
     ]),
 );
 
@@ -577,7 +592,137 @@ Class _tools(FacadePlan plan) => _constants(
       (tool.constant, tool.name, docLines(tool.description)),
   ],
   'Every tool name, in the order of the engine\'s surface.',
+  more: <Field>[
+    _changingNothing('tools', <String>[
+      for (final PlannedTool tool in plan.tools)
+        if (!tool.changesDocument) tool.constant,
+    ]),
+  ],
 );
+
+/// The class of the engine's method table: a constant for each method, then
+/// the list of them all, the keys each takes, and the two sets of its marks.
+/// A method's keys are named through the constants of its class, so the map
+/// and that class cannot spell a key apart.
+Class _engineMethods(FacadePlan plan) => _constants(
+  methodsClass,
+  docLines(
+    "The methods of the engine's method table, as `EffectsEngine.request` "
+    'sends them and `EffectsEngine.job` those that report progress, with the '
+    "keys each takes and what the engine's surface marks of each.",
+  ),
+  <(String, String, List<String>)>[
+    for (final PlannedTableMethod method in plan.table)
+      (method.constant, method.name, docLines(_tableMethodDoc(method))),
+  ],
+  "Every method, in the order of the engine's surface.",
+  more: <Field>[
+    Field(
+      (FieldBuilder f) => f
+        ..name = keysOfName
+        ..static = true
+        ..modifier = FieldModifier.constant
+        ..type = _type('Map<String, List<String>>')
+        ..docs.addAll(
+          docLines(
+            'The keys each method takes, by its name, in the order the engine '
+            'names them when it refuses a key the method does not take.',
+          ),
+        )
+        ..assignment = literalConstMap(
+          <Object?, Object?>{
+            for (final PlannedTableMethod method in plan.table)
+              refer(method.constant): literalConstList(<Expression>[
+                for (final PlannedTableKey key in method.keys)
+                  refer(method.keysClass).property(key.constant),
+              ], _type('String')),
+          },
+          _type('String'),
+          _type('List<String>'),
+        ).code,
+    ),
+    _changingNothing('methods', <String>[
+      for (final PlannedTableMethod method in plan.table)
+        if (!method.changesDocument) method.constant,
+    ]),
+    _constantSet(
+      reportingProgressName,
+      docLines(
+        'The methods that report progress, which the engine runs as a job: '
+        '`EffectsEngine.job` starts one.',
+      ),
+      <String>[
+        for (final PlannedTableMethod method in plan.table)
+          if (method.reportsProgress) method.constant,
+      ],
+    ),
+  ],
+);
+
+/// What a method's constant says of it: its name and its marks.
+String _tableMethodDoc(PlannedTableMethod method) =>
+    'The method `${method.name}`, which '
+    '${method.changesDocument ? 'can change the document' : 'changes nothing in the document'}'
+    '${method.reportsProgress ? ' and reports progress' : ''}.';
+
+/// The class of the keys of [method], a method of the engine's method table:
+/// one constant for each key, named as the key and holding it as the engine
+/// spells it, in the order the engine names them.
+Class _tableKeys(PlannedTableMethod method) => Class(
+  (ClassBuilder c) => c
+    ..name = method.keysClass
+    ..modifier = ClassModifier.final$
+    ..abstract = true
+    ..docs.addAll(
+      docLines(
+        'The keys of the method `${method.name}`, each as the engine spells '
+        'it.',
+      ),
+    )
+    ..fields.addAll(<Field>[
+      for (final PlannedTableKey key in method.keys)
+        Field(
+          (FieldBuilder f) => f
+            ..name = key.constant
+            ..static = true
+            ..modifier = FieldModifier.constant
+            ..type = _type('String')
+            ..docs.addAll(
+              docLines(
+                'The key `${key.key}`${key.doc.isEmpty ? '.' : ': ${key.doc}'}',
+              ),
+            )
+            ..assignment = stringLiteral(key.key).code,
+        ),
+    ]),
+);
+
+/// The set, among [what], the methods or the tools, of those [constants] name:
+/// the ones the engine's surface marks as changing nothing in the document.
+Field _changingNothing(String what, List<String> constants) => _constantSet(
+  changingNothingName,
+  docLines(
+    "The $what the engine's surface marks as changing nothing in the "
+    'document: whatever they are given, they leave its history and its state '
+    'as they were. Every other one may change it.',
+  ),
+  constants,
+);
+
+/// A set of strings named [name], documented by [docs], of the constants of
+/// its class that [constants] names.
+Field _constantSet(String name, List<String> docs, List<String> constants) =>
+    Field(
+      (FieldBuilder f) => f
+        ..name = name
+        ..static = true
+        ..modifier = FieldModifier.constant
+        ..type = _type('Set<String>')
+        ..docs.addAll(docs)
+        ..assignment = literalConstSet(<Object?>{
+          for (final String constant in constants) refer(constant),
+        }, _type('String')).code,
+    );
 
 Class _commandIds(FacadePlan plan) => _constants(
   commandIdsClass,
@@ -629,6 +774,13 @@ Class _counts(FacadePlan plan) {
           'tools',
           "The number of the engine's tools named in `$toolsClass`.",
           literalNum(plan.tools.length),
+          'int',
+        ),
+        (
+          'tableMethods',
+          "The number of the methods of the engine's method table named in "
+              '`$methodsClass`.',
+          literalNum(plan.table.length),
           'int',
         ),
         (

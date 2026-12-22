@@ -6,7 +6,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import 'effects_engine.dart';
 import 'engine_job.dart';
-import 'engine_methods.dart';
+import 'generated/engine_methods.dart';
 import 'generated/render_queue_commands.dart' show RenderQueueAddFormat;
 import 'item_reference.dart';
 import 'request_fields.dart';
@@ -77,11 +77,11 @@ extension ExportCalls on EffectsEngine {
     RenderQueueAddFormat? format,
     Map<String, Object?> extra = const <String, Object?>{},
   }) async => job(
-    EngineMethods.export,
+    EngineMethods.export_,
     requestFields(<String, Object?>{
-      'comp': comp,
-      'output': output,
-      'format': format,
+      ExportMethodKeys.comp: comp,
+      ExportMethodKeys.output: output,
+      ExportMethodKeys.format: format,
     }, over: extra),
   );
 }

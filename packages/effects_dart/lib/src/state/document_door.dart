@@ -2,17 +2,20 @@
 // makes, and it is the one way in for a call that does not go through the transport. It lives in a
 // library the package does not export, so an app never sees it.
 
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:dart_craft/dart_craft.dart';
 
 import '../engine_job.dart';
-import '../engine_methods.dart';
 import '../engine_transport.dart';
 import '../frame_request.dart';
+import '../generated/engine_methods.dart';
+import '../generated/engine_tools.dart';
 import '../preview_transport.dart';
 import 'document_core.dart';
 import 'effects_document.dart';
+import 'round_line.dart';
 
 /// The door every call that can change a document goes through.
 ///
@@ -112,88 +115,113 @@ final class DocumentDoor implements EngineTransport, PreviewingTransport {
   /// Says that something that can change the document just ended: the document reads again.
   void changeAnswered() => _onChange();
 
-  /// Says that a call that changes nothing in the document was just answered: one of the bridge's
-  /// own reads and renders. The document does not read again.
+  /// Says that a call that changes nothing in the document was just answered: a call the engine's
+  /// surface marks as changing nothing, a frame of a composition, a preview or the engine's
+  /// recovery. The document does not read again.
   void readAnswered() {}
 
+  // A method of the engine's method table changes the document unless the engine's surface marks it
+  // as changing nothing, and so may one the table does not list, of which nothing is known.
   @override
-  Future<Object?> request(String method, Map<String, Object?> params) async {
-    if (!EngineMethods.reads.contains(method)) {
-      return changing(() => _transport.request(method, params));
-    }
-    try {
-      return await _transport.request(method, params);
-    } finally {
-      readAnswered();
-    }
-  }
+  Future<Object?> request(String method, Map<String, Object?> params) => _made(
+    changes: !EngineMethods.changingNothing.contains(method),
+    () => _transport.request(method, params),
+  );
 
-  // Nothing says of a line that it only reads: any tool may run a command, and commands that are
-  // not journalled change the document too.
   @override
-  Future<String?> mcp(String line) => changing(() => _transport.mcp(line));
+  Future<String?> mcp(String line) =>
+      _made(changes: _lineChanges(line), () => _transport.mcp(line));
 
-  // A line handed over as JSON is a line all the same, and may change the document as any other.
   @override
   Future<Object?> mcpJson(
     Object? message, {
     Object? Function(Object? reply)? thenParse,
-  }) => changing(() => _transport.mcpJson(message, thenParse: thenParse));
+  }) => _made(
+    changes: _messageChanges(message),
+    () => _transport.mcpJson(message, thenParse: thenParse),
+  );
 
-  // A job is a call that can change the document, and the document follows it from the moment it is
-  // under way: its progress is the one thing the engine pushes. The document is told of the job
-  // before the call is answered, so no round of that call is read without it.
+  // A job's method changes the document as a request's does, and the document follows the job from
+  // the moment it is under way: its progress is the one thing the engine pushes. The document is told
+  // of the job before the call is answered, so no round of that call is read without it.
   @override
   Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
-      changing(() async {
+      _made(changes: !EngineMethods.changingNothing.contains(method), () async {
         final EngineJob job = await _transport.startJob(method, params);
         _onJob(job);
         return job;
       });
 
+  // A frame of a composition is rendered and handed over, and changes nothing; one asked for in any
+  // other way may change the document, as a template's does, which leaves its instance in it.
   @override
   Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
-      _rendering(params, () => _transport.frame(params, layout));
+      _made(
+        changes: !changesNothing(params),
+        () => _transport.frame(params, layout),
+      );
 
   @override
-  Future<ui.Image> frameImage(Map<String, Object?> params) =>
-      _rendering(params, () => _transport.frameImage(params));
+  Future<ui.Image> frameImage(Map<String, Object?> params) => _made(
+    changes: !changesNothing(params),
+    () => _transport.frameImage(params),
+  );
 
-  /// Makes [render], the call of a frame asked for with [params]. A frame of a composition is
-  /// rendered and handed over, and the document does not read again; one asked for in any other way
-  /// may change the document, as a template's does, which leaves its instance in it.
-  Future<T> _rendering<T>(
-    Map<String, Object?> params,
-    Future<T> Function() render,
-  ) async {
-    if (!changesNothing(params)) {
-      return changing(render);
-    }
-    try {
-      return await render();
-    } finally {
-      readAnswered();
-    }
-  }
-
-  // A preview draws frames and changes nothing in the document: the document does not read again.
+  // A preview draws frames and changes nothing in the document.
   @override
-  Future<PreviewController> startPreview({required ui.Size pixelSize}) async {
-    try {
-      return await previewingOf(_transport).startPreview(pixelSize: pixelSize);
-    } finally {
-      readAnswered();
-    }
-  }
+  Future<PreviewController> startPreview({required ui.Size pixelSize}) => _made(
+    changes: false,
+    () => previewingOf(_transport).startPreview(pixelSize: pixelSize),
+  );
 
   // What the engine's start did is told back, and changes nothing.
   @override
-  Future<Recovery> recovery() async {
+  Future<Recovery> recovery() =>
+      _made(changes: false, () => _transport.recovery());
+
+  /// Makes [call] through [changing] where it [changes] the document, and followed by
+  /// [readAnswered] where it does not, whether it succeeded or failed.
+  Future<T> _made<T>(Future<T> Function() call, {required bool changes}) async {
+    if (changes) {
+      return changing(call);
+    }
     try {
-      return await _transport.recovery();
+      return await call();
     } finally {
       readAnswered();
     }
+  }
+
+  /// Whether [message], a message of the MCP transport as JSON, can change the document: unless it
+  /// calls tools alone, each one the engine's surface marks as changing nothing. What else a message
+  /// does nothing here can tell, so it is taken to change the document.
+  static bool _messageChanges(Object? message) =>
+      !(toolsCalledBy(message)?.every(EngineTools.changingNothing.contains) ??
+          false);
+
+  /// Whether [line], a message of the MCP transport as text, can change the document, as
+  /// [_messageChanges] says of it once it is read. A line that is no JSON is taken to change it, and
+  /// so is a line of more bytes than [mcpLineInlineLimit], the size up to which the core decodes a
+  /// line on the isolate the app's UI runs on: the bound is weighed in bytes there, and counted in
+  /// bytes here too — a line of characters of more than one byte has more bytes than characters, so
+  /// counting characters would read just such a line as the one bound stands against being read. A
+  /// line past it is not read here: what it calls is left untold rather than read where it would
+  /// hold that isolate up.
+  static bool _lineChanges(String line) {
+    // A line of more characters than the bound has more bytes than it whatever
+    // its characters are, so the character count is weighed first and the
+    // bytes only for the lines that count leaves within reach.
+    if (line.length > mcpLineInlineLimit ||
+        utf8.encode(line).length > mcpLineInlineLimit) {
+      return true;
+    }
+    final Object? message;
+    try {
+      message = jsonDecode(line);
+    } on FormatException {
+      return true;
+    }
+    return _messageChanges(message);
   }
 
   // An engine asked to shut down holds no document to read from then on, whether its end succeeds
