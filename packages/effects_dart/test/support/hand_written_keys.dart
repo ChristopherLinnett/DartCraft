@@ -212,9 +212,15 @@ Future<(Map<String, ResolvedUnitResult>, Map<String, List<String>>)> resolve(
 /// Each place in [sources], from the package's root, where a command's key is written as anything
 /// but its constant, as `<source>:<line>: <what>`, with [overlays] laid over the tree as [resolve]
 /// lays them. Every source must resolve with no error, so that every name in it is known.
+///
+/// The composition written by [everyCommandKey] is such a place where it is written for a command
+/// whose typed call takes `comp`, and for one of [ignoringComp], the ids of the commands the
+/// parent's model marks as acting in the active composition whatever `comp` names
+/// ([commandsIgnoringComp]).
 Future<List<String>> handWrittenKeys(
   List<String> sources, {
   Map<String, String> overlays = const <String, String>{},
+  Set<String> ignoringComp = const <String>{},
 }) async {
   final (
     Map<String, ResolvedUnitResult> units,
@@ -248,6 +254,7 @@ Future<List<String>> handWrittenKeys(
         keys,
         commands.keys,
         commands.ids,
+        ignoringComp,
         answered,
         found,
         reported,
@@ -256,6 +263,15 @@ Future<List<String>> handWrittenKeys(
   }
   return found;
 }
+
+/// The ids of the commands [model], the parent's facade model as its JSON reads, marks as acting in
+/// the active composition whatever `comp` names (`ignoresComp`).
+Set<String> commandsIgnoringComp(Map<String, Object?> model) => <String>{
+  for (final Object? namespace in model['namespaces']! as List<Object?>)
+    for (final Object? method
+        in (namespace! as Map<String, Object?>)['methods']! as List<Object?>)
+      if (method case {'id': final String id, 'ignoresComp': true}) id,
+};
 
 /// A map literal a function, a method, a getter or a final variable answers, with the file it
 /// stands in.
@@ -372,20 +388,25 @@ bool isPlainMapOrMany(DartType? type) {
       : element is InterfaceType && element.isDartCoreMap;
 }
 
+/// What [expression] names, where it is a name: a variable, a getter or a constant, read alone or
+/// through what holds it.
+Element? namedBy(Expression expression) => switch (expression) {
+  Identifier(:final Element? element) => element,
+  PropertyAccess(:final SimpleIdentifier propertyName) => propertyName.element,
+  _ => null,
+};
+
 /// Whether [expression] names a generated key's constant, or [everyCommandKey].
-bool namesAKey(Expression expression) {
-  final Element? element = switch (expression) {
-    Identifier(:final Element? element) => element,
-    PropertyAccess(:final SimpleIdentifier propertyName) =>
-      propertyName.element,
-    _ => null,
-  };
-  if (element == null) return false;
-  final String? library = element.library?.uri.toString();
-  return library == keysLibrary ||
-      (library == everyCommandKeyLibrary &&
-          element.enclosingElement?.name == everyCommandKey.$1 &&
-          element.name == everyCommandKey.$2);
+bool namesAKey(Expression expression) =>
+    namedBy(expression)?.library?.uri.toString() == keysLibrary ||
+    namesEveryCommandKey(expression);
+
+/// Whether [expression] names [everyCommandKey].
+bool namesEveryCommandKey(Expression expression) {
+  final Element? element = namedBy(expression);
+  return element?.library?.uri.toString() == everyCommandKeyLibrary &&
+      element?.enclosingElement?.name == everyCommandKey.$1 &&
+      element?.name == everyCommandKey.$2;
 }
 
 /// The text [expression] holds when it is a string written out, in any form: a literal, literals
@@ -399,13 +420,7 @@ String? writtenString(Expression expression) => switch (expression) {
 /// when it is no constant.
 String? constantText(Expression expression) {
   if (writtenString(expression) case final String text) return text;
-  final Element? element = switch (expression) {
-    Identifier(:final Element? element) => element,
-    PropertyAccess(:final SimpleIdentifier propertyName) =>
-      propertyName.element,
-    _ => null,
-  };
-  return switch (element) {
+  return switch (namedBy(expression)) {
     final PropertyAccessorElement getter =>
       getter.variable.computeConstantValue()?.toStringValue(),
     final VariableElement variable =>
@@ -450,6 +465,7 @@ final class _Keys extends RecursiveAstVisitor<void> {
     this._keys,
     this._commandKeys,
     this._ids,
+    this._ignoringComp,
     this._answered,
     this._found,
     this._reported,
@@ -466,6 +482,10 @@ final class _Keys extends RecursiveAstVisitor<void> {
 
   /// The id of the command each generated call and step runs, by its class and its name.
   final Map<(String, String), String> _ids;
+
+  /// The ids of the commands the parent's model marks as acting in the active composition whatever
+  /// `comp` names.
+  final Set<String> _ignoringComp;
 
   /// The map literal each function, method, getter and final variable of the held files answers,
   /// by [_answererKey].
@@ -498,9 +518,10 @@ final class _Keys extends RecursiveAstVisitor<void> {
 
   /// The keys a map of the parameters of [command] is written with: any written as a string that is
   /// a key of it, `EffectsEngine.compositionKey`'s among them, or of any command where [command] is
-  /// not known. A command no generated call runs, as a test's own `a.command`, takes no key of the
-  /// engine's. A map a function, a method, a getter or a final variable answers is held in the file
-  /// it stands in.
+  /// not known; and `EffectsEngine.compositionKey` itself where [command] is known and takes no
+  /// composition by it ([_compositionRefused]). A command no generated call runs, as a test's own
+  /// `a.command`, takes no key of the engine's. A map a function, a method, a getter or a final
+  /// variable answers is held in the file it stands in.
   void _written(
     SetOrMapLiteral map,
     String how, {
@@ -530,6 +551,15 @@ final class _Keys extends RecursiveAstVisitor<void> {
                 source: source,
                 lines: lines,
               );
+            } else if (command != null && namesEveryCommandKey(key)) {
+              if (_compositionRefused(command) case final String why) {
+                _report(
+                  key,
+                  '$how ${key.toSource()}, $why',
+                  source: source,
+                  lines: lines,
+                );
+              }
             }
           case IfElement(:final CollectionElement thenElement):
             entries(<CollectionElement>[thenElement, ?element.elseElement]);
@@ -554,6 +584,16 @@ final class _Keys extends RecursiveAstVisitor<void> {
       _reading.remove(map);
     }
   }
+
+  /// Why [command] is given no composition by `EffectsEngine.compositionKey`, or `null` where it may
+  /// be: its typed call takes `comp`, which is where the composition goes; or the parent's model
+  /// marks it as acting in the active composition whatever `comp` names, so that none goes to it.
+  String? _compositionRefused(String command) =>
+      (_commandKeys[command]?.contains(EffectsEngine.compositionKey) ?? false)
+      ? 'where its typed call takes `comp`'
+      : _ignoringComp.contains(command)
+      ? 'which it ignores: it acts in the active composition'
+      : null;
 
   /// The maps being read through, so that a map whose spread reaches itself is read once.
   final Set<SetOrMapLiteral> _reading = <SetOrMapLiteral>{};

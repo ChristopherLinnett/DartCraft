@@ -108,8 +108,8 @@ void main() {
       exec(
         EngineCommandIds.layerAddMask,
         SentParams(<String, Object?>{
-          EffectsEngine.compositionKey: 1,
           LayerAddMaskKeys.layer: 4,
+          LayerAddMaskKeys.comp: 1,
         }),
       ),
       exec(
@@ -123,7 +123,7 @@ void main() {
           'LayerAddMaskShape(heart)',
       'inverted 1 mask of the layer',
       'took back 2 steps: the mask and its inversion',
-      'masked the layer again, naming its composition in an extra key',
+      'masked the layer again, naming its composition',
       'make the layer first: $noSuchLayer',
     ]);
   });

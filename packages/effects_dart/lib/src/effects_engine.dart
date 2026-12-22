@@ -48,8 +48,10 @@ final class EffectsEngine {
   /// An engine that sends its requests through the transport it is given.
   const EffectsEngine(this._transport);
 
-  /// The key that names the composition a command acts in, which a call or a step passes among its
-  /// extra keys: `extra: {EffectsEngine.compositionKey: comp}`.
+  /// The key that names the composition a command acts in, which a call or a step whose typed
+  /// parameters take no `comp` passes among its extra keys:
+  /// `extra: {EffectsEngine.compositionKey: comp}`. One whose typed parameters take `comp` is given
+  /// the composition there.
   ///
   /// The engine takes the key with every command, and its description of a command, which the
   /// typed parameters and the constants of `package:effects_dart/command_keys.dart` are generated

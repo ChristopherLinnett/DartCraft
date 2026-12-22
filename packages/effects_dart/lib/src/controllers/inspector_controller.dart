@@ -172,7 +172,7 @@ final class InspectorController extends DocumentController {
         // clock, and a bare count to one that does not.
         timeBase: clock._toAdd,
         value: value,
-        extra: inComposition(composition),
+        comp: ItemReference.id(composition),
       ),
     );
     // The words are the ones the engine said of this keyframe, which is where the answer's time
@@ -375,7 +375,7 @@ final class InspectorController extends DocumentController {
       layer: layer,
       path: path,
       expression: expression,
-      extra: inComposition(composition),
+      comp: ItemReference.id(composition),
     ),
   );
 
@@ -398,7 +398,7 @@ final class InspectorController extends DocumentController {
       layer: layer,
       path: path,
       enabled: enabled,
-      extra: inComposition(composition),
+      comp: ItemReference.id(composition),
     ),
   );
 

@@ -463,17 +463,14 @@ void main() {
       );
       expect(rig.slice.value!.animated, isTrue);
       expect(keys(rig.slice.value), <(double, Object?)>[(1.0, 10.0)]);
-      await expectMadeBy(rig.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.addKey(
           layer: a,
           path: opacityPath,
           time: 1,
           timeBase: PropAddKeyTimeBase.layer,
           value: 10,
-          extra: inComposition(main_),
+          comp: ItemReference.id(main_),
         );
       });
       rig.session.expectDone();
@@ -496,17 +493,14 @@ void main() {
       await rig.read();
       expect(added.time, const KeyframeTime(layer: 3, composition: 3));
       expect(added.count, 2);
-      await expectMadeBy(rig.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.addKey(
           layer: a,
           path: opacityPath,
           time: 3,
           timeBase: PropAddKeyTimeBase.comp,
           value: 90,
-          extra: inComposition(main_),
+          comp: ItemReference.id(main_),
         );
       });
       expect(keys(rig.slice.value), <(double, Object?)>[
@@ -552,16 +546,13 @@ void main() {
           time: 2,
         );
         await rig.read();
-        await expectMadeBy(rig.sent, (
-          EffectsEngine engine,
-          Map<String, Object?> Function(int composition) inComposition,
-        ) async {
+        await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
           await engine.prop.addKey(
             layer: a,
             path: opacityPath,
             time: 2,
             timeBase: PropAddKeyTimeBase.layer,
-            extra: inComposition(main_),
+            comp: ItemReference.id(main_),
           );
         });
         expect(keys(rig.slice.value), <(double, Object?)>[
@@ -1031,15 +1022,12 @@ void main() {
         (rig.slice.value!.expression, rig.slice.value!.evaluated),
         ('time * 10 + 5', 0.0),
       );
-      await expectMadeBy(rig.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.setExpression(
           layer: a,
           path: rotationPath,
           enabled: false,
-          extra: inComposition(main_),
+          comp: ItemReference.id(main_),
         );
       });
       await rig.undoRestores(before);
@@ -1231,17 +1219,14 @@ void main() {
       expect(held.slice.value!.animated, isTrue);
       expect(keys(held.slice.value), <(double, Object?)>[(0.0, null)]);
       expect(held.slice.value!.value, isNull);
-      await expectMadeBy(held.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(held.sent, (EffectsEngine engine, _) async {
         await engine.prop.addKey(
           layer: b,
           path: matteLayerPath,
           time: 0,
           timeBase: PropAddKeyTimeBase.layer,
           value: jsonNull,
-          extra: inComposition(main_),
+          comp: ItemReference.id(main_),
         );
       });
       await held.undoRestores(before);

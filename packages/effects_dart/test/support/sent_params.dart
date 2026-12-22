@@ -9,7 +9,8 @@ import 'package:effects_dart/effects_dart.dart';
 ///
 /// It is the map it is, but every member that takes a key takes a [CommandKey], a constant of
 /// `package:effects_dart/command_keys.dart`, and [composition] reads `EffectsEngine.compositionKey`,
-/// the one key of every command the engine's description does not type. A key read by a string
+/// the one key the engine takes with every command, whichever command's typed call takes it as
+/// `comp` and whichever takes it among its extra keys. A key read by a string
 /// written by hand, which a key the engine renames would leave behind, does not compile. Its type
 /// also tells it from every other map a stand-in holds, the replies it answers among them, so
 /// `test/command_keys_test.dart` can hold what the compiler cannot: a key a test writes into one or
@@ -20,8 +21,9 @@ extension type const SentParams(Map<String, Object?> _sent)
   Object? operator [](CommandKey key) => _sent[key];
 
   /// The composition the command was sent to act in, sent under `EffectsEngine.compositionKey`, or
-  /// `null` where it names none.
-  Object? get composition => _sent[EffectsEngine.compositionKey];
+  /// `null` where it names none: read [plain], so a reference, which a typed call's `comp` takes,
+  /// reads as the id or the name it holds.
+  Object? get composition => plain(_sent[EffectsEngine.compositionKey]);
 
   /// Whether the command was sent a composition to act in, under `EffectsEngine.compositionKey`.
   bool get namesComposition => _sent.containsKey(EffectsEngine.compositionKey);
@@ -46,6 +48,12 @@ extension type const SentParams(Map<String, Object?> _sent)
     Object? Function()? ifAbsent,
   }) => _sent.update(key, update, ifAbsent: ifAbsent);
 }
+
+/// [value] as a typed call gave it, a typed value read as the JSON it says it is, such as a
+/// reference as the id it names: unlike the JSON a call is encoded to, it leaves a real that holds a
+/// whole number a real, for a stand-in that reads the two apart.
+Object? plain(Object? value) =>
+    value is JsonRepresentable ? value.toJson() : value;
 
 /// The key [command] carries the key of its undo step under, and what [sent], its parameters,
 /// carries there; `null` for a command that takes none. The engine folds the calls that carry one

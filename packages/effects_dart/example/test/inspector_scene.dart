@@ -294,7 +294,7 @@ final class InspectorScene {
       PropAddKeyKeys.time: time,
       PropAddKeyKeys.value: value,
       PropAddKeyKeys.layer: layer,
-      EffectsEngine.compositionKey: sceneComposition,
+      PropAddKeyKeys.comp: sceneComposition,
     }),
   );
 

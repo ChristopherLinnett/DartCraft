@@ -829,7 +829,7 @@ void main() {
         SentParams(<String, Object?>{
           LayerTimingKeys.layers: <int>[middle],
           ...by,
-          EffectsEngine.compositionKey: composition,
+          LayerTimingKeys.comp: composition,
         }),
       );
       for (final (String command, SentParams params) in <(String, SentParams)>[
@@ -981,7 +981,7 @@ void main() {
           SentParams(<String, Object?>{
             LayerTimingKeys.layers: <int>[top],
             LayerTimingKeys.delta: 1,
-            EffectsEngine.compositionKey: 99,
+            LayerTimingKeys.comp: 99,
           }),
         ),
         (

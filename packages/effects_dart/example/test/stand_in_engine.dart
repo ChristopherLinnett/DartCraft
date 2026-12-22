@@ -18,12 +18,6 @@ import '../integration_test/recorded_refusals.dart' show recordedRefusal;
 /// is, as a typed step's reference is the id it names, and a whole number whole.
 Object? asSent(Object? value) => jsonDecode(utf8.decode(encodeJson(value)));
 
-/// [value] as a typed call gave it, a typed value read as the JSON it says it is, such as a
-/// reference as the id it names: unlike [asSent], it leaves a real that holds a whole number a
-/// real, for a stand-in that reads the two apart.
-Object? plain(Object? value) =>
-    value is JsonRepresentable ? value.toJson() : value;
-
 /// A stand-in for an engine: it keeps what each call sends, as the text an
 /// encoder writes, and answers it as it was made to.
 final class StandInEngine implements EngineTransport {

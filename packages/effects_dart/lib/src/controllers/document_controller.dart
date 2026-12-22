@@ -45,7 +45,12 @@ abstract base class DocumentController {
   EffectsEngine get engine => document.engine;
 
   /// The key that names the composition a command acts in ([EffectsEngine.compositionKey]), and its
-  /// value: what a call, or a typed step of the engine's batch, passes as its `extra`.
+  /// value: what a call, or a typed step of the engine's batch, passes as its `extra` where its
+  /// typed parameters take no `comp`.
+  ///
+  /// A call whose typed parameters take `comp` is given the composition there, as an
+  /// `ItemReference`, and never through this. A command the parent's model marks as acting in the
+  /// active composition whatever `comp` names is given it neither way.
   ///
   /// What a command does with the key is the command's own: most act in that composition, and a
   /// few read the active composition's playhead or its selected keyframes whatever the key says,

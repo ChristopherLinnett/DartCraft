@@ -288,7 +288,7 @@ void main() {
             'LayerAddMaskShape(heart)',
         'inverted 1 mask of the layer',
         'took back 2 steps: the mask and its inversion',
-        'masked the layer again, naming its composition in an extra key',
+        'masked the layer again, naming its composition',
       ]);
       // The refusal is said in the engine's own words, which are EffectCraft's
       // to choose: the line is held to be the one the tour says only when the
