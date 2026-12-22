@@ -514,7 +514,7 @@ void main() {
             ),
             (
               <String, Object?>{'template': path, 'frame': <String, Object?>{}},
-              '`template.open`: unknown parameter(s) `frame`',
+              '`template.open`: unknown parameter(s) `frame`; it takes `template`, `values`',
             ),
           ]) {
         await expectLater(
@@ -533,7 +533,8 @@ void main() {
             ),
             (
               <String, Object?>{'template': path, 'frame': <String, Object?>{}},
-              '`template.render`: unknown parameter(s) `frame`',
+              '`template.render`: unknown parameter(s) `frame`; it takes `template`, '
+                  '`values`, `output`',
             ),
           ]) {
         final EngineJob job = await answered(

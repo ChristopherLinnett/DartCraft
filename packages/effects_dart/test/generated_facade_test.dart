@@ -221,7 +221,7 @@ void main() {
       expect(FacadeCounts.engineVersion, matches(RegExp(r'^\d+\.\d+\.\d+')));
       // The model's contract lets the parent write a pin of eight characters or more.
       expect(FacadeCounts.pin, matches(RegExp(r'^[0-9a-f]{8,40}$')));
-      expect(FacadeCounts.schemaVersion, 2);
+      expect(FacadeCounts.schemaVersion, 4);
     });
   });
 

@@ -703,6 +703,236 @@ progress = { cancel_at = 0.5 }
     });
   });
 
+  group('what a request takes from the answer of the request before it', () {
+    /// A step of [calls], each an inline table of a call, in order.
+    String step(List<String> calls) => scenario(
+      <String>[
+        '[[scenario.step]]',
+        for (final String call in calls) '[[scenario.step.call]]\n$call',
+      ].join('\n'),
+    );
+    const String info = 'kind = "request"\nmethod = "info"';
+
+    test(
+      'is read: each parameter, by its name, and the pointer of its value',
+      () {
+        final Call taking = Corpus.parse(
+          step(<String>[
+            info,
+            'kind = "request"\nmethod = "template.setMedia"\n'
+                'params = { control = "Photo" }\n'
+                'from_answer = { comp = "/comp", layer = "/instance" }',
+          ]),
+        ).scenarios.single.steps.single.calls.last;
+        expect(
+          taking,
+          isA<RequestCall>()
+              .having(
+                (RequestCall c) => c.fromAnswer,
+                'fromAnswer',
+                <String, String>{'comp': '/comp', 'layer': '/instance'},
+              )
+              .having((RequestCall c) => c.params, 'params', <String, Object?>{
+                'control': 'Photo',
+              }),
+        );
+        expect(
+          (Corpus.parse(step(<String>[info]))
+                      .scenarios
+                      .single
+                      .steps
+                      .single
+                      .calls
+                      .single
+                  as RequestCall)
+              .fromAnswer,
+          isEmpty,
+        );
+      },
+    );
+
+    test('a pointer that is no text is refused where it stands', () {
+      expect(
+        refusalOf(step(<String>[info, '$info\nfrom_answer = { at = 1 }'])),
+        'the corpus/scenario[0] (T1)/step[0]/call[1]/from_answer/at is not text',
+      );
+    });
+
+    // Each refusal is the parent's, word for word, after the scenario, the step and the call it
+    // stands at.
+    for (final (String what, List<String> calls, String words)
+        in <(String, List<String>, String)>[
+          (
+            'a call that takes from an answer first in its step',
+            <String>[
+              'kind = "request"\nmethod = "exec"\nfrom_answer = { at = "" }',
+            ],
+            'call 0: `exec`: a call takes from an answer only straight after a request',
+          ),
+          (
+            'a call that takes from an answer after a frame, which printed its size',
+            <String>[
+              'kind = "frame"\nformat = "png"\nout = "a.png"',
+              'kind = "request"\nmethod = "exec"\nfrom_answer = { at = "" }',
+            ],
+            'call 1: `exec`: a call takes from an answer only straight after a request',
+          ),
+          (
+            'a call that takes from an answer after a line of MCP',
+            <String>[
+              'kind = "mcp"',
+              'kind = "request"\nmethod = "info"\nfrom_answer = { at = "/result" }',
+            ],
+            'call 1: `info`: a call takes from an answer only straight after a request',
+          ),
+          (
+            'a call first in its step, before a name outside ASCII is looked at',
+            <String>[
+              'kind = "request"\nmethod = "exec"\nparams = { "\\u00E9" = 1 }\n'
+                  'from_answer = { at = "x" }',
+            ],
+            'call 0: `exec`: a call takes from an answer only straight after a request',
+          ),
+          (
+            'a name of params outside ASCII, in a call that takes nothing from an answer',
+            <String>[
+              'kind = "request"\nmethod = "exec"\n'
+                  'params = { K = {}, "\\u212A" = { "\\u00E9" = 1 } }',
+            ],
+            'call 0: `exec`: the parameter name "K" is not ASCII',
+          ),
+          (
+            'a name a file gives outside ASCII',
+            <String>[
+              'kind = "request"\nmethod = "replay"\nfiles = { "\\u00E9" = "a.jsonl" }',
+            ],
+            'call 0: `replay`: the parameter name "é" is not ASCII',
+          ),
+          (
+            "a name of a frame's parameters outside ASCII",
+            <String>[
+              'kind = "frame"\nformat = "png"\nout = "a.png"\n'
+                  'params = { "\\u00E9" = 1 }',
+            ],
+            'call 0: `frame`: the parameter name "é" is not ASCII',
+          ),
+          (
+            'the first name outside ASCII by its scalars: U+E000, which UTF-16 writes after U+10000',
+            <String>[
+              info,
+              'kind = "request"\nmethod = "exec"\n'
+                  'from_answer = { "\\uE000" = "/bmp", "\\U00010000" = "/astral" }',
+            ],
+            'call 1: `exec`: the parameter name "" is not ASCII',
+          ),
+          (
+            'names outside ASCII are taken in the order of their scalars: U+00C0 before the '
+                'Kelvin sign, which canonical order reads as K',
+            <String>[
+              info,
+              'kind = "request"\nmethod = "exec"\n'
+                  'from_answer = { "\u212A" = "/kelvin", "\u00C0" = "/a" }',
+            ],
+            'call 1: `exec`: the parameter name "\u00C0" is not ASCII',
+          ),
+          (
+            'a written name and a taken one, the decomposed first in scalar order',
+            <String>[
+              info,
+              'kind = "request"\nmethod = "exec"\nparams = { "\\u00E9" = 0 }\n'
+                  'from_answer = { "e\\u0301" = "" }',
+            ],
+            'call 1: `exec`: the parameter name "é" is not ASCII',
+          ),
+          (
+            'a name outside ASCII before a malformed pointer',
+            <String>[
+              info,
+              'kind = "request"\nmethod = "exec"\n'
+                  'from_answer = { "\\u00E9" = "/ok", a = "x" }',
+            ],
+            'call 1: `exec`: the parameter name "é" is not ASCII',
+          ),
+          (
+            'a pointer that neither is empty nor starts with a slash',
+            <String>[
+              info,
+              'kind = "request"\nmethod = "exec"\nfrom_answer = { at = "a/b" }',
+            ],
+            'call 1: `exec`: the parameter "at": "a/b" is no RFC 6901 pointer: it neither is '
+                'empty nor starts with a slash',
+          ),
+          (
+            'a pointer with a ~ that neither 0 nor 1 follows',
+            <String>[
+              info,
+              'kind = "request"\nmethod = "exec"\nfrom_answer = { at = "/a~2" }',
+            ],
+            'call 1: `exec`: the parameter "at": "/a~2" is no RFC 6901 pointer: a ~ in it is '
+                'followed by neither 0 nor 1',
+          ),
+          (
+            'a pointer that a ~ ends',
+            <String>[
+              info,
+              'kind = "request"\nmethod = "exec"\nfrom_answer = { at = "/a~" }',
+            ],
+            'call 1: `exec`: the parameter "at": "/a~" is no RFC 6901 pointer: a ~ in it is '
+                'followed by neither 0 nor 1',
+          ),
+          (
+            'the first malformed pointer in the order of the names',
+            <String>[
+              info,
+              'kind = "request"\nmethod = "exec"\n'
+                  'from_answer = { b = "/~", a = "x", c = "/ok" }',
+            ],
+            'call 1: `exec`: the parameter "a": "x" is no RFC 6901 pointer: it neither is '
+                'empty nor starts with a slash',
+          ),
+        ]) {
+      test('refuses $what', () {
+        expect(refusalOf(step(calls)), 'T1: step 0, $words');
+      });
+    }
+
+    test('takes what an answer names by pointers RFC 6901 allows, and a value outside ASCII '
+        'as data', () {
+      expect(
+        Corpus.parse(
+          step(<String>[
+            info,
+            'kind = "request"\nmethod = "template.open"\n'
+                'params = { template = "card.ectemplate", values = { "Caf\\u00E9" = "x" }, '
+                'name = "\\u00E9" }\n'
+                'from_answer = { whole = "", empty = "/", key = "/k~1l/m~0n/~01/0" }',
+          ]),
+        ).scenarios.single.steps.single.calls,
+        hasLength(2),
+      );
+    });
+
+    test('refuses a malformed pointer of an expectation and of what a comparison leaves out', () {
+      expect(
+        refusalOf(
+          scenario(
+            '[[scenario.step]]\n[[scenario.step.call]]\n$info\n'
+            '[[scenario.expect]]\nstep = 0\npointer = "version"\nequals = 1\n'
+            '[[scenario.same]]\nkind = "output"\nstep = 0\nomit = ["/ok", "/a~"]',
+            sides: 'both',
+          ).replaceFirst(
+            '[[scenario.step]]',
+            '[[scenario.step]]\nargs = ["info"]',
+          ),
+        ),
+        'T1: the expectation of step 0: "version" is no RFC 6901 pointer: it neither is empty '
+        'nor starts with a slash\n'
+        'T1: the comparison of step 0: "/a~" is no RFC 6901 pointer: a ~ in it is followed by '
+        'neither 0 nor 1',
+      );
+    });
+  });
+
   test(
     'the scenarios the plug-in runs are counted from the document itself',
     () {

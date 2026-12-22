@@ -577,6 +577,11 @@ void main() {
       timeout: testLimit,
     );
 
+    /// What the engine's refusal of a key a frame does not take recites: the keys it takes, in the
+    /// order it reads them.
+    const String frameTakes =
+        'it takes `comp`, `time`, `frame`, `maxSide`, `scale`, `transparent`';
+
     /// Expects the engine to refuse a frame asked for with [params], in every layout, with a
     /// [Refusal] that says [words].
     Future<void> refuses<Refusal extends CraftException>(
@@ -614,7 +619,7 @@ void main() {
           await refuses<InvalidParamsException>(<String, Object?>{
             'time': 0,
             key: 'png',
-          }, '`frame`: unknown parameter(s) `$key`');
+          }, '`frame`: unknown parameter(s) `$key`; $frameTakes');
         }
         await refuses<InvalidParamsException>(const <String, Object?>{
           'time': 0,
