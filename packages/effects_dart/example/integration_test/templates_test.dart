@@ -110,8 +110,9 @@ Matcher commandRefused(String command, String detail) =>
           '$command: $detail',
         );
 
-/// Matches a typed refusal of a kind that holds its detail, with exactly [detail].
-Matcher refusedAs<T extends CraftException>(String detail) => isA<T>().having(
+/// Matches a typed refusal of a kind that holds its detail, with exactly [detail], or with a detail
+/// [detail] matches when it is a matcher.
+Matcher refusedAs<T extends CraftException>(Object detail) => isA<T>().having(
   (T e) => switch (e) {
     InvalidParamsException(:final String detail) => detail,
     NotFoundException(:final String detail) => detail,
@@ -501,8 +502,8 @@ void main() {
     boundedTest('refuses a call of the template methods that the typed calls do not '
         'make, through the generic doors, in the engine\'s words', () async {
       final String path = folders.template.path;
-      for (final (Map<String, Object?> params, String words)
-          in <(Map<String, Object?>, String)>[
+      for (final (Map<String, Object?> params, Object words)
+          in <(Map<String, Object?>, Object)>[
             (<String, Object?>{}, '`template.open`: needs a `template`'),
             (
               <String, Object?>{
@@ -514,7 +515,7 @@ void main() {
             ),
             (
               <String, Object?>{'template': path, 'frame': <String, Object?>{}},
-              '`template.open`: unknown parameter(s) `frame`; it takes `template`, `values`',
+              namesUnknownKey('template.open', 'frame'),
             ),
           ]) {
         await expectLater(
@@ -525,16 +526,15 @@ void main() {
           throwsA(refusedAs<InvalidParamsException>(words)),
         );
       }
-      for (final (Map<String, Object?> params, String words)
-          in <(Map<String, Object?>, String)>[
+      for (final (Map<String, Object?> params, Object words)
+          in <(Map<String, Object?>, Object)>[
             (
               <String, Object?>{'template': path},
               '`template.render`: needs an `output` request',
             ),
             (
               <String, Object?>{'template': path, 'frame': <String, Object?>{}},
-              '`template.render`: unknown parameter(s) `frame`; it takes `template`, '
-                  '`values`, `output`',
+              namesUnknownKey('template.render', 'frame'),
             ),
           ]) {
         final EngineJob job = await answered(

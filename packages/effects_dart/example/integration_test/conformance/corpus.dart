@@ -405,7 +405,7 @@ final class Scenario {
       for (final Expect expect in expects)
         ('the expectation of step ${expect.step}', expect.pointer),
       for (final Same same in sames)
-        for (final String pointer in same.omit)
+        for (final String pointer in same.pointers)
           ('the comparison of step ${same.step}', pointer),
     ]) {
       if (pointerRefusal(pointer) case final String why) {
@@ -821,41 +821,44 @@ enum SameKind {
 }
 
 /// The two sides' output of a step compared, which the desktop runner does: it runs the oracle. A
-/// phone reads what the rule leaves out, so a rule it could not read is refused, and keeps none of it.
+/// phone reads what the rule leaves out, so a rule it could not read is refused, and keeps only its
+/// pointers, which the corpus is refused for when RFC 6901 does not allow one.
 final class Same {
-  const Same._({required this.step, required this.omit});
+  const Same._({required this.step, required this.pointers});
 
   factory Same._read(_Table table) {
     final SameKind kind = table.kind(SameKind.values);
-    final Same same = Same._(
-      step: table.takeCount('step'),
-      omit: kind == SameKind.output ? table.texts('omit') : const <String>[],
-    );
+    final int step = table.takeCount('step');
+    final List<String> pointers = <String>[];
     if (kind == SameKind.output) {
+      pointers.addAll(table.texts('omit'));
       for (final _Table entries in table.tables('entries')) {
+        pointers
+          ..add(entries.take<String>('pointer'))
+          ..addAll(entries.takeTexts('omit'));
         entries
-          ..take<String>('pointer')
           ..take<String>('key')
           ..take<String>('prefix')
-          ..takeTexts('omit')
           ..done();
       }
       for (final _Table within in table.tables('within')) {
-        within
-          ..take<String>('pointer')
-          ..takeTexts('omit')
-          ..done();
+        pointers
+          ..add(within.take<String>('pointer'))
+          ..addAll(within.takeTexts('omit'));
+        within.done();
       }
     }
     table.done();
-    return same;
+    return Same._(step: step, pointers: pointers);
   }
 
   /// The step whose output is compared, from 0.
   final int step;
 
-  /// The pointers (RFC 6901) of the values the comparison leaves out.
-  final List<String> omit;
+  /// Every pointer (RFC 6901) the rule names, in the order the desktop's runner reads them
+  /// (`corpus.rs`, `Same::pointers`): what it leaves out, then where it looks for entries and what it
+  /// leaves out of each, then where it finds a document a string holds and what it leaves out of it.
+  final List<String> pointers;
 }
 
 /// What a comparison of two files compares.

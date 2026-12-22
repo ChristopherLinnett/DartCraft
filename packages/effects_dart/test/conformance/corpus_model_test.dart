@@ -912,6 +912,68 @@ progress = { cancel_at = 0.5 }
       );
     });
 
+    // Every pointer a comparison names is held to RFC 6901, as the desktop's runner holds it
+    // (`corpus.rs`, `Same::pointers`): what it leaves out, where it looks for entries and what it
+    // leaves out of each, and where it finds a document a string holds and what it leaves out of it.
+    for (final (String rule, String named) in <(String, String)>[
+      ('omit = ["/engine", "engine"]', '"engine"'),
+      (
+        'entries = [{ pointer = "list", key = "id", prefix = "x", omit = [] }]',
+        '"list"',
+      ),
+      (
+        'entries = [{ pointer = "", key = "id", prefix = "x", omit = ["on"] }]',
+        '"on"',
+      ),
+      ('within = [{ pointer = "text", omit = [] }]', '"text"'),
+      ('within = [{ pointer = "/text", omit = ["why"] }]', '"why"'),
+    ]) {
+      test('refuses the malformed pointer $named of a comparison: $rule', () {
+        expect(
+          refusalOf(
+            scenario(
+              '[[scenario.step]]\nargs = ["info"]\n[[scenario.step.call]]\n$info\n'
+              '[[scenario.same]]\nkind = "output"\nstep = 0\n$rule',
+              sides: 'both',
+            ),
+          ),
+          'T1: the comparison of step 0: $named is no RFC 6901 pointer: it neither is empty '
+          'nor starts with a slash',
+        );
+      });
+    }
+
+    test('names every malformed pointer of a comparison, in the order the rule names them', () {
+      expect(
+        refusalOf(
+          scenario(
+            '[[scenario.step]]\nargs = ["info"]\n[[scenario.step.call]]\n$info\n'
+            '[[scenario.same]]\nkind = "output"\nstep = 0\nomit = ["a"]\n'
+            'entries = [{ pointer = "b", key = "id", prefix = "x", omit = ["c"] }]\n'
+            'within = [{ pointer = "d", omit = ["/ok", "e"] }]',
+            sides: 'both',
+          ),
+        ),
+        <String>[
+          for (final String named in <String>['a', 'b', 'c', 'd', 'e'])
+            'T1: the comparison of step 0: "$named" is no RFC 6901 pointer: it neither is empty '
+                'nor starts with a slash',
+        ].join('\n'),
+      );
+      expect(
+        Corpus.parse(
+          scenario(
+            '[[scenario.step]]\nargs = ["info"]\n[[scenario.step.call]]\n$info\n'
+            '[[scenario.same]]\nkind = "output"\nstep = 0\nomit = ["/a"]\n'
+            'entries = [{ pointer = "", key = "id", prefix = "x", omit = ["/c~1d"] }]\n'
+            'within = [{ pointer = "/d", omit = ["/e~0"] }]',
+            sides: 'both',
+          ),
+        ).scenarios.single.sames.single.pointers,
+        <String>['/a', '', '/c~1d', '/d', '/e~0'],
+      );
+    });
+
     test('refuses a malformed pointer of an expectation and of what a comparison leaves out', () {
       expect(
         refusalOf(
