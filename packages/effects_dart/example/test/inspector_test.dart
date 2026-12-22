@@ -488,7 +488,7 @@ void main() {
           PropAddKeyKeys.path: positionPath,
           PropAddKeyKeys.time: 1.5,
           PropAddKeyKeys.timeBase: 'comp',
-          EffectsEngine.compositionKey: 1,
+          PropAddKeyKeys.comp: 1,
         },
       ]);
       expect(find.textContaining('1.5 s: 320, 180, 0'), findsOneWidget);

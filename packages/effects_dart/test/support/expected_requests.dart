@@ -8,7 +8,7 @@ import 'recording_transport.dart';
 import 'sent_params.dart';
 
 /// The generated calls a test expects, made on an engine and given what a controller of this
-/// package passes as `extra` to name a composition.
+/// package passes as `extra` to name a composition where the typed call takes no `comp`.
 typedef ExpectedCalls = Future<void> Function(
   EffectsEngine engine,
   Map<String, Object?> Function(int composition) inComposition,
@@ -40,11 +40,12 @@ String undoStepOf(String command, SentParams request) =>
     undoStepIn(command, request)!.$2! as String;
 
 /// A controller of the test's own, as an app may make one, for the one thing every controller of
-/// this package passes alike: how a command names the composition it acts in.
+/// this package passes alike: how a command whose typed call takes no `comp` names the composition
+/// it acts in.
 final class _Naming extends DocumentController {
   _Naming(super.document);
 
-  /// What a controller passes as `extra` to name [composition].
+  /// What a controller passes as `extra` to name [composition] where the typed call takes no `comp`.
   Map<String, Object?> composition(int composition) =>
       inComposition(composition);
 }

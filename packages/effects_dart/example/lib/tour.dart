@@ -64,14 +64,10 @@ Future<void> tour(EffectsEngine engine, void Function(String line) say) async {
     'mask and its inversion',
   );
 
-  // A key the typed parameters do not cover goes through as it is, and the
-  // engine checks it as it checks every key: here the composition to act in,
-  // which the engine takes on every command, by the name the package gives it.
-  await engine.layer.addMask(
-    layer: layer,
-    extra: <String, Object?>{EffectsEngine.compositionKey: comp},
-  );
-  say('masked the layer again, naming its composition in an extra key');
+  // A command that acts in the composition it is given takes it as `comp`, by
+  // its id here, and acts in the active composition when it is left out.
+  await engine.layer.addMask(layer: layer, comp: ItemReference.id(comp));
+  say('masked the layer again, naming its composition');
 
   // What the engine refuses reaches the caller as the exception of its kind.
   try {

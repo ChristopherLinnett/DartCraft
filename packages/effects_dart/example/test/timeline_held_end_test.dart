@@ -111,17 +111,14 @@ void main() {
         EngineCommandIds.layerTiming,
         sent.first,
       );
-      await expectMadeBy(sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(sent, (EffectsEngine engine, _) async {
         for (final double amount in <double>[first, second - first]) {
           await engine.layer.timing(
             layers: <int>[layerId],
             inDelta: inPoints ? amount : null,
             outDelta: inPoints ? null : amount,
             merge: undoStep,
-            extra: inComposition(FakeComposition.id),
+            comp: ItemReference.id(FakeComposition.id),
           );
         }
       });

@@ -70,7 +70,7 @@ final class TimelineController extends DocumentController {
       layers: layers,
       delta: by,
       start: to,
-      extra: inComposition(composition),
+      comp: ItemReference.id(composition),
     );
   }
 
@@ -104,7 +104,7 @@ final class TimelineController extends DocumentController {
       out: outPoint,
       inDelta: inBy,
       outDelta: outBy,
-      extra: inComposition(composition),
+      comp: ItemReference.id(composition),
     );
   }
 
@@ -202,7 +202,7 @@ final class TimelineController extends DocumentController {
         layers: layers,
         delta: (frames - taken) / frameRate,
         merge: undoStep,
-        extra: inComposition(composition),
+        comp: ItemReference.id(composition),
       );
       taken = frames;
     });
@@ -334,7 +334,7 @@ final class TimelineController extends DocumentController {
             Object? inDelta,
             Object? outDelta,
             Object? merge,
-            Map<String, Object?> extra,
+            ItemReference? comp,
           })
           command,
           List<int> ids,
@@ -344,7 +344,7 @@ final class TimelineController extends DocumentController {
           inDelta: inPoints ? seconds : null,
           outDelta: inPoints ? null : seconds,
           merge: undoStep,
-          extra: inComposition(composition),
+          comp: ItemReference.id(composition),
         );
         // The layers with as far still to go are sent it together.
         final Map<int, List<int>> toGo = <int, List<int>>{};

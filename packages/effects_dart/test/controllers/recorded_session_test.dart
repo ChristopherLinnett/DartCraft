@@ -19,7 +19,7 @@ const String moveCommand = EngineCommandIds.layerTiming;
 const Map<String, Object?> moveParams = <String, Object?>{
   LayerTimingKeys.layers: <int>[4, 28],
   LayerTimingKeys.delta: 1.5,
-  EffectsEngine.compositionKey: 1,
+  LayerTimingKeys.comp: 1,
 };
 
 /// The parameters of the first call of the case `drag a move`, with [key] as its step's key.
@@ -28,7 +28,7 @@ Map<String, Object?> dragParams(String key, {double delta = 0.2}) =>
       LayerTimingKeys.layers: <int>[4, 28],
       LayerTimingKeys.delta: delta,
       LayerTimingKeys.merge: key,
-      EffectsEngine.compositionKey: 1,
+      LayerTimingKeys.comp: 1,
     };
 
 void main() {
@@ -120,7 +120,7 @@ void main() {
       params: <String, Object?>{
         LayerTimingKeys.layers: <int>[999],
         LayerTimingKeys.delta: 1,
-        EffectsEngine.compositionKey: 1,
+        LayerTimingKeys.comp: 1,
       },
     );
     await expectLater(refused, throwsA(refusedAsRecorded(session)));
@@ -216,7 +216,7 @@ void main() {
         params: <String, Object?>{
           LayerTimingKeys.layers: <int>[999],
           LayerTimingKeys.delta: 1,
-          EffectsEngine.compositionKey: 1,
+          LayerTimingKeys.comp: 1,
         },
       ),
       throwsA(anything),

@@ -14,6 +14,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:craft_gate/craft_gate.dart';
+import 'package:effects_dart/effects_dart.dart'
+    show EffectsEngine, EngineCommandIds;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -123,8 +125,13 @@ Future<Object?> probe(
     LayerCommands.timingStep(
       extra: <String, Object?>{
         if (read.isEmpty) 'in': 2, // found
-        EffectsEngine.compositionKey: 1,
+        EffectsEngine.compositionKey: 1, // found
       },
+    ),
+    // A command whose typed call takes no composition is given it among its extra keys.
+    LayerCommands.arrangeStep(
+      to: LayerArrangeTo.front,
+      extra: <String, Object?>{EffectsEngine.compositionKey: 1},
     ),
     KeysCommands.selectStep(
       keys: <Object?>[
@@ -246,6 +253,10 @@ Map<String, Object?> constant(int composition) => <String, Object?>{
   EffectsEngine.compositionKey: composition,
 };
 
+Map<String, Object?> typed(int composition) => <String, Object?>{
+  EffectsEngine.compositionKey: composition, // found
+};
+
 const Map<String, Object?> moved = <String, Object?>{'delta': 1}; // found
 
 // A key of a map spread into the one a call is given, or of a map that spreads one, is a key of
@@ -274,7 +285,8 @@ Future<void> sends(EffectsEngine engine) async {
   await engine.layer.timing(extra: inComposition(1));
   await engine.layer.timing(extra: named(1));
   await engine.layer.timing(extra: place);
-  await engine.layer.timing(extra: constant(1));
+  await engine.layer.arrange(to: LayerArrangeTo.front, extra: constant(1));
+  await engine.layer.timing(extra: typed(1));
   await engine.exec(EngineCommandIds.layerTiming, params: moved);
   await engine.request('props', request(1));
   await engine.layer.timing(extra: spreadInto(1));
@@ -329,6 +341,56 @@ Future<void> calls(EffectsEngine engine) async {
   );
 }
 ''';
+
+/// The composition given by hand to a command whose typed call takes `comp`, each such line marked
+/// `// typed`; to one the parent's model marks as acting in the active composition whatever `comp`
+/// names, each marked `// marked`; and to one whose typed call takes none and that is not marked,
+/// which may be given it.
+const String compositionProbe = r'''
+import 'package:effects_dart/effects_dart.dart';
+
+Future<List<RunStep>> calls(EffectsEngine engine) async {
+  await engine.layer.timing(
+    extra: <String, Object?>{EffectsEngine.compositionKey: 1}, // typed
+  );
+  await engine.exec(
+    EngineCommandIds.propAddKey,
+    params: <String, Object?>{EffectsEngine.compositionKey: 1}, // typed
+  );
+  await engine.keys.move(
+    delta: 1,
+    extra: <String, Object?>{EffectsEngine.compositionKey: 1}, // marked
+  );
+  await engine.layer.arrange(
+    to: LayerArrangeTo.front,
+    extra: <String, Object?>{EffectsEngine.compositionKey: 1},
+  );
+  return <RunStep>[
+    PropCommands.setExpressionStep(
+      extra: <String, Object?>{EffectsEngine.compositionKey: 1}, // typed
+    ),
+    KeysCommands.moveStep(
+      delta: 1,
+      extra: <String, Object?>{EffectsEngine.compositionKey: 1}, // marked
+    ),
+    RunStep(
+      EngineCommandIds.timeStart,
+      params: <String, Object?>{EffectsEngine.compositionKey: 1}, // marked
+    ),
+    LayerCommands.arrangeStep(
+      to: LayerArrangeTo.front,
+      extra: <String, Object?>{EffectsEngine.compositionKey: 1},
+    ),
+  ];
+}
+''';
+
+/// The parent's facade model, as the built parent of the pin holds it.
+Map<String, Object?> parentModel() =>
+    jsonDecode(
+          File(p.join(builtParent().path, facadeModelFile)).readAsStringSync(),
+        )!
+        as Map<String, Object?>;
 
 /// The held sources that name a key in [renamed], by its class and constant, or that hand a
 /// facade's call or step the parameter that sends it, by the class and method that take it and the
@@ -464,12 +526,7 @@ Map<String, Object?> renamed(
   required String spelled,
   required String named,
 }) {
-  final Map<String, Object?> model =
-      jsonDecode(
-            File(p.join(builtParent().path, facadeModelFile))
-                .readAsStringSync(),
-          )!
-          as Map<String, Object?>;
+  final Map<String, Object?> model = parentModel();
   int renamedKeys = 0;
   for (final Object? namespace in model['namespaces']! as List<Object?>) {
     for (final Object? method
@@ -522,6 +579,33 @@ void main() {
     );
     expect(await handWrittenKeys(sources), isEmpty);
   }, timeout: analysisBound);
+
+  test(
+    'no held file gives the composition to a command the parent\'s model marks '
+    'as acting in the active composition whatever comp names',
+    () async {
+      final Set<String> marked = commandsIgnoringComp(parentModel());
+      expect(
+        marked,
+        containsAll(<String>[
+          EngineCommandIds.keysMove,
+          EngineCommandIds.timeStart,
+        ]),
+      );
+      // Nor does the facade give one a typed `comp`.
+      final Map<String, Set<String>> keys = generatedCommands().keys;
+      expect(<String>[
+        for (final String id in marked)
+          if (keys[id]?.contains(EffectsEngine.compositionKey) ?? false) id,
+      ], isEmpty);
+      expect(
+        await handWrittenKeys(heldSources(heldPlaces), ignoringComp: marked),
+        isEmpty,
+      );
+    },
+    timeout: analysisBound,
+    skip: runWithoutParent(),
+  );
 
   test('what was sent takes a typed key alone: a read of it, or a write into '
       'it, by a string written by hand or a String constant, the '
@@ -608,6 +692,59 @@ void main() {
         );
       },
       timeout: analysisBound,
+    );
+
+    test('finds the composition written by hand for a command whose typed '
+        'call takes comp, in a call, an exec and a step, and not for one whose '
+        'call takes none', () async {
+      const String source = 'test/composition_probe.dart';
+      final List<String> found = await findIn(source, compositionProbe);
+      expect(
+        <int>[for (final String each in found) int.parse(each.split(':')[1])],
+        linesMarked(compositionProbe, '// typed'),
+        reason: found.join('\n'),
+      );
+      expect(
+        found,
+        everyElement(endsWith('where its typed call takes `comp`')),
+      );
+    }, timeout: analysisBound);
+
+    test(
+      'given the parent\'s marks, finds the composition written for a command '
+      'marked as acting in the active composition whatever comp names too',
+      () async {
+        const String source = 'test/composition_probe.dart';
+        final List<String> found = await handWrittenKeys(
+          <String>[source],
+          overlays: <String, String>{source: compositionProbe},
+          ignoringComp: commandsIgnoringComp(parentModel()),
+        );
+        List<int> linesSaying(String why) => <int>[
+          for (final String each in found)
+            if (each.endsWith(why)) int.parse(each.split(':')[1]),
+        ];
+        expect(
+          found,
+          hasLength(
+            linesMarked(compositionProbe, '// typed').length +
+                linesMarked(compositionProbe, '// marked').length,
+          ),
+          reason: found.join('\n'),
+        );
+        expect(
+          linesSaying('where its typed call takes `comp`'),
+          linesMarked(compositionProbe, '// typed'),
+          reason: found.join('\n'),
+        );
+        expect(
+          linesSaying('which it ignores: it acts in the active composition'),
+          linesMarked(compositionProbe, '// marked'),
+          reason: found.join('\n'),
+        );
+      },
+      timeout: analysisBound,
+      skip: runWithoutParent(),
     );
 
     test('holds every key the generated constants hold, and none beside', () {

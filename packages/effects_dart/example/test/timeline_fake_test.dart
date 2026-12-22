@@ -300,7 +300,7 @@ void main() {
         LayerTimingKeys.layers: <int>[4],
         LayerTimingKeys.delta: by,
         LayerTimingKeys.merge: merge,
-        EffectsEngine.compositionKey: FakeComposition.id,
+        LayerTimingKeys.comp: FakeComposition.id,
       }),
     );
     move(1, 'one');
@@ -573,7 +573,7 @@ void main() {
             SentParams(<String, Object?>{
               LayerTimingKeys.layers: <int>[4],
               LayerTimingKeys.delta: 1,
-              EffectsEngine.compositionKey: 1.0,
+              LayerTimingKeys.comp: 1.0,
             }),
             'a composition named by 1.0, a whole number written as a real',
           ),
@@ -732,7 +732,7 @@ void main() {
             SentParams(<String, Object?>{
               LayerTimingKeys.layers: <int>[4],
               LayerTimingKeys.delta: 1,
-              EffectsEngine.compositionKey: 99,
+              LayerTimingKeys.comp: 99,
             }),
             'no composition 99',
           ),
@@ -946,7 +946,7 @@ void main() {
         LayerTimingKeys.layers: <int>[4],
         LayerTimingKeys.delta: by,
         LayerTimingKeys.merge: 'one',
-        EffectsEngine.compositionKey: FakeComposition.id,
+        LayerTimingKeys.comp: FakeComposition.id,
       }),
     );
 

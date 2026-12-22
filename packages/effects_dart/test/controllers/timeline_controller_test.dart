@@ -139,10 +139,7 @@ Future<void> expectDragSent(
   required List<double> amounts,
 }) async {
   final String undoStep = undoStepOf(EngineCommandIds.layerTiming, sent.first);
-  await expectMadeBy(sent, (
-    EffectsEngine engine,
-    Map<String, Object?> Function(int composition) inComposition,
-  ) async {
+  await expectMadeBy(sent, (EffectsEngine engine, _) async {
     for (final double amount in amounts) {
       await engine.layer.timing(
         layers: layers,
@@ -150,7 +147,7 @@ Future<void> expectDragSent(
         inDelta: dragged == Dragged.inPoint ? amount : null,
         outDelta: dragged == Dragged.outPoint ? amount : null,
         merge: undoStep,
-        extra: inComposition(main_),
+        comp: ItemReference.id(main_),
       );
     }
   });
@@ -169,14 +166,11 @@ void main() {
         (b, 1.5, 11.5, 1.5),
         (a, 1.5, 11.5, 1.5),
       ]);
-      await expectMadeBy(rig.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.layer.timing(
           layers: <int>[a, b],
           delta: 1.5,
-          extra: inComposition(main_),
+          comp: ItemReference.id(main_),
         );
       });
       await rig.undoRestores(before);
