@@ -879,6 +879,24 @@ void main() {
     late EffectsDocument document;
     late File red;
 
+    /// The slices the tests read, by name, each listened to from the start, since a slice is read
+    /// only while it is listened to.
+    late Map<String, DocumentSlice<Object>> listened;
+
+    /// Asks for a round, and holds every slice the tests read to have been read in it: a refresh
+    /// completes whether or not its reads were answered, and a slice whose read failed keeps the
+    /// value it had, which a test would otherwise take for the engine's answer.
+    Future<void> refreshed() async {
+      await answered(document.refresh(), 'the refreshed document');
+      listened.forEach((String name, DocumentSlice<Object> slice) {
+        expect(
+          slice.error.value,
+          isNull,
+          reason: 'the round failed to read $name',
+        );
+      });
+    }
+
     setUp(() async {
       folders = await CardFolders.make();
       document = await made(
@@ -886,18 +904,18 @@ void main() {
         'the started document',
         end: (held) => held.dispose(),
       );
-      // A slice is read only while it is listened to.
-      for (final Listenable slice in <Listenable>[
-        document.project,
-        document.compositions,
-        document.activeComposition,
-        document.history,
-        document.jobs,
-      ]) {
+      listened = <String, DocumentSlice<Object>>{
+        'project': document.project,
+        'compositions': document.compositions,
+        'activeComposition': document.activeComposition,
+        'history': document.history,
+        'jobs': document.jobs,
+      };
+      for (final DocumentSlice<Object> slice in listened.values) {
         slice.addListener(() {});
       }
       red = await folders.picture('red.png', const ui.Color(0xFFCC2222));
-      await answered(document.refresh(), 'the refreshed document');
+      await refreshed();
     });
 
     /// The labels of the undo steps the history shows.
@@ -919,7 +937,7 @@ void main() {
         ),
         'the opened template',
       );
-      await answered(document.refresh(), 'the refreshed document');
+      await refreshed();
 
       final int wrapper = switch (card.comp.toJson()) {
         final int id => id,
@@ -951,12 +969,12 @@ void main() {
 
       final int before = steps().length;
       await answered(card.set('Name', 'Wilma'), 'the control set');
-      await answered(document.refresh(), 'the refreshed document');
+      await refreshed();
       expect(steps().length, greaterThan(before));
       expect(steps().last, 'Change Property');
       final int beforeMedia = steps().length;
       await answered(card.setMedia('Photo', red.path), 'the media set');
-      await answered(document.refresh(), 'the refreshed document');
+      await refreshed();
       expect(steps().length, beforeMedia + 1);
       expect(steps().last, 'Replace Media');
     }, timeout: testLimit);
@@ -1014,7 +1032,7 @@ void main() {
             'the rendered frame of the active composition',
           );
           expect(again.bytes, frame.bytes);
-          await answered(document.refresh(), 'the refreshed document');
+          await refreshed();
           expect(steps(), after);
           expect(
             document.compositions.value!.compositions,
@@ -1051,7 +1069,7 @@ void main() {
         document.jobs.addListener(seen);
         seen();
         await answered(job.result, 'the export answering its end');
-        await answered(document.refresh(), 'the refreshed document');
+        await refreshed();
         seen();
 
         expect(states.first.id, job.id);
@@ -1074,7 +1092,7 @@ void main() {
     /// item (`map_engine`, `rust/effects/craftbridge-effects/src/methods.rs`:380-389 at the pin),
     /// which Dart already types.
     Future<void> expectEveryCallGone(TemplateInstance card) async {
-      await answered(document.refresh(), 'the refreshed document');
+      await refreshed();
       final HistoryState before = document.history.value!;
       final List<NotFoundException> refusals = <NotFoundException>[
         await refusalOf<NotFoundException>(
@@ -1094,7 +1112,7 @@ void main() {
         refusals.map((NotFoundException refusal) => refusal.detail),
         everyElement('instance ${card.instance} $goneWords'),
       );
-      await answered(document.refresh(), 'the refreshed document');
+      await refreshed();
       expect(
         document.history.value,
         before,
@@ -1119,10 +1137,10 @@ void main() {
           engine.templates.open(folders.template.path),
           'the opened template',
         );
-        await answered(document.refresh(), 'the refreshed document');
+        await refreshed();
         final int made = steps().length - before;
         await undo(made);
-        await answered(document.refresh(), 'the refreshed document');
+        await refreshed();
         expect(document.compositions.value!.compositions, isEmpty);
         await expectEveryCallGone(card);
 
@@ -1156,7 +1174,7 @@ void main() {
         engine.project.delete(items: <ItemReference>[deleted.comp]),
         'the deleted composition',
       );
-      await answered(document.refresh(), 'the refreshed document');
+      await refreshed();
       expect(
         document.compositions.value!.compositions.map(
           (CompositionSummary composition) => composition.id,
@@ -1215,7 +1233,7 @@ void main() {
           engine.file.open(path: file),
           'the project opened again from its file',
         );
-        await answered(document.refresh(), 'the refreshed document');
+        await refreshed();
         expect(
           document.compositions.value!.compositions.map(
             (CompositionSummary composition) => composition.id,
@@ -1341,7 +1359,7 @@ void main() {
         ]);
         expect(File('${folders.out.path}/export.mp4').existsSync(), isTrue);
         expect(File('${folders.out.path}/render.mp4').existsSync(), isTrue);
-        await answered(document.refresh(), 'the refreshed document');
+        await refreshed();
         expect(
           document.jobs.value!.exports.map((ExportState state) => state.id),
           <int>[export.id, render.id],
