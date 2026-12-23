@@ -16,6 +16,52 @@ final class LayerMaskCommands {
 
   final EffectsEngine _engine;
 
+  /// Mask Bounds.
+  ///
+  /// The engine describes its parameters as: {comp?, layer?, mask?} → {comp, layer, mask, left, top, right, bottom}: the mask path's bounding box at the current time (layer px)
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The engine's reply.
+  /// - Throws: Whatever the engine refuses the call with.
+  Future<Object?> bounds({
+    ItemReference? comp,
+    ItemReference? layer,
+    Object? mask,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.command(
+    _engine,
+    'layer.mask.bounds',
+    <String, Object?>{
+      LayerMaskBoundsKeys.comp: comp,
+      LayerMaskBoundsKeys.layer: layer,
+      LayerMaskBoundsKeys.mask: mask,
+    },
+    extra: extra,
+  );
+
+  /// Mask Bounds. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {comp?, layer?, mask?} → {comp, layer, mask, left, top, right, bottom}: the mask path's bounding box at the current time (layer px)
+  ///
+  /// - [comp]: The key `comp`: comp?
+  /// - [layer]: The key `layer`: layer?
+  /// - [mask]: The key `mask`: mask?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep boundsStep({
+    ItemReference? comp,
+    ItemReference? layer,
+    Object? mask,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('layer.mask.bounds', <String, Object?>{
+    LayerMaskBoundsKeys.comp: comp,
+    LayerMaskBoundsKeys.layer: layer,
+    LayerMaskBoundsKeys.mask: mask,
+  }, extra: extra);
+
   /// Feather Falloff.
   ///
   /// The engine describes its parameters as: {layer?, mask?, mode: smooth|linear}
@@ -551,27 +597,33 @@ final class LayerMaskCommands {
 
   /// Mask Shape.
   ///
-  /// The engine describes its parameters as: {layer?, mask?, rect: \[x, y, w, h\], shape?: rect|ellipse}
+  /// The engine describes its parameters as: {comp?, layer?, mask?, bounds?: \[left, top, right, bottom\], rect?: \[x, y, w, h\], shape?: rect|ellipse|keep (default rect; keep fits the path into the box)}: give bounds or rect
   ///
+  /// - [comp]: The key `comp`: comp?
   /// - [layer]: The key `layer`: layer?
   /// - [mask]: The key `mask`: mask?
-  /// - [rect]: The key `rect`: rect: \[x, y, w, h\]
-  /// - [shape]: The key `shape`: shape?: rect|ellipse
+  /// - [bounds]: The key `bounds`: bounds?: \[left, top, right, bottom\]
+  /// - [rect]: The key `rect`: rect?: \[x, y, w, h\]
+  /// - [shape]: The key `shape`: shape?: rect|ellipse|keep (default rect; keep fits the path into the box)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> shape({
-    Object? layer,
+    ItemReference? comp,
+    ItemReference? layer,
     Object? mask,
-    required Object rect,
+    Object? bounds,
+    Object? rect,
     LayerMaskShapeShape? shape,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'layer.mask.shape',
     <String, Object?>{
+      LayerMaskShapeKeys.comp: comp,
       LayerMaskShapeKeys.layer: layer,
       LayerMaskShapeKeys.mask: mask,
+      LayerMaskShapeKeys.bounds: bounds,
       LayerMaskShapeKeys.rect: rect,
       LayerMaskShapeKeys.shape: shape,
     },
@@ -580,23 +632,29 @@ final class LayerMaskCommands {
 
   /// Mask Shape. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {layer?, mask?, rect: \[x, y, w, h\], shape?: rect|ellipse}
+  /// The engine describes its parameters as: {comp?, layer?, mask?, bounds?: \[left, top, right, bottom\], rect?: \[x, y, w, h\], shape?: rect|ellipse|keep (default rect; keep fits the path into the box)}: give bounds or rect
   ///
+  /// - [comp]: The key `comp`: comp?
   /// - [layer]: The key `layer`: layer?
   /// - [mask]: The key `mask`: mask?
-  /// - [rect]: The key `rect`: rect: \[x, y, w, h\]
-  /// - [shape]: The key `shape`: shape?: rect|ellipse
+  /// - [bounds]: The key `bounds`: bounds?: \[left, top, right, bottom\]
+  /// - [rect]: The key `rect`: rect?: \[x, y, w, h\]
+  /// - [shape]: The key `shape`: shape?: rect|ellipse|keep (default rect; keep fits the path into the box)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep shapeStep({
-    Object? layer,
+    ItemReference? comp,
+    ItemReference? layer,
     Object? mask,
-    required Object rect,
+    Object? bounds,
+    Object? rect,
     LayerMaskShapeShape? shape,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.mask.shape', <String, Object?>{
+    LayerMaskShapeKeys.comp: comp,
     LayerMaskShapeKeys.layer: layer,
     LayerMaskShapeKeys.mask: mask,
+    LayerMaskShapeKeys.bounds: bounds,
     LayerMaskShapeKeys.rect: rect,
     LayerMaskShapeKeys.shape: shape,
   }, extra: extra);
@@ -786,6 +844,9 @@ final class LayerMaskShapeShape implements JsonRepresentable {
 
   /// The value `ellipse`.
   static const LayerMaskShapeShape ellipse = LayerMaskShapeShape('ellipse');
+
+  /// The value `keep`.
+  static const LayerMaskShapeShape keep = LayerMaskShapeShape('keep');
 
   @override
   String toJson() => word;

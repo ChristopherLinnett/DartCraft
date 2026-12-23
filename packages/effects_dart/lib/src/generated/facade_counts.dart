@@ -7,16 +7,16 @@ abstract final class FacadeCounts {
   static const int namespaces = 76;
 
   /// The number of commands the facade has a method for.
-  static const int methods = 731;
+  static const int methods = 733;
 
   /// The number of keys the facade types, those of every method.
-  static const int parameters = 2279;
+  static const int parameters = 2295;
 
   /// The number of open enum types the facade declares.
   static const int enums = 183;
 
   /// The number of commands whose keys `command_keys.dart` holds, a class of them for each command that takes a key.
-  static const int keyClasses = 591;
+  static const int keyClasses = 593;
 
   /// The number of the engine's tools named in `EngineTools`.
   static const int tools = 37;
@@ -25,10 +25,10 @@ abstract final class FacadeCounts {
   static const int tableMethods = 19;
 
   /// The engine version the facade was generated for.
-  static const String engineVersion = '0.26.0';
+  static const String engineVersion = '0.27.1';
 
   /// The engine commit the facade was generated for.
-  static const String pin = 'c466af1130f08336da8545949154e0c1af0bbfb6';
+  static const String pin = 'a9827ab7cd514ea118e6c209c739337e0542e087';
 
   /// How many of the engine's units of time make one second.
   static const int ticksPerSecond = 254016000000;

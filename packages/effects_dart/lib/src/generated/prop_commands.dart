@@ -18,13 +18,14 @@ final class PropCommands {
 
   /// Add Keyframe.
   ///
-  /// The engine describes its parameters as: {layer?, path|prop, time? (layer s by default), timeBase?: layer|comp, value?}
+  /// The engine describes its parameters as: {layer?, path|prop, time? (layer s by default), timeBase?: layer|comp, snapToFrame?: bool (default true), value?}
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
   /// - [time]: The key `time`: time? (layer s by default)
   /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [snapToFrame]: The key `snapToFrame`: snapToFrame?: bool (default true)
   /// - [value]: The key `value`: value?
   /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -36,6 +37,7 @@ final class PropCommands {
     Object? prop,
     Object? time,
     PropAddKeyTimeBase? timeBase,
+    bool? snapToFrame,
     Object? value,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -45,19 +47,21 @@ final class PropCommands {
     PropAddKeyKeys.prop: prop,
     PropAddKeyKeys.time: time,
     PropAddKeyKeys.timeBase: timeBase,
+    PropAddKeyKeys.snapToFrame: snapToFrame,
     PropAddKeyKeys.value: value,
     PropAddKeyKeys.comp: comp,
   }, extra: extra);
 
   /// Add Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {layer?, path|prop, time? (layer s by default), timeBase?: layer|comp, value?}
+  /// The engine describes its parameters as: {layer?, path|prop, time? (layer s by default), timeBase?: layer|comp, snapToFrame?: bool (default true), value?}
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [path]: The key `path`: path|prop
   /// - [prop]: The key `prop`: path|prop
   /// - [time]: The key `time`: time? (layer s by default)
   /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
+  /// - [snapToFrame]: The key `snapToFrame`: snapToFrame?: bool (default true)
   /// - [value]: The key `value`: value?
   /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
@@ -68,6 +72,7 @@ final class PropCommands {
     Object? prop,
     Object? time,
     PropAddKeyTimeBase? timeBase,
+    bool? snapToFrame,
     Object? value,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -77,6 +82,7 @@ final class PropCommands {
     PropAddKeyKeys.prop: prop,
     PropAddKeyKeys.time: time,
     PropAddKeyKeys.timeBase: timeBase,
+    PropAddKeyKeys.snapToFrame: snapToFrame,
     PropAddKeyKeys.value: value,
     PropAddKeyKeys.comp: comp,
   }, extra: extra);
@@ -682,7 +688,7 @@ final class PropCommands {
 
   /// Set Property Value.
   ///
-  /// The engine describes its parameters as: {layer?, path|prop, value, time? (layer s by default), timeBase?: layer|comp, merge?, selected? (also the other selected layers), offset? (them by the same change), proportional? (with offset: Proportional Scrubbing, each layer by its share in selection order, the first none, the last all), dims? (with selected, a typed value: the components edited, e.g. \[2\] for Z; the other layers keep the rest of their own value), follow? (with dims: components that move on each other layer by the change its first typed component takes), factor? (with selected, a typed `*` or `/`: the other layers take their own value times it, in the dims components of a vector), addend? (the same for a typed `+`: their own value plus it)}
+  /// The engine describes its parameters as: {layer?, path|prop, value, time? (layer s by default), timeBase?: layer|comp, merge?, selected? (also the other selected layers), offset? (them by the same change), editAllSelected? (with the CTI on a selected key: offset the other selected keys too), proportional? (with offset: Proportional Scrubbing, each layer by its share in selection order, the first none, the last all), dims? (with selected, a typed value: the components edited, e.g. \[2\] for Z; the other layers keep the rest of their own value), follow? (with dims: components that move on each other layer by the change its first typed component takes), factor? (with selected, a typed `*` or `/`: the other layers take their own value times it, in the dims components of a vector), addend? (the same for a typed `+`: their own value plus it)}
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [path]: The key `path`: path|prop
@@ -693,6 +699,7 @@ final class PropCommands {
   /// - [merge]: The key `merge`: merge?
   /// - [selected]: The key `selected`: selected? (also the other selected layers)
   /// - [offset]: The key `offset`: offset? (them by the same change)
+  /// - [editAllSelected]: The key `editAllSelected`: editAllSelected? (with the CTI on a selected key: offset the other selected keys too)
   /// - [proportional]: The key `proportional`: proportional? (with offset: Proportional Scrubbing, each layer by its share in selection order, the first none, the last all)
   /// - [dims]: The key `dims`: dims? (with selected, a typed value: the components edited, e.g. \[2\] for Z; the other layers keep the rest of their own value)
   /// - [follow]: The key `follow`: follow? (with dims: components that move on each other layer by the change its first typed component takes)
@@ -712,6 +719,7 @@ final class PropCommands {
     Object? merge,
     Object? selected,
     Object? offset,
+    Object? editAllSelected,
     Object? proportional,
     Object? dims,
     Object? follow,
@@ -729,6 +737,7 @@ final class PropCommands {
     PropSetKeys.merge: merge,
     PropSetKeys.selected: selected,
     PropSetKeys.offset: offset,
+    PropSetKeys.editAllSelected: editAllSelected,
     PropSetKeys.proportional: proportional,
     PropSetKeys.dims: dims,
     PropSetKeys.follow: follow,
@@ -739,7 +748,7 @@ final class PropCommands {
 
   /// Set Property Value. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {layer?, path|prop, value, time? (layer s by default), timeBase?: layer|comp, merge?, selected? (also the other selected layers), offset? (them by the same change), proportional? (with offset: Proportional Scrubbing, each layer by its share in selection order, the first none, the last all), dims? (with selected, a typed value: the components edited, e.g. \[2\] for Z; the other layers keep the rest of their own value), follow? (with dims: components that move on each other layer by the change its first typed component takes), factor? (with selected, a typed `*` or `/`: the other layers take their own value times it, in the dims components of a vector), addend? (the same for a typed `+`: their own value plus it)}
+  /// The engine describes its parameters as: {layer?, path|prop, value, time? (layer s by default), timeBase?: layer|comp, merge?, selected? (also the other selected layers), offset? (them by the same change), editAllSelected? (with the CTI on a selected key: offset the other selected keys too), proportional? (with offset: Proportional Scrubbing, each layer by its share in selection order, the first none, the last all), dims? (with selected, a typed value: the components edited, e.g. \[2\] for Z; the other layers keep the rest of their own value), follow? (with dims: components that move on each other layer by the change its first typed component takes), factor? (with selected, a typed `*` or `/`: the other layers take their own value times it, in the dims components of a vector), addend? (the same for a typed `+`: their own value plus it)}
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [path]: The key `path`: path|prop
@@ -750,6 +759,7 @@ final class PropCommands {
   /// - [merge]: The key `merge`: merge?
   /// - [selected]: The key `selected`: selected? (also the other selected layers)
   /// - [offset]: The key `offset`: offset? (them by the same change)
+  /// - [editAllSelected]: The key `editAllSelected`: editAllSelected? (with the CTI on a selected key: offset the other selected keys too)
   /// - [proportional]: The key `proportional`: proportional? (with offset: Proportional Scrubbing, each layer by its share in selection order, the first none, the last all)
   /// - [dims]: The key `dims`: dims? (with selected, a typed value: the components edited, e.g. \[2\] for Z; the other layers keep the rest of their own value)
   /// - [follow]: The key `follow`: follow? (with dims: components that move on each other layer by the change its first typed component takes)
@@ -768,6 +778,7 @@ final class PropCommands {
     Object? merge,
     Object? selected,
     Object? offset,
+    Object? editAllSelected,
     Object? proportional,
     Object? dims,
     Object? follow,
@@ -785,6 +796,7 @@ final class PropCommands {
     PropSetKeys.merge: merge,
     PropSetKeys.selected: selected,
     PropSetKeys.offset: offset,
+    PropSetKeys.editAllSelected: editAllSelected,
     PropSetKeys.proportional: proportional,
     PropSetKeys.dims: dims,
     PropSetKeys.follow: follow,

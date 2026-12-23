@@ -31,6 +31,11 @@ import '../support/workbench.dart';
 /// How long the one compiling of the generator may take before it is taken for hung.
 const Duration compileBound = Duration(minutes: 3);
 
+/// How long the test that runs the generator twice may take before it is taken for hung: a
+/// machine under load stretches its second run well past the half minute a test stands with
+/// by default, which is the bound every long test of this package carries.
+const Timeout generateBound = Timeout(Duration(minutes: 10));
+
 /// The generator compiled once, for every test of this file to start.
 ///
 /// Every test starts the generator as a program of its own, some more than once. Started with
@@ -271,6 +276,7 @@ void main() {
         expect(filesIn(other), filesIn(place));
       },
       skip: runWithoutParent(),
+      timeout: generateBound,
     );
 
     test('the facade says it was written from this model: its numbers, its '

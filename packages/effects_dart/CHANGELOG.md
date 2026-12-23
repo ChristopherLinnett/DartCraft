@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+
+- Built against CraftBridge `a0582007d347`, moved from `bfa111171ca3`. The API surface changed: 13 added, 0 removed, 6 changed, 1 breaking; the next release is a major version.
+- `layer.mask.shape` takes its `layer` as an `ItemReference`, in its call and its step, where it took an `Object`: a call that passed an id passes `ItemReference.number(id)`, which sends the same JSON. Its `rect` is optional beside the new `bounds`. `footage.folderReads` and `layer.mask.bounds` are new, each a call and a step.
+- The engine refuses a count, an index or a `merge` it cannot read, a `CommandFailedException` that names the key, where it took the call as if the key had been left out; a count or an index it reads written `2` and `2.0` alike.
+- An export or a template's render over a file that stands leaves that file as it was when it is cancelled or fails before it begins to write over it: the engine's own encoders begin only once the whole render has finished, and the hardware encoder before the first frame renders. `EffectsEngine.export`'s docs say what stands at the output at each ending and after the system ended the app, and how an app replaces a file. An export fails where a movie or a vector it renders cannot be decoded or drawn part way, where it rendered on without it; one made with the hardware encoder still renders on.
+- An export through the engine's own encoders is refused, as a `CommandFailedException` that names the folder, while such an export of another engine writes into the same folder, where both ran before.
+
 ## 0.18.0
 
 - Built against CraftBridge `bfa111171ca3`, moved from `339724981905`. The API surface changed: 23 added, 0 removed, 12 changed, 0 breaking.

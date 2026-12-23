@@ -983,14 +983,75 @@ void main() {
       await makeComposition(engine, 'One');
       await makeComposition(engine, 'Two');
       await makeComposition(engine, 'Three');
-      // Written `2.0`, the engine at this pin answers that it worked and takes
-      // nothing back.
       final Object? history = await answered(
         engine.edit.history(steps: 2.0),
         'the history read back two steps',
       );
       expect(valueIn<List<Object?>>(history, 'redo'), hasLength(2));
       expect(await compositionsOf(engine), <String>['One']);
+      // The engine takes back two steps for `2.0` too, so the steps do not tell how the count was
+      // written. A refusal does: it names the value as it was sent.
+      expect(
+        (await refusalOf<CommandFailedException>(
+          engine.edit.history(steps: -1.0),
+          'a count of steps below none',
+        )).message,
+        endsWith(' not -1'),
+      );
+      await answered(shutDown(engine), 'the shut down');
+    },
+    timeout: testLimit,
+  );
+
+  boundedTest(
+    'a value a command cannot read is refused in words that name its key, '
+    'and changes nothing: a count with a fraction, and a `merge` that is no '
+    'text',
+    () async {
+      final shutDown = endsOnce((EffectsEngine late) => late.shutDown());
+      final EffectsEngine engine = await made(
+        EffectsEngine.start(),
+        'the started engine',
+        end: shutDown,
+      );
+      await makeComposition(engine, 'As it was');
+      final int layer = valueIn<int>(
+        await answered(
+          engine.layer.newSolid(name: 'Backdrop'),
+          'the added solid layer',
+        ),
+        'layer',
+      );
+      Future<List<Object?>> held() async => <Object?>[
+        await answered(engine.edit.history.list(), 'the edit history'),
+        await answered(engine.comp.info(), 'the composition info'),
+      ];
+      final List<Object?> before = await held();
+      for (final (String what, RunStep call, String key)
+          in <(String, RunStep, String)>[
+            (
+              'a count of steps with a fraction',
+              EditCommands.historyStep(steps: 1.5),
+              EditHistoryKeys.steps,
+            ),
+            (
+              'a `merge` that is no text',
+              LayerCommands.timingStep(
+                layers: <ItemReference>[ItemReference.number(layer)],
+                delta: 1,
+                extra: <String, Object?>{LayerTimingKeys.merge: true},
+              ),
+              LayerTimingKeys.merge,
+            ),
+          ]) {
+        final CommandFailedException refusal =
+            await refusalOf<CommandFailedException>(
+              engine.exec(call.command, params: call.params),
+              what,
+            );
+        expect(refusal.message, contains('`$key` is '), reason: what);
+        expect(await held(), before, reason: what);
+      }
       await answered(shutDown(engine), 'the shut down');
     },
     timeout: testLimit,

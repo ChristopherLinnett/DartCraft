@@ -65,26 +65,6 @@ final class WatchedExport {
   }
 }
 
-/// Whether [file] holds exactly [bytes] still: how a test tells a file that stands as it stood
-/// before an export from one the export wrote. A file that is not there does not stand untouched:
-/// a cancelled export that had reached it took it away with what it wrote, and that ending is the
-/// other arm's to weigh, which is what a false answer here sends it to.
-bool standsUntouched(File file, List<int> bytes) {
-  if (!file.existsSync()) {
-    return false;
-  }
-  final Uint8List read = file.readAsBytesSync();
-  if (read.length != bytes.length) {
-    return false;
-  }
-  for (final (int at, int byte) in read.indexed) {
-    if (byte != bytes[at]) {
-      return false;
-    }
-  }
-  return true;
-}
-
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -589,33 +569,19 @@ void main() {
       } else if (begun.length == 2) {
         // The engine had begun the export before its cancel was read. What its cancel left at the
         // output is what the docs of EffectsEngine.export give for a begun export that ends
-        // cancelled: none of what it wrote — a file that stood there goes with it once the export
-        // had reached it —, or the finished whole, or the stood file untouched if the cancel was
-        // read before the export reached it at all.
-        if (standsUntouched(standing, bytes)) {
-          expect(
-            done,
-            isFalse,
-            reason:
-                'the file stands as it was: the begun export never wrote, '
-                'so its cancel cannot be one that arrived after an answer',
-          );
-          expect(filesStarting(out, 'standing'), <String>[
-            'standing.mp4',
-          ], reason: 'the export wrote nothing beside it, and nothing to it');
-        } else {
-          await expectEndedExport(
-            out: out,
-            name: 'standing.mp4',
-            endedDone: done,
-            movie: (
-              engine: document.engine,
-              width: 640,
-              height: 360,
-              frames: framesOf(120),
-            ),
-          );
-        }
+        // cancelled, over a file that stood there.
+        await expectEndedExport(
+          out: out,
+          name: 'standing.mp4',
+          endedDone: done,
+          stood: bytes,
+          movie: (
+            engine: document.engine,
+            width: 640,
+            height: 360,
+            frames: framesOf(120),
+          ),
+        );
       } else {
         fail(
           '${begun.length} render-queue steps stand in the history: one says '
@@ -623,6 +589,75 @@ void main() {
           'begun it before the cancel was read',
         );
       }
+    },
+    timeout: testLimit,
+  );
+
+  boundedTest(
+    'an export of one engine is refused while another engine\'s writes into '
+    'the same folder: it names the folder and writes nothing, and the folder '
+    'takes it once the other has answered',
+    () async {
+      final Directory scratch = Directory.systemTemp.createTempSync('shared-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final String container = '${scratch.path}/container';
+      final Folders folders = foldersIn(container);
+      // Two engines over the app's one container, as an app with two documents open has.
+      final EffectsEngine first = await made(
+        EffectsEngine.start(folders: folders, gpu: GpuChoice.cpuOnly),
+        'the first engine, started',
+        end: (held) => held.shutDown(),
+      );
+      final EffectsEngine second = await made(
+        EffectsEngine.start(folders: folders, gpu: GpuChoice.cpuOnly),
+        'the second engine, started',
+        end: (held) => held.shutDown(),
+      );
+      final Directory out = Directory('$container/out')
+        ..createSync(recursive: true);
+      final ItemReference long = await makeSolidComposition(first, 120);
+      final ItemReference short = await makeSolidComposition(second, 1);
+
+      final EngineJob writing = await answered(
+        first.export(
+          comp: long,
+          output: '${out.path}/first.png',
+          format: RenderQueueAddFormat.png,
+        ),
+        'the first engine\'s export, started',
+      );
+      await answered(
+        writing.progress.firstWhere((Progress report) => report.done > 0),
+        'the first frame the first engine\'s export counted written',
+      );
+      final EngineJob beside = await answered(
+        second.export(
+          comp: short,
+          output: '${out.path}/second.png',
+          format: RenderQueueAddFormat.png,
+        ),
+        'the second engine\'s export, started',
+      );
+      final CommandFailedException refusal =
+          await refusalOf<CommandFailedException>(
+            beside.result,
+            'an export into the folder another engine writes to',
+          );
+      expect(refusal.message, contains('/container/out'));
+      expect(filesStarting(out, 'second'), isEmpty);
+
+      await answered(writing.cancel(), 'the cancellation of the first export');
+      await endsDone(writing.result, what: 'the first engine\'s export, ended');
+      final EngineJob after = await answered(
+        second.export(
+          comp: short,
+          output: '${out.path}/second.png',
+          format: RenderQueueAddFormat.png,
+        ),
+        'the second engine\'s export, started again',
+      );
+      await answered(after.result, 'the second engine\'s export, at its end');
+      expect(filesStarting(out, 'second_'), hasLength(framesOf(1)));
     },
     timeout: testLimit,
   );
@@ -673,7 +708,9 @@ void main() {
           blocked = 'frame_${'$at'.padLeft(5, '0')}.png';
           Directory('${out.path}/$blocked').createSync();
         }
-        seen.addAll(names());
+        // The pictures alone: while it renders, the engine's exporter keeps a folder of its own
+        // beside them, which says nothing of what the render wrote.
+        seen.addAll(filesStarting(out, 'frame_'));
       });
       await expectLater(
         answered(job.result, 'the export the engine failed'),

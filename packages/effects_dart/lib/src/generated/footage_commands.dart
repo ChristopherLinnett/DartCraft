@@ -16,7 +16,7 @@ final class FootageCommands {
 
   /// Check Footage.
   ///
-  /// The engine describes its parameters as: {items?: \[id\], wait?} — look for every footage file (in the background unless `wait`) and flag missing items
+  /// The engine describes its parameters as: {items?: \[id\], wait?} — look for every footage file (in the background unless `wait`), flag missing items and probe those saved without metadata; `errors` lists files that are there but can't be read, `unverified` sources the check could not verify or repair
   ///
   /// - [items]: The key `items`: items?: \[id\]
   /// - [wait]: The key `wait`: wait?
@@ -35,7 +35,7 @@ final class FootageCommands {
 
   /// Check Footage. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {items?: \[id\], wait?} — look for every footage file (in the background unless `wait`) and flag missing items
+  /// The engine describes its parameters as: {items?: \[id\], wait?} — look for every footage file (in the background unless `wait`), flag missing items and probe those saved without metadata; `errors` lists files that are there but can't be read, `unverified` sources the check could not verify or repair
   ///
   /// - [items]: The key `items`: items?: \[id\]
   /// - [wait]: The key `wait`: wait?
@@ -79,6 +79,46 @@ final class FootageCommands {
     <String, Object?>{},
     extra: extra,
   );
+
+  /// Footage Folder Reads.
+  ///
+  /// The engine describes its parameters as: {command, params?} → {reads: \[{path, sequence, alphabetical}\]}: the files whose folders file.reloadFootage, footage.reloadChanged, footage.check, file.importTimeline or file.replaceFootage would list with those params, and how it would group each
+  ///
+  /// - [command]: The key `command`: command
+  /// - [params]: The key `params`: params?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The engine's reply.
+  /// - Throws: Whatever the engine refuses the call with.
+  Future<Object?> folderReads({
+    required Object command,
+    Object? params,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.command(
+    _engine,
+    'footage.folderReads',
+    <String, Object?>{
+      FootageFolderReadsKeys.command: command,
+      FootageFolderReadsKeys.params: params,
+    },
+    extra: extra,
+  );
+
+  /// Footage Folder Reads. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
+  ///
+  /// The engine describes its parameters as: {command, params?} → {reads: \[{path, sequence, alphabetical}\]}: the files whose folders file.reloadFootage, footage.reloadChanged, footage.check, file.importTimeline or file.replaceFootage would list with those params, and how it would group each
+  ///
+  /// - [command]: The key `command`: command
+  /// - [params]: The key `params`: params?
+  /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
+  /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
+  static RunStep folderReadsStep({
+    required Object command,
+    Object? params,
+    Map<String, Object?> extra = const <String, Object?>{},
+  }) => GeneratedCommandEntry.step('footage.folderReads', <String, Object?>{
+    FootageFolderReadsKeys.command: command,
+    FootageFolderReadsKeys.params: params,
+  }, extra: extra);
 
   /// Footage Panel State.
   ///
