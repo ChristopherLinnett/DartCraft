@@ -98,7 +98,7 @@ void main() {
       'them', () {
     // ct.timeline's line 255, as the engine's command line refused it.
     const String words =
-        'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)';
+        'no layer "@999" (use a layer id, "@id", "#n" or a name from comp.info)';
     final SessionLine line = RecordedSession('ct.timeline').everyLine[254];
     expect(line.text, words);
     expect(

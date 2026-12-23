@@ -439,8 +439,8 @@ void main() {
       final Calls treeCalls = Calls(tree);
       await settle();
       expect(h.rounds.single.sublist(4), <String>[
-        'get_layer {"comp":1,"layer":91,"depth":1}',
-        'get_layer {"comp":1,"layer":91,"depth":16}',
+        'get_layer {"comp":1,"layer":"@91","depth":1}',
+        'get_layer {"comp":1,"layer":"@91","depth":16}',
       ]);
       expect(
         groups.value!.root.children!.map(
@@ -716,8 +716,8 @@ void main() {
         await h.edit();
         expect((opacity.count, position.count), (2, 1));
         expect(h.rounds.last.sublist(4), <String>[
-          'get_property {"comp":1,"layer":43,"path":"transform/opacity"}',
-          'get_property {"comp":1,"layer":91,"path":"transform/position"}',
+          'get_property {"comp":1,"layer":"@43","path":"transform/opacity"}',
+          'get_property {"comp":1,"layer":"@91","path":"transform/position"}',
         ], reason: 'both were read');
       },
     );
@@ -855,7 +855,7 @@ void main() {
       expect(shown, <Object?>[100.0], reason: '77 was never shown');
       expect(
         h.rounds.last.last,
-        'get_property {"comp":1,"layer":43,"path":"transform/opacity"}',
+        'get_property {"comp":1,"layer":"@43","path":"transform/opacity"}',
         reason: 'the round read the property though the set answered it',
       );
 

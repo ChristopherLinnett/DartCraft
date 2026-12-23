@@ -31,7 +31,7 @@ final class _LayerDrag extends FingerDrag {
     this.origin, {
     required super.gesture,
     required this._secondsAt,
-  }) : super(document: scope.document, report: scope.report);
+  }) : super(report: scope.report);
 
   final _Grab grab;
 
@@ -158,7 +158,7 @@ class _LayerRowState extends State<LayerRow> {
     _scope.edit(
       _slice,
       () => _scope.document.engine.layer.select(
-        layers: <ItemReference>[ItemReference.number(widget.layer)],
+        layers: <ItemReference>[ItemReference.id(widget.layer)],
       ),
     ),
   );

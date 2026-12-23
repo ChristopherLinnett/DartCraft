@@ -627,11 +627,9 @@ final class LayerSlices {
   /// The values are those at the playhead of the layer's own composition, whichever composition is
   /// active, and the value's `time` says which time that was.
   ///
-  /// The slice closes too when the engine answers that there is no such layer, when it answers
-  /// for another layer, and when the tree comes to be another layer's than the one first read. The
-  /// engine takes a number that is no layer's id for a layer's place in its composition, so a
-  /// slice asked for with an id no layer has is answered with another layer's tree: it closes at
-  /// that read, and never shows it.
+  /// The slice closes too when the engine answers that there is no such layer, as it does for an
+  /// id that no layer of the composition has, and when the tree comes to be another layer's than
+  /// the one first read.
   ///
   /// Throws an [InvalidParamsException] that names [depth] when it is below 0, which is no depth:
   /// the engine would take it for the whole tree.
@@ -642,8 +640,7 @@ final class LayerSlices {
   /// the layer's own composition and its keyframes.
   ///
   /// The slice closes too when the engine answers that there is no such property or no such
-  /// layer, when it answers for another layer, as it does for a number that is no layer's id, and
-  /// when the path comes to name another property than the one first read.
+  /// layer, and when the path comes to name another property than the one first read.
   DocumentSlice<PropertyState> property(String path) =>
       _core.propertyOf(composition, id, path);
 }

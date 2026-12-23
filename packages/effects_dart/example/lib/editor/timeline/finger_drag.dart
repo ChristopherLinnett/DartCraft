@@ -4,14 +4,9 @@ import 'package:flutter/widgets.dart';
 /// What a finger drags: [gesture], which the finger's movement gives its values and the finger's
 /// end ends. Each of the ways it ends completes once nothing of it is left to be answered or read.
 abstract base class FingerDrag {
-  /// A drag of [gesture] over [document], which changes what [_of] holds. What the engine refuses it
-  /// with is told to [report] as it comes, which may be long before the finger is lifted.
-  FingerDrag(
-    this._of, {
-    required this.document,
-    required this.gesture,
-    required this.report,
-  }) {
+  /// A drag of [gesture], which changes what [_of] holds. What the engine refuses it with is told to
+  /// [report] as it comes, which may be long before the finger is lifted.
+  FingerDrag(this._of, {required this.gesture, required this.report}) {
     _of.addListener(_endWithIt);
     gesture.error.addListener(() {
       if (gesture.error.value case final CraftException failure) {
@@ -19,9 +14,6 @@ abstract base class FingerDrag {
       }
     });
   }
-
-  /// The document that is changed.
-  final EffectsDocument document;
 
   /// The gesture that sends what the finger moves.
   final DocumentGesture<double> gesture;
@@ -52,13 +44,11 @@ abstract base class FingerDrag {
 
   Future<void> _drop() async {
     _of.removeListener(_endWithIt);
-    final bool wasOpen = !gesture.hasEnded;
     gesture.dispose();
     // A call of the drag may still be out, and what it changes can come after whatever is asked
     // next. A read asked now is no sign of its answer, since the native side answers calls on many
-    // threads, so the drag's own calls are waited for.
-    await gesture.callsAnswered;
-    if (wasOpen) await document.refresh();
+    // threads, so the drag's own calls are waited for, and then the document's read of them.
+    await gesture.callsRead;
   }
 
   /// What the drag changes may have gone with its finger down, or with its last value not sent yet.

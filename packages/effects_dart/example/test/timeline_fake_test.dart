@@ -297,7 +297,7 @@ void main() {
     void move(double by, String merge) => fake.run(
       EngineCommandIds.layerTiming,
       SentParams(<String, Object?>{
-        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.layers: byIds(<int>[4]),
         LayerTimingKeys.delta: by,
         LayerTimingKeys.merge: merge,
         LayerTimingKeys.comp: FakeComposition.id,
@@ -325,7 +325,7 @@ void main() {
     fake.run(
       EngineCommandIds.layerTiming,
       SentParams(<String, Object?>{
-        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.layers: byIds(<int>[4]),
         LayerTimingKeys.delta: 1,
       }),
     );
@@ -344,20 +344,20 @@ void main() {
                   (
                     EngineCommandIds.layerTiming,
                     SentParams(<String, Object?>{
-                      LayerTimingKeys.layers: <int>[4],
+                      LayerTimingKeys.layers: byIds(<int>[4]),
                       LayerTimingKeys.delta: 2,
                     }),
                   ),
                   (
                     EngineCommandIds.editSplitLayer,
                     SentParams(<String, Object?>{
-                      EditSplitLayerKeys.layers: <int>[28],
+                      EditSplitLayerKeys.layers: byIds(<int>[28]),
                     }),
                   ),
                   (
                     EngineCommandIds.layerSelect,
                     SentParams(<String, Object?>{
-                      LayerSelectKeys.layers: <int>[28],
+                      LayerSelectKeys.layers: byIds(<int>[28]),
                     }),
                   ),
                   (
@@ -367,7 +367,7 @@ void main() {
                   (
                     EngineCommandIds.layerArrange,
                     SentParams(<String, Object?>{
-                      LayerArrangeKeys.layers: <int>[4],
+                      LayerArrangeKeys.layers: byIds(<int>[4]),
                       LayerArrangeKeys.index: 3,
                     }),
                   ),
@@ -380,7 +380,7 @@ void main() {
                   (
                     EngineCommandIds.layerTiming,
                     SentParams(<String, Object?>{
-                      LayerTimingKeys.layers: <int>[4, 999],
+                      LayerTimingKeys.layers: byIds(<int>[4, 999]),
                       LayerTimingKeys.delta: 1,
                     }),
                   ),
@@ -394,7 +394,7 @@ void main() {
       refusal,
       recordedAs(
         EngineCommandIds.engineBatch,
-        'step 7 (layer.timing): no layer 999 (use a layer id, "@id", "#n" or a name from '
+        'step 7 (layer.timing): no layer "@999" (use a layer id, "@id", "#n" or a name from '
         'comp.info); the batch was rolled back (nothing changed)',
       ),
     );
@@ -404,7 +404,7 @@ void main() {
     fake.run(
       EngineCommandIds.layerTiming,
       SentParams(<String, Object?>{
-        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.layers: byIds(<int>[4]),
         LayerTimingKeys.delta: 1,
       }),
     );
@@ -417,7 +417,7 @@ void main() {
     Object? split() => fake.run(
       EngineCommandIds.editSplitLayer,
       SentParams(<String, Object?>{
-        EditSplitLayerKeys.layers: <int>[4],
+        EditSplitLayerKeys.layers: byIds(<int>[4]),
       }),
     );
     final Object? made = split();
@@ -435,7 +435,7 @@ void main() {
     fake.run(
       EngineCommandIds.editSplitLayer,
       SentParams(<String, Object?>{
-        EditSplitLayerKeys.layers: <int>[27],
+        EditSplitLayerKeys.layers: byIds(<int>[27]),
       }),
     );
     expect(
@@ -457,14 +457,14 @@ void main() {
         () => fake.run(
           EngineCommandIds.layerTiming,
           SentParams(<String, Object?>{
-            LayerTimingKeys.layers: <int>[4, 999],
+            LayerTimingKeys.layers: byIds(<int>[4, 999]),
             LayerTimingKeys.delta: 2,
           }),
         ),
       ),
       recordedAs(
         EngineCommandIds.layerTiming,
-        'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
+        'no layer "@999" (use a layer id, "@id", "#n" or a name from comp.info)',
       ),
     );
     expect(fake.layer(4).inPoint, 0);
@@ -494,14 +494,14 @@ void main() {
         () => fake.run(
           EngineCommandIds.layerTiming,
           SentParams(<String, Object?>{
-            LayerTimingKeys.layers: <int>[4, 999],
+            LayerTimingKeys.layers: byIds(<int>[4, 999]),
             LayerTimingKeys.delta: 2,
           }),
         ),
       ),
       recordedAs(
         EngineCommandIds.layerTiming,
-        'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
+        'no layer "@999" (use a layer id, "@id", "#n" or a name from comp.info)',
       ),
     );
     expect((kept.inPoint, kept.outPoint, kept.start), (0.0, 10.0, 0.0));
@@ -520,14 +520,14 @@ void main() {
               RunStep(
                 EngineCommandIds.layerTiming,
                 params: <String, Object?>{
-                  LayerTimingKeys.layers: <int>[4],
+                  LayerTimingKeys.layers: byIds(<int>[4]),
                   LayerTimingKeys.delta: 2,
                 },
               ),
               RunStep(
                 EngineCommandIds.editSplitLayer,
                 params: <String, Object?>{
-                  EditSplitLayerKeys.layers: <int>[999],
+                  EditSplitLayerKeys.layers: byIds(<int>[999]),
                 },
               ),
             ],
@@ -536,7 +536,7 @@ void main() {
       ),
       recordedAs(
         EngineCommandIds.engineBatch,
-        'step 2 (edit.splitLayer): no layer 999 (use a layer id, "@id", "#n" or a name from '
+        'step 2 (edit.splitLayer): no layer "@999" (use a layer id, "@id", "#n" or a name from '
         'comp.info); the batch was rolled back (nothing changed)',
       ),
     );
@@ -548,7 +548,7 @@ void main() {
     fake.run(
       EngineCommandIds.layerTiming,
       SentParams(<String, Object?>{
-        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.layers: byIds(<int>[4]),
         LayerTimingKeys.delta: 2,
       }),
     );
@@ -562,16 +562,17 @@ void main() {
     final FakeComposition fake = FakeComposition.named(<String>['A', 'B', 'C'])
       ..selected = <int>[4];
     final Map<String, Object?> before = await readsOf(fake);
-    // An app's `exec` writes a whole number whole, so a composition or a layer named by `1.0` or
-    // `4.0` reaches an engine as `1` or `4`: the engine's command line refuses either as none, and
-    // no timeline meets that refusal, so the stand-in takes either as no part of what it stands
-    // in for, before the command of it can move a layer of the state.
+    // An app's `exec` writes a whole number whole, so a composition named by `1.0` reaches an
+    // engine as `1`: the engine's command line refuses it as none, and no timeline meets that
+    // refusal. A timeline names a layer by its id alone, never by a number, which the engine reads
+    // as an id or else a place. So the stand-in takes either as no part of what it stands in for,
+    // before the command of it can move a layer of the state.
     for (final (String command, SentParams params, String what)
         in <(String, SentParams, String)>[
           (
             EngineCommandIds.layerTiming,
             SentParams(<String, Object?>{
-              LayerTimingKeys.layers: <int>[4],
+              LayerTimingKeys.layers: byIds(<int>[4]),
               LayerTimingKeys.delta: 1,
               LayerTimingKeys.comp: 1.0,
             }),
@@ -580,40 +581,43 @@ void main() {
           (
             EngineCommandIds.layerArrange,
             SentParams(<String, Object?>{
-              LayerArrangeKeys.layers: <int>[4],
+              LayerArrangeKeys.layers: byIds(<int>[4]),
               LayerArrangeKeys.index: 2,
               LayerArrangeKeys.comp: 1.0,
             }),
             'a composition named by 1.0, a whole number written as a real',
           ),
-          for (final (String command, SentParams params)
-              in <(String, SentParams)>[
-                (
-                  EngineCommandIds.layerTiming,
-                  SentParams(<String, Object?>{
-                    LayerTimingKeys.layers: <Object?>[4.0],
-                    LayerTimingKeys.delta: 1,
-                  }),
-                ),
-                (
-                  EngineCommandIds.layerArrange,
-                  SentParams(<String, Object?>{
-                    LayerArrangeKeys.layers: <Object?>[4.0],
-                    LayerArrangeKeys.index: 2,
-                  }),
-                ),
-                (
-                  EngineCommandIds.editSplitLayer,
-                  SentParams(<String, Object?>{
-                    EditSplitLayerKeys.layers: <Object?>[4.0],
-                  }),
-                ),
-              ])
-            (
-              command,
-              params,
-              'a layer named by 4.0, a whole number written as a real',
-            ),
+          for (final num number in <num>[4, 4.0])
+            for (final (String command, SentParams params)
+                in <(String, SentParams)>[
+                  (
+                    EngineCommandIds.layerTiming,
+                    SentParams(<String, Object?>{
+                      LayerTimingKeys.layers: <Object?>[number],
+                      LayerTimingKeys.delta: 1,
+                    }),
+                  ),
+                  (
+                    EngineCommandIds.layerArrange,
+                    SentParams(<String, Object?>{
+                      LayerArrangeKeys.layers: <Object?>[number],
+                      LayerArrangeKeys.index: 2,
+                    }),
+                  ),
+                  (
+                    EngineCommandIds.editSplitLayer,
+                    SentParams(<String, Object?>{
+                      EditSplitLayerKeys.layers: <Object?>[number],
+                    }),
+                  ),
+                  (
+                    EngineCommandIds.layerSelect,
+                    SentParams(<String, Object?>{
+                      LayerSelectKeys.layers: <Object?>[number],
+                    }),
+                  ),
+                ])
+              (command, params, 'a layer named by the number $number'),
         ]) {
       expect(
         () => fake.run(command, params),
@@ -641,7 +645,7 @@ void main() {
     void arrange(SentParams place) => fake.run(
       EngineCommandIds.layerArrange,
       SentParams(<String, Object?>{
-        LayerArrangeKeys.layers: <int>[28],
+        LayerArrangeKeys.layers: byIds(<int>[28]),
         ...place,
       }),
     );
@@ -659,18 +663,19 @@ void main() {
     // A whole index is a place, counted from the top of what the engine lists.
     arrange(SentParams(<String, Object?>{LayerArrangeKeys.index: 2}));
     expect(ids(), <int>[4, 28, 52]);
-    // The selection drops what it cannot read, which the engine was measured to do beside a
-    // live id, and a lone id reads as the one-element list.
+    // A lone id reads as the one-element list.
     fake.run(
       EngineCommandIds.layerSelect,
       SentParams(<String, Object?>{
-        LayerSelectKeys.layers: <Object?>[4.0, 28],
+        LayerSelectKeys.layers: byIds(<int>[28]),
       }),
     );
     expect(fake.selected, <int>[28]);
     fake.run(
       EngineCommandIds.layerSelect,
-      SentParams(<String, Object?>{LayerSelectKeys.layers: 4}),
+      SentParams(<String, Object?>{
+        LayerSelectKeys.layers: const ItemReference.id(4),
+      }),
     );
     expect(fake.selected, <int>[4]);
   });
@@ -686,7 +691,7 @@ void main() {
           (
             EngineCommandIds.layerTiming,
             SentParams(<String, Object?>{
-              LayerTimingKeys.layers: <int>[4],
+              LayerTimingKeys.layers: byIds(<int>[4]),
               'outdelta': 1,
             }),
             '`outdelta`',
@@ -694,7 +699,7 @@ void main() {
           (
             EngineCommandIds.layerTiming,
             SentParams(<String, Object?>{
-              LayerTimingKeys.layers: <int>[4],
+              LayerTimingKeys.layers: byIds(<int>[4]),
               LayerTimingKeys.delta: 1,
               'by': 1,
             }),
@@ -703,7 +708,7 @@ void main() {
           (
             EngineCommandIds.layerArrange,
             SentParams(<String, Object?>{
-              LayerArrangeKeys.layers: <int>[4],
+              LayerArrangeKeys.layers: byIds(<int>[4]),
               'spot': 1,
             }),
             '`spot`',
@@ -730,7 +735,7 @@ void main() {
           (
             EngineCommandIds.layerTiming,
             SentParams(<String, Object?>{
-              LayerTimingKeys.layers: <int>[4],
+              LayerTimingKeys.layers: byIds(<int>[4]),
               LayerTimingKeys.delta: 1,
               LayerTimingKeys.comp: 99,
             }),
@@ -739,10 +744,10 @@ void main() {
           (
             EngineCommandIds.layerArrange,
             SentParams(<String, Object?>{
-              LayerArrangeKeys.layers: <int>[4, 999],
+              LayerArrangeKeys.layers: byIds(<int>[4, 999]),
               LayerArrangeKeys.to: 'back',
             }),
-            'no layer 999 (use a layer id, "@id", "#n" or a name from comp.info)',
+            'no layer "@999" (use a layer id, "@id", "#n" or a name from comp.info)',
           ),
         ]) {
       expect(
@@ -760,7 +765,7 @@ void main() {
     void move(double by) => fake.run(
       EngineCommandIds.layerTiming,
       SentParams(<String, Object?>{
-        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.layers: byIds(<int>[4]),
         LayerTimingKeys.delta: by,
       }),
     );
@@ -787,7 +792,7 @@ void main() {
               step(
                 EngineCommandIds.editSplitLayer,
                 SentParams(<String, Object?>{
-                  EditSplitLayerKeys.layers: <int>[999],
+                  EditSplitLayerKeys.layers: byIds(<int>[999]),
                 }),
               ),
             ]),
@@ -799,7 +804,7 @@ void main() {
               step(
                 EngineCommandIds.layerTiming,
                 SentParams(<String, Object?>{
-                  LayerTimingKeys.layers: <int>[28],
+                  LayerTimingKeys.layers: byIds(<int>[28]),
                   LayerTimingKeys.delta: 1,
                 }),
               ),
@@ -809,7 +814,7 @@ void main() {
                   step(
                     EngineCommandIds.layerTiming,
                     SentParams(<String, Object?>{
-                      LayerTimingKeys.layers: <int>[4],
+                      LayerTimingKeys.layers: byIds(<int>[4]),
                       LayerTimingKeys.delta: 1,
                     }),
                   ),
@@ -821,7 +826,7 @@ void main() {
             'a `layer.timing` that names no time',
             EngineCommandIds.layerTiming,
             SentParams(<String, Object?>{
-              LayerTimingKeys.layers: <int>[4],
+              LayerTimingKeys.layers: byIds(<int>[4]),
             }),
           ),
           (
@@ -885,7 +890,7 @@ void main() {
     Object? split() => fake.run(
       EngineCommandIds.editSplitLayer,
       SentParams(<String, Object?>{
-        EditSplitLayerKeys.layers: <int>[4],
+        EditSplitLayerKeys.layers: byIds(<int>[4]),
       }),
     );
     expect(split(), isEmpty);
@@ -893,14 +898,23 @@ void main() {
     fake.time = 5;
     expect(split(), hasLength(1));
     expect(fake.selected, <int>[fake.layers.first.id]);
-    // Nor does the engine select a layer it does not hold.
-    fake.run(
-      EngineCommandIds.layerSelect,
-      SentParams(<String, Object?>{
-        LayerSelectKeys.layers: <int>[4, 999],
-      }),
+    // Nor does the engine select a layer it does not hold: it refuses the selection, which leaves
+    // the one before.
+    expect(
+      refusalOf(
+        () => fake.run(
+          EngineCommandIds.layerSelect,
+          SentParams(<String, Object?>{
+            LayerSelectKeys.layers: byIds(<int>[4, 999]),
+          }),
+        ),
+      ),
+      recordedAs(
+        EngineCommandIds.layerSelect,
+        'no layer "@999" (an "@n" reference must name the id of a layer of the comp)',
+      ),
     );
-    expect(fake.selected, <int>[4]);
+    expect(fake.selected, <int>[fake.layers.first.id]);
   });
 
   test('the undo of the state a project starts in is refused, as the engine refuses it', () {
@@ -943,7 +957,7 @@ void main() {
     void move(double by) => fake.run(
       EngineCommandIds.layerTiming,
       SentParams(<String, Object?>{
-        LayerTimingKeys.layers: <int>[4],
+        LayerTimingKeys.layers: byIds(<int>[4]),
         LayerTimingKeys.delta: by,
         LayerTimingKeys.merge: 'one',
         LayerTimingKeys.comp: FakeComposition.id,

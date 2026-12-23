@@ -87,9 +87,8 @@ final class _Collector extends RecursiveAstVisitor<void> {
   }
 }
 
-/// The keys of a reply each class of `document_reads.dart` names through its `parse` and its
-/// `answersAnotherLayer`, and through every function of `reply_parsers.dart` those reach, by the
-/// name of the class.
+/// The keys of a reply each class of `document_reads.dart` names through its `parse`, and through
+/// every function of `reply_parsers.dart` that reaches, by the name of the class.
 Future<Map<String, Set<String>>> keysNamedByReads() async {
   final String state = p.join(
     repositoryRoot.absolute.path,
@@ -163,8 +162,7 @@ Future<Map<String, Set<String>>> keysNamedByReads() async {
     final _Named named = _Named();
     for (final ClassMember member in declaration.body.members) {
       if (member is MethodDeclaration &&
-          (member.name.lexeme == 'parse' ||
-              member.name.lexeme == 'answersAnotherLayer') &&
+          member.name.lexeme == 'parse' &&
           member.body is! EmptyFunctionBody) {
         member.accept(_Collector(named));
       }

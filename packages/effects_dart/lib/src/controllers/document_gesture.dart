@@ -67,7 +67,8 @@ enum _Phase {
 /// - [dispose], which the controller that made it calls when it is disposed of, and which the
 ///   gesture does itself when its document ends, by its dispose or by a shut down asked of its
 ///   engine: nothing more is sent and nothing is waited for, and what the engine took stays;
-///   [callsAnswered] completes once what it had sent has been answered.
+///   [callsAnswered] completes once what it had sent has been answered, and [callsRead] once the
+///   document has read what came of it.
 ///
 /// **A call the engine refuses ends the gesture too,** and its burst. [error] holds the typed
 /// error from then on, and [end] and [cancel] throw it, so it reaches whoever ends the gesture.
@@ -198,6 +199,13 @@ final class DocumentGesture<T extends Object> {
   /// completed once it was answered or refused.
   Future<void>? _lastCall;
 
+  /// How many of the calls kept as [_lastCall] are unanswered: none once [callsAnswered] has
+  /// completed, as long as the gesture makes no other call.
+  int _unanswered = 0;
+
+  /// The document's read of what came of the gesture's calls, once it was asked for.
+  Future<void>? _read;
+
   /// What takes back the frame that was asked for, or `null` when none is.
   void Function()? _takeBackFrame;
 
@@ -232,10 +240,24 @@ final class DocumentGesture<T extends Object> {
   /// Completes once every call the gesture has sent so far to change the document has been
   /// answered or refused, a cancel's undo among them, and at once while none is out. A gesture that
   /// has ended sends none after it, however it ended, so from its end on this is when nothing it
-  /// sent is left with the engine: what an app waits for that keeps anything back until then, as an
-  /// editor keeps its turn to change the document, after a [dispose] too, which waits for nothing
-  /// itself.
+  /// sent is left with the engine, after a [dispose] too, which waits for nothing itself. What the
+  /// document has read of those calls is [callsRead]'s to tell.
   Future<void> get callsAnswered => _lastCall ?? Future<void>.value();
+
+  /// Completes once the document has read what came of every call the gesture sent: once the
+  /// gesture has ended, however it ended, and [callsAnswered] has completed, a round asked for
+  /// after that has read every slice that is listened to, the ones over the document's
+  /// `heavyReadLength` among them, which waits for every other burst of the document to end; or
+  /// the document has ended, after which nothing is read. Asked of a gesture that is live, it
+  /// waits for the gesture's end too.
+  ///
+  /// The gesture asks for that round once: as it settles after [end], [cancel] or a call the
+  /// engine refuses, or, where a [dispose] ended it before it had asked, when this is first asked
+  /// for. However often this is asked, it answers that one read. [end] and [cancel] complete only
+  /// once it has read, unless a [dispose] ends the gesture before then. It is what an app waits for
+  /// that keeps anything back until the document shows what the gesture did, as an editor keeps its
+  /// turn to change the document, after a [dispose] too.
+  Future<void> get callsRead => _read ??= _readWhatCameOfIt();
 
   /// Whether the gesture takes values: `true` from its making until [end], [cancel] or [dispose],
   /// or a call the engine refuses.
@@ -328,9 +350,10 @@ final class DocumentGesture<T extends Object> {
 
   /// Ends the gesture at once, for whoever cannot wait: nothing more is sent, what the engine has
   /// taken stays, the burst ends, [pending] turns `null` and no round is waited for. A call that
-  /// is out then is still answered, which [callsAnswered] tells. The controller that made the
-  /// gesture calls it when it is disposed of, and the gesture calls it itself when its document
-  /// ends. A gesture that has ended ignores it.
+  /// is out then is still answered, which [callsAnswered] tells, and [callsRead] once the document
+  /// has read what came of it. The controller that made the gesture calls it when it is disposed
+  /// of, and the gesture calls it itself when its document ends. A gesture that has ended ignores
+  /// it.
   void dispose() {
     if (_phase == _Phase.ended) {
       return;
@@ -360,8 +383,8 @@ final class DocumentGesture<T extends Object> {
   }
 
   /// Brings a gesture that takes no more values to its end: the call in flight is answered, the
-  /// value still unsent is sent, a cancel takes the gesture's step back, the burst ends, and a
-  /// round that started after it has read every slice.
+  /// value still unsent is sent, a cancel takes the gesture's step back, the burst ends, and the
+  /// document reads what came of the calls ([callsRead]).
   Future<void> _settle() async {
     try {
       await _flight;
@@ -387,23 +410,30 @@ final class DocumentGesture<T extends Object> {
         }
       }
       _endBurst();
-      // The burst has ended for the document only once this completes, and the round asked for
-      // after it is one no burst of this gesture holds back.
-      await _burst;
-      if (_phase == _Phase.closing &&
-          await _document.refresh() == RefreshOutcome.leftForBurst &&
-          _phase == _Phase.closing) {
-        // Another burst holds back the read of a slice over the budget, which may be one this
-        // gesture changed: it is no truth until that burst has ended and a round has read it.
-        await Future.any(<Future<void>>[
-          DocumentLife.everythingRead(_document),
-          _settled.future,
-        ]);
-      }
+      await callsRead;
     } finally {
       if (_phase == _Phase.closing) {
         _finish();
       }
+    }
+  }
+
+  /// Waits for the gesture's end and its calls' answers, asks the document for a round, and waits
+  /// until a round has read every slice: the read [callsRead] answers. Never throws.
+  Future<void> _readWhatCameOfIt() async {
+    // The burst has ended for the document only once this completes, and a gesture that has ended
+    // sends nothing more: the round asked for after it, and after the answer of every call, is
+    // one no burst of this gesture holds back. Where every call is answered already, as when the
+    // gesture settles, nothing is awaited between the two, so the round asked for joins the one
+    // the burst's end asks for rather than making another after it.
+    await _burst;
+    if (_unanswered > 0) {
+      await callsAnswered;
+    }
+    if (await _document.refresh() == RefreshOutcome.leftForBurst) {
+      // Another burst holds back the read of a slice over the budget, which may be one this
+      // gesture changed: it is no truth until that burst has ended and a round has read it.
+      await DocumentLife.everythingRead(_document);
     }
   }
 
@@ -495,7 +525,9 @@ final class DocumentGesture<T extends Object> {
   Future<R> _making<R>(Future<R> call) {
     // What the call answers, or is refused with, is its caller's: here it counts only that the
     // engine has answered it.
-    _lastCall = call.then<void>((_) {}, onError: (Object _) {});
+    void answered(Object? _) => _unanswered--;
+    _unanswered++;
+    _lastCall = call.then<void>(answered, onError: answered);
     return call;
   }
 

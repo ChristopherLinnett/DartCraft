@@ -15,7 +15,7 @@ import '../support/recording_transport.dart';
 import '../support/reply_changes.dart';
 
 const String readProperty =
-    'get_property {"comp":1,"layer":1005,"path":"transform/opacity"}';
+    'get_property {"comp":1,"layer":"@1005","path":"transform/opacity"}';
 
 /// The reply line of the recorded composition with [count] layers, whose text is made [length]
 /// characters long, when one is given, by the name of its first layer.
@@ -648,7 +648,7 @@ void main() {
         'a first read', () async {
       h = Harness(heavyReadLength: 0);
       const String readOpacity =
-          'get_property {"comp":1,"layer":43,"path":"transform/opacity"}';
+          'get_property {"comp":1,"layer":"@43","path":"transform/opacity"}';
       h.engine.property(
         opacity(1, layer: 43),
         comp: 1,
