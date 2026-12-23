@@ -13,6 +13,7 @@ import io.github.christopherlinnett.craftbridge.core.NotFoundException
 import io.github.christopherlinnett.craftbridge.core.ProgressHandler
 import io.github.christopherlinnett.craftbridge.core.UnsupportedException
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
+import io.github.christopherlinnett.craftbridge.ffi.core.GpuRefusal
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 import io.github.christopherlinnett.craftbridge.ffi.core.RecoveryNote
@@ -74,7 +75,8 @@ val ioWorkerName: String by lazy {
  *
  * Its methods, by the keys of their JSON parameters:
  * - `echo`: answers the parameters as they came.
- * - `fail` (`kind`, `detail`, `command`, `step`): refuses with the parent's exception of that kind.
+ * - `fail` (`kind`, `detail`, `command`, `step`, `reason`): refuses with the parent's exception of that kind; a `gpu`
+ *   one carries the reason Dart names `reason`, or none where it is left out.
  * - `work` (`ms`): holds the engine's thread for that long.
  * - `big` (`bytes`): answers a JSON string of about that size, which it keeps until another size is asked, so asking
  *   again costs the engine nothing, and a program that walks the sizes up never has the smaller ones in memory beside
@@ -568,12 +570,15 @@ class StandInEngine(
             "unsupported" -> UnsupportedException(detail, words)
             "cancelled" -> CancelledException(words)
             "io" -> IoException(detail, words)
-            "gpu" -> GpuException(detail, words)
+            "gpu" -> GpuException(detail, words, if (params.has("reason")) gpuRefusal(params.getString("reason")) else null)
             "internal" -> InternalErrorException(detail, words)
             "busy" -> BusyException(detail, words)
             else -> throw IllegalArgumentException("the stand-in has no kind $kind")
         }
     }
+
+    /** The parent's reason that Dart names [word]. */
+    private fun gpuRefusal(word: String): GpuRefusal = GpuRefusal.entries.first { it.name.replace("_", "").equals(word, ignoreCase = true) }
 
     companion object {
         /** The gates a test has named, under the name it gave them: asking twice asks for the same gate. */

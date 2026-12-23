@@ -607,6 +607,42 @@ void main() {
   );
 
   boundedTestWidgets(
+    'the status of a play a GPU refusal ended carries the refusal\'s reason',
+    (tester) async {
+      final controller = await preview(270, 480);
+      final status = controller.handle.status;
+      await answered(
+        controller.play(
+          standInSource(
+            fail: {'kind': 'gpu', 'reason': GpuRefusal.noSurface.word},
+            failAfter: 1,
+          ),
+          from: 0,
+          framesPerSecond: 30,
+        ),
+        'the play whose second frame the engine is to refuse',
+      );
+      await pumpUntil(
+        tester,
+        () => status.value.error != null,
+        'the GPU refusal of the play\'s second frame, told as the preview\'s '
+        'status',
+        standsAt: () => status.value,
+        every: const Duration(milliseconds: 50),
+      );
+      expect(
+        status.value.error,
+        isA<GpuException>().having(
+          (error) => error.reason,
+          'reason',
+          GpuRefusal.noSurface,
+        ),
+      );
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
     'a preview\'s frames are asked of the engine from IO workers',
     (tester) async {
       final controller = await preview(270, 480);

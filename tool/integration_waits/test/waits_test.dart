@@ -667,6 +667,18 @@ void main() {
     },
   );
 
+  test('a texture\'s newest image is waited for by a frame for each image Flutter can hold '
+      'back, after the moment an image takes to reach it', () async {
+    final _Screen screen = _Screen(draws: true, scheduled: false);
+    final Stopwatch gone = Stopwatch()..start();
+    await pumpTexture(screen);
+    expect(screen.pumps, 6);
+    expect(
+      gone.elapsed,
+      greaterThanOrEqualTo(const Duration(milliseconds: 150)),
+    );
+  });
+
   test('on the live binding, a frame wait whose bound ends inside its step fails by its '
       'words, and the next test of the run begins and draws', () async {
     final said = (await _plantRun('pump_step.dart'))

@@ -152,6 +152,31 @@ void main() {
     },
   );
 
+  group('a GPU refusal arrives with the parent\'s reason', () {
+    for (final reason in const [
+      GpuRefusal.surfaceChanged,
+      GpuRefusal.surfaceLost,
+      GpuRefusal.noSurface,
+      GpuRefusal.noDevice,
+      GpuRefusal.surfaceRefused,
+      GpuRefusal.deviceError,
+    ]) {
+      boundedTest(reason.word, () async {
+        final (engine, shutDown) = await start();
+        await expectLater(
+          answered(
+            engine.request('fail', {'kind': 'gpu', 'reason': reason.word}),
+            'the GPU refusal of reason ${reason.word}, at its refusal',
+          ),
+          throwsA(
+            isA<GpuException>().having((e) => e.reason, 'reason', reason),
+          ),
+        );
+        await answered(shutDown(engine), 'the shut down');
+      }, timeout: testLimit);
+    }
+  });
+
   boundedTest('an unknown noun is refused by name', () async {
     await expectLater(
       answered(

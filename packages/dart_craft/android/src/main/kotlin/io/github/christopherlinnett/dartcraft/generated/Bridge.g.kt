@@ -1070,7 +1070,8 @@ data class PreviewFailureMessage (
   val message: String,
   val detail: String? = null,
   val command: String? = null,
-  val step: Long? = null
+  val step: Long? = null,
+  val reason: String? = null
 )
  {
   companion object {
@@ -1080,7 +1081,8 @@ data class PreviewFailureMessage (
       val detail = pigeonVar_list[2] as String?
       val command = pigeonVar_list[3] as String?
       val step = pigeonVar_list[4] as Long?
-      return PreviewFailureMessage(kind, message, detail, command, step)
+      val reason = pigeonVar_list[5] as String?
+      return PreviewFailureMessage(kind, message, detail, command, step, reason)
     }
   }
   fun toList(): List<Any?> {
@@ -1090,6 +1092,7 @@ data class PreviewFailureMessage (
       detail,
       command,
       step,
+      reason,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1100,7 +1103,7 @@ data class PreviewFailureMessage (
       return true
     }
     val other = other as PreviewFailureMessage
-    return BridgePigeonUtils.deepEquals(this.kind, other.kind) && BridgePigeonUtils.deepEquals(this.message, other.message) && BridgePigeonUtils.deepEquals(this.detail, other.detail) && BridgePigeonUtils.deepEquals(this.command, other.command) && BridgePigeonUtils.deepEquals(this.step, other.step)
+    return BridgePigeonUtils.deepEquals(this.kind, other.kind) && BridgePigeonUtils.deepEquals(this.message, other.message) && BridgePigeonUtils.deepEquals(this.detail, other.detail) && BridgePigeonUtils.deepEquals(this.command, other.command) && BridgePigeonUtils.deepEquals(this.step, other.step) && BridgePigeonUtils.deepEquals(this.reason, other.reason)
   }
 
   override fun hashCode(): Int {
@@ -1110,10 +1113,11 @@ data class PreviewFailureMessage (
     result = 31 * result + BridgePigeonUtils.deepHash(this.detail)
     result = 31 * result + BridgePigeonUtils.deepHash(this.command)
     result = 31 * result + BridgePigeonUtils.deepHash(this.step)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.reason)
     return result
   }
   override fun toString(): String {
-    return "PreviewFailureMessage(kind=$kind, message=$message, detail=$detail, command=$command, step=$step)"
+    return "PreviewFailureMessage(kind=$kind, message=$message, detail=$detail, command=$command, step=$step, reason=$reason)"
   }
 }
 

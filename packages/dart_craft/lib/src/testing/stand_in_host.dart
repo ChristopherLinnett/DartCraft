@@ -387,12 +387,13 @@ final class _HeldPreview {
         endPlay('the platform took the surface');
       case PreviewState.unavailable:
         endPlay('the engine has ended');
-      case PreviewState.ready:
-        // A play that has not started is refused by its own call, so a refusal told is not its.
+      case PreviewState.ready || PreviewState.starting:
+        // A play that has not started is refused by its own call, so a refusal told is not its. One that has started
+        // may have shown no frame yet, so its preview can still be starting as a frame of it is refused.
         if (status.error != null && (_play?.started.isCompleted ?? false)) {
           _play = null;
         }
-      case PreviewState.starting || PreviewState.disposed:
+      case PreviewState.disposed:
     }
   }
 
@@ -445,8 +446,8 @@ final class _HeldPreview {
 ///   [reportPreview] alone, so one stays [PreviewState.starting] until a test reports otherwise. What a preview answers
 ///   is a real one's: shows are drawn one at a time, a newer one takes the place of the one that waits, and a stop draws
 ///   nothing. But the frames of a play here wait for no show that is being drawn, and take the place of none that waits;
-///   and a preview that was reported lost or unavailable goes on answering its scripts, where a real one that is lost
-///   holds a show until its surface is back and refuses a play, and one whose engine has ended refuses both.
+///   and a preview that was reported lost or unavailable goes on answering its scripts, where a real one whose surface
+///   the platform took holds a show until it is back and refuses a play, and one whose engine has ended refuses both.
 final class StandInHost {
   /// The host that answers now, with what it was given the channels through: at most one has them.
   static ({StandInHost host, SetMockMessageHandler setHandler})? _installed;
@@ -983,6 +984,7 @@ final class StandInHost {
               detail: report.details['detail'] as String?,
               command: report.details['command'] as String?,
               step: report.details['step'] as int?,
+              reason: report.details['reason'] as String?,
             ),
       feed: feed == null ? null : _feedMessage(feed),
     );

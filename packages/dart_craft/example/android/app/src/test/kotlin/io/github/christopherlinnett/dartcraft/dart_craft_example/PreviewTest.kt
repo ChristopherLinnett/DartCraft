@@ -1376,7 +1376,7 @@ class PreviewTest : HostTesting() {
         }
     }
 
-    @Test fun `a picture the engine refuses as it is drawn again is the error of a ready status, asked again only when the surface changes, and a frame clears it`() {
+    @Test fun `a picture the engine refuses as it is drawn again is the status's error in the state the preview had, asked again only when the surface changes, and a frame clears it`() {
         val preview = created()
         show(preview, 1.0, source = source(fail = "gpu", failAfter = 1))
         assertEquals(1, made.previewsAsked.get())
@@ -1388,12 +1388,14 @@ class PreviewTest : HostTesting() {
         assertEquals("gpu", told.failure!!.kind)
         // Refused, it is not asked for again at once.
         assertEquals(2, made.previewsAsked.get())
-        // The surface's next change asks once more, and the refusal is told again over the surface's own `lost`.
+        // The surface's next change asks once more, and the refusal is told over the surface's own `lost`, which it
+        // keeps: nothing has been drawn on the surface that came back.
         main.call { surface.watching!!.onSurfaceCleanup() }
         main.call { surface.watching!!.onSurfaceAvailable() }
         eventually("the return asks again") { made.previewsAsked.get() == 3 }
         eventually("the second refusal is told") { events().mapNotNull { it.status }.last().failure != null }
-        assertEquals(PreviewStateMessage.READY, states().last())
+        assertEquals(PreviewStateMessage.LOST, states().last())
+        assertEquals("gpu", events().mapNotNull { it.status }.last().failure!!.kind)
         // The next frame drawn clears it, and nothing was asked between.
         assertNotNull(show(preview, 2.0))
         assertEquals(4, made.previewsAsked.get())
@@ -1942,6 +1944,10 @@ class PreviewTest : HostTesting() {
     ): PreviewMessage =
         created(of = handle, on = asking).also { assertNotNull(pigeon { asking.showPreview(it.preview, 1, source(), 1.0) }.shown) }
 
+    /** The name Dart knows [reason] by: the parent's own, spelled as Swift spells it. */
+    private fun nameInDart(reason: GpuRefusal): String =
+        reason.name.lowercase().split('_').reduce { name, part -> name + part.replaceFirstChar(Char::uppercase) }
+
     /** The newest status told of [of]. */
     private fun statusOf(of: PreviewMessage) = events().filter { it.preview == of.preview }.mapNotNull { it.status }.last()
 
@@ -2018,6 +2024,73 @@ class PreviewTest : HostTesting() {
         // One send carries the counts as they stand, the skipped present's replacement among them.
         assertEquals(listOf(1L, 2L), events().mapNotNull { it.stats?.drawn })
         assertEquals(1L, events().mapNotNull { it.stats }.last().replaced)
+    }
+
+    @Test fun `a present that showed nothing after a refusal keeps the preview lost with it, and only a shown frame makes it ready`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        door.presentFailures.add(GpuException("the device failed", "the device failed", GpuRefusal.DEVICE_ERROR))
+        assertEquals("gpu", failure { asking.showPreview(preview.preview, 2, source(), 2.0) }.code)
+        val lost = statusOf(preview)
+        assertEquals(PreviewStateMessage.LOST, lost.state)
+        assertEquals("deviceError", lost.failure!!.reason)
+        // The engine answers the next present and the surface shows nothing of it: the texture is as it was, and so is
+        // what Dart is told of it.
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
+        assertEquals(3, door.presentsBegun.get())
+        assertEquals(lost, statusOf(preview))
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 4, source(), 4.0) }.shown)
+        assertEquals(PreviewStateMessage.READY, statusOf(preview).state)
+        assertNull(statusOf(preview).failure)
+    }
+
+    @Test fun `a preview none of whose presents showed anything is still starting, and its first shown frame makes it ready`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
+        assertEquals(emptyList<PreviewStateMessage>(), states())
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
+        assertEquals(listOf(PreviewStateMessage.READY), states())
+    }
+
+    @Test fun `a picture drawn again on the return that shows nothing leaves the preview lost until a frame is shown`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        repeat(2) { door.presentAnswers.add(Presented.SKIPPED) }
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        // The show waits for the picture drawn again, and shows nothing itself, so what is told by its answer is what
+        // the picture left.
+        assertNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
+        assertEquals(3, door.presents.size)
+        assertEquals(PreviewStateMessage.LOST, statusOf(preview).state)
+        assertNull(statusOf(preview).failure)
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
+        assertEquals(PreviewStateMessage.READY, statusOf(preview).state)
+    }
+
+    @Test fun `a play's refusal after a first frame that showed nothing is told while the preview is still starting`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        val played = CompletableFuture.supplyAsync { pigeon { asking.playPreview(preview.preview, 1, source(), play()) } }
+        eventually("the pacer starts") { pacers.started.size == 1 }
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertTrue(vsync(T0, drawsFrame = false))
+        played.answer()
+        // The surface is not what fails, so the refusal is no loss: the play it ended has no call left to tell it.
+        door.presentFailures.add(InvalidParamsException("`frame`: an unknown comp", "the request is refused"))
+        pacers.vsync(T0 + FRAME_MICROS)
+        eventually("the play's refusal is told") { events().any { it.status?.failure != null } }
+        val told = events().mapNotNull { it.status }.single()
+        assertEquals(PreviewStateMessage.STARTING, told.state)
+        assertEquals("invalidParams", told.failure!!.kind)
+        assertTrue(pacers.started.single().stopped)
     }
 
     @Test fun `an answer names each request the preview has let go of once, when it is neither shown nor drawn again`() {
@@ -2192,11 +2265,11 @@ class PreviewTest : HostTesting() {
             door.presentFailures.add(refusal)
             val refused = ++token
             val error = failure { asking.showPreview(preview.preview, refused, source(), refused.toDouble()) }
-            // The engine's own refusal, in its kind and its words, which say why: one present was asked, and nothing
-            // was tried in its place, no other slot, no other window and no frame.
+            // The engine's own refusal, in its kind and its words and with its reason: one present was asked, and
+            // nothing was tried in its place, no other slot, no other window and no frame.
             assertEquals("gpu", error.code)
             assertEquals(refusal.message, error.message)
-            assertEquals(mapOf("detail" to refusal.detail), error.details)
+            assertEquals(mapOf("detail" to refusal.detail, "reason" to nameInDart(reason)), error.details)
             assertEquals(presents + 1, door.presentsBegun.get())
             assertEquals(slots, door.slots.toList())
             assertEquals(0, door.frames.get())
@@ -2204,6 +2277,7 @@ class PreviewTest : HostTesting() {
             val lost = events().mapNotNull { it.status }.last()
             assertEquals(PreviewStateMessage.LOST, lost.state)
             assertEquals(refusal.message, lost.failure!!.message)
+            assertEquals(nameInDart(reason), lost.failure!!.reason)
             assertTrue(trace.notes.any { "the words of $reason" in it })
             val next = ++token
             assertNotNull(pigeon { asking.showPreview(preview.preview, next, source(), next.toDouble()) }.shown)
@@ -2299,11 +2373,25 @@ class PreviewTest : HostTesting() {
         val lost = events().mapNotNull { it.status }.last().failure!!
         assertEquals("gpu", lost.kind)
         assertEquals("the engine cannot take this window", lost.message)
+        assertEquals("surfaceRefused", lost.reason)
         // Nothing is being drawn now: a frame asked next is drawn at once, by one attach of its own. A picture asked
         // for again and again would be drawing still, and this frame would wait for it, and count its attaches too.
         door.refusesAttach = null
         assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
         assertEquals(2, door.attachAttempts.get() - before)
+    }
+
+    @Test fun `a surface no longer live as it is attached loses the preview with the engine's refusal, which has no reason of the GPU's`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        door.dropSlots()
+        door.refusesAttach = InvalidParamsException("the surface is not a live window", "the surface is not a live window")
+        assertEquals("invalidParams", failure { asking.showPreview(preview.preview, 2, source(), 2.0) }.code)
+        val lost = statusOf(preview)
+        assertEquals(PreviewStateMessage.LOST, lost.state)
+        assertEquals("invalidParams", lost.failure!!.kind)
+        assertNull(lost.failure!!.reason)
     }
 
     @Test fun `a slot the engine let go with its GPU is attached again by the next frame, whose refusal loses the preview until a frame draws`() {

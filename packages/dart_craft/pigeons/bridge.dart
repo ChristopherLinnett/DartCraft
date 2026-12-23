@@ -290,6 +290,7 @@ class PreviewFailureMessage {
     required this.detail,
     required this.command,
     required this.step,
+    required this.reason,
   });
 
   String kind;
@@ -297,6 +298,7 @@ class PreviewFailureMessage {
   String? detail;
   String? command;
   int? step;
+  String? reason;
 }
 
 /// A preview's state, the failure that caused it when one did, and the feed that drew its last frame shown, null

@@ -217,7 +217,7 @@ final class PreviewScene {
 }
 
 /// What the texture shows in its middle and in its corner, stretched over the screen and read
-/// back ([shownPixels]) once a frame put into it has had time to reach the screen.
+/// back ([shownPixels]) once the newest frame put into it has reached the screen ([pumpTexture]).
 Future<({Pixel middle, Pixel corner})> textureOf(
   WidgetTester tester,
   PreviewController controller,
@@ -227,11 +227,7 @@ Future<({Pixel middle, Pixel corner})> textureOf(
     textureOnScreen(controller.handle.textureId),
     'the texture laid out on the screen',
   );
-  await pumpFrame(
-    tester,
-    'the frame that takes the texture up onto the screen',
-    after: const Duration(milliseconds: 150),
-  );
+  await pumpTexture(tester);
   final FrameData read = await shownPixels(tester);
   return (
     middle: pixelOf(read, read.width ~/ 2, read.height ~/ 2),

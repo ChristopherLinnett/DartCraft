@@ -5,6 +5,7 @@
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:meta/meta.dart';
 
+import 'gpu_refusal.dart';
 import 'own_words.dart';
 
 /// Why a call across the bridge was refused: one type for each kind of refusal, and nothing else
@@ -41,8 +42,10 @@ sealed class CraftException implements Exception {
   ///   types: `detail`, the text the failure carries in the words of whoever met it, for every
   ///   kind but `cancelled`, which carries none; and, for `commandFailed` alone, `command`, the
   ///   command as it is named to the engine, and `step`, the number of the step of a `run` that
-  ///   failed, whole and not negative, and absent when the refused call was no `run`. A key no
-  ///   kind reads is ignored.
+  ///   failed, whole and not negative, and absent when the refused call was no `run`; and, for
+  ///   `gpu` alone, `reason`, the parent's name for why the GPU refused, which becomes the
+  ///   exception's [GpuException.reason] as it came, a name this version does not know among them,
+  ///   and is absent when the parent's failure carries none. A key no kind reads is ignored.
   ///
   /// Each part is one the parent's own exception holds as it is, so a native side builds a report
   /// without reading any of the engine's words.
@@ -56,8 +59,9 @@ sealed class CraftException implements Exception {
   /// [InternalErrorException] holding the kind word and the message, whatever its details, so
   /// nothing a native side reports can stop an older Dart. A report in any other shape — no
   /// message, a known kind with no `detail` text where it needs one, a failed command that names
-  /// no command, a step that is no count — is an [InternalErrorException] in its own words, which
-  /// name the kind: a broken report is a failure too, and an app still gets one type.
+  /// no command, a step that is no count, a reason that is no text — is an [InternalErrorException]
+  /// in its own words, which name the kind: a broken report is a failure too, and an app still gets
+  /// one type.
   factory CraftException.fromReport({
     required String kind,
     required String? message,
@@ -93,7 +97,7 @@ sealed class CraftException implements Exception {
         (String detail) => IoException(detail, message: message),
       ),
       'gpu' => fromDetail(
-        (String detail) => GpuException(detail, message: message),
+        (String detail) => _gpu(kind, parts, detail, message),
       ),
       'internal' => fromDetail(
         (String detail) => InternalErrorException(detail, message: message),
@@ -160,9 +164,9 @@ CraftException refusalOf(PlatformException refusal) =>
       'io',
       <String, Object?>{'detail': detail},
     ),
-    GpuException(:final String detail) => (
+    GpuException(:final String detail, :final GpuRefusal? reason) => (
       'gpu',
-      <String, Object?>{'detail': detail},
+      <String, Object?>{'detail': detail, 'reason': ?reason?.word},
     ),
     InternalErrorException(:final String detail) => (
       'internal',
@@ -203,6 +207,22 @@ CraftException _commandFailed(
     _ => _unreadable(kind, 'whose step is no count'),
   };
 }
+
+/// A GPU failure's exception from its report's [parts]: the parent's reason, when it carries one.
+CraftException _gpu(
+  String kind,
+  Map<Object?, Object?> parts,
+  String detail,
+  String message,
+) => switch (parts['reason']) {
+  null => GpuException(detail, message: message),
+  final String word => GpuException(
+    detail,
+    reason: GpuRefusal(word),
+    message: message,
+  ),
+  _ => _unreadable(kind, 'whose reason is no text'),
+};
 
 /// A refused reply's exception from its report's [parts]: its size, and the limit it is over.
 CraftException _replyTooLarge(
@@ -285,13 +305,20 @@ final class IoException extends CraftException {
   final String detail;
 }
 
-/// A graphics device or surface that would not be made.
+/// A graphics device or surface that would not be made, or a frame a preview could not draw on the
+/// GPU.
 final class GpuException extends CraftException {
-  /// The failure, with [detail] naming the device or surface that failed.
-  const GpuException(this.detail, {required super.message});
+  /// The failure, with [detail] naming the device or surface that failed, and [reason] why the GPU
+  /// refused.
+  const GpuException(this.detail, {this.reason, required super.message});
 
   /// The device or surface that failed, in the driver's or the core's words.
   final String detail;
+
+  /// Why the GPU refused, which says what an app does next, as [GpuRefusal] tells for each reason.
+  /// The parent reads one for every GPU failure of an engine's; `null` is an exception made with
+  /// none, as an app makes one in its own tests.
+  final GpuRefusal? reason;
 }
 
 /// The engine was running a long job, and the call had asked not to wait behind it: the call ran

@@ -49,16 +49,20 @@ enum PreviewState {
   /// Made; no frame is in the texture yet.
   starting,
 
-  /// Frames can be drawn. The status's error is set when a play that was under way ended because the engine refused
-  /// a frame of it, or when the engine refused the texture's picture as it was drawn again at a new size or on the
-  /// surface's return: the preview can draw again, and the next frame drawn clears the error.
+  /// The texture has shown a frame, and more can be drawn. Only a frame shown makes a preview ready: one a `gpu`
+  /// present showed nothing of, and one whose request the engine refused, leave it in the state it had. An error
+  /// beside it ([PreviewStatus.error]) is a refusal told since, and the preview can draw again.
   ready,
 
   /// The platform took the app off the screen, which has no error, or the feed lost its surface or device, which
-  /// carries the typed error it lost them with: on the GPU feed, the engine's own refusal of them, which says why. The
-  /// last request is drawn again by itself when the platform hands the surface back, with no call from Dart; a new
-  /// request draws when it can. A play ends here and is the app's to start again. Nothing is told while the app is
-  /// suspended, so an app may hear `lost` and `ready` together on its return.
+  /// carries the typed error it lost them with. The engine's own refusal of them, on the GPU feed, is a [GpuException]
+  /// whose [GpuException.reason] says why and what to do next, or, of an Android surface that is no longer live, an
+  /// [InvalidParamsException], after which the next frame drawn attaches the surface the texture has by then. A surface
+  /// the platform would not let the frame feed write, or a buffer iOS could not make for either feed, is no refusal of
+  /// the engine's but an [InternalErrorException]. The last request is drawn again by itself when the platform hands
+  /// the surface back, with no call from Dart; a new request draws when it can. A play ends here and is the app's to
+  /// start again. Nothing is told while the app is suspended, so an app may hear `lost` and `ready` together on its
+  /// return.
   lost,
 
   /// The engine this preview draws from has ended.
@@ -77,8 +81,8 @@ final class PreviewStatus {
   final PreviewState state;
 
   /// What caused the state, or `null` when nothing failed, as when the platform took the app off the screen; or the
-  /// refusal that ended a play that was under way, or of the picture drawn again, with the state the preview had,
-  /// which on Android is [PreviewState.ready] and on iOS any, since only a frame shown makes it ready.
+  /// refusal that ended a play that was under way, or of the texture's picture as it was drawn again at a new size or
+  /// on the surface's return, told with the state the preview had. The next frame shown clears it.
   final CraftException? error;
 
   /// The feed that drew the last frame the texture showed, or `null` before one is shown: the proof of how a frame
@@ -354,7 +358,8 @@ final class PreviewController {
   /// it was drawn.
   ///
   /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when
-  /// the feed could not draw.
+  /// the feed could not draw: a [GpuException] where the GPU refused the frame, whose [GpuException.reason] says what
+  /// to do next.
   Future<PreviewShown?> show(
     PreviewSource source, {
     required double seconds,
@@ -377,9 +382,8 @@ final class PreviewController {
   /// texture shows, `handle.status` and [PreviewStats.drawn] say. Ends when the status leaves ready, at `stop`, or
   /// when drawing stops for any reason (a failed draw, a new session, `dispose`); never resumes by itself. The playback
   /// answered does not say when the play ends: `handle.status` does, and a play that ended because the engine
-  /// refused a frame of it leaves that refusal as the status's error, which a listener of the status hears however
-  /// soon a newer frame clears it: with `ready` on Android, and on iOS with the state the preview has, since only a
-  /// frame shown makes it `ready`. [reportShown] false stops pushing `handle.shown` during
+  /// refused a frame of it leaves that refusal as the status's error ([PreviewStatus.error]), which a listener of the
+  /// status hears however soon a newer frame clears it. [reportShown] false stops pushing `handle.shown` during
   /// the play. Rates of 0.5 and 2, [until] and [loop] have been measured on the iPhone only, and a negative rate
   /// on neither phone.
   ///
@@ -757,6 +761,7 @@ PreviewStatus _status(PreviewStatusMessage status) {
               'detail': ?failure.detail,
               'command': ?failure.command,
               'step': ?failure.step,
+              'reason': ?failure.reason,
             },
           ),
     feed: feed == null ? null : _feed(feed),

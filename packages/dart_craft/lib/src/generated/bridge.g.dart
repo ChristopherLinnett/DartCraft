@@ -1024,6 +1024,7 @@ class PreviewFailureMessage {
     this.detail,
     this.command,
     this.step,
+    this.reason,
   });
 
   String kind;
@@ -1036,8 +1037,10 @@ class PreviewFailureMessage {
 
   int? step;
 
+  String? reason;
+
   List<Object?> _toList() {
-    return <Object?>[kind, message, detail, command, step];
+    return <Object?>[kind, message, detail, command, step, reason];
   }
 
   Object encode() {
@@ -1052,6 +1055,7 @@ class PreviewFailureMessage {
       detail: result[2] as String?,
       command: result[3] as String?,
       step: result[4] as int?,
+      reason: result[5] as String?,
     );
   }
 
@@ -1068,7 +1072,8 @@ class PreviewFailureMessage {
         _deepEquals(message, other.message) &&
         _deepEquals(detail, other.detail) &&
         _deepEquals(command, other.command) &&
-        _deepEquals(step, other.step);
+        _deepEquals(step, other.step) &&
+        _deepEquals(reason, other.reason);
   }
 
   @override
@@ -1077,7 +1082,7 @@ class PreviewFailureMessage {
 
   @override
   String toString() {
-    return 'PreviewFailureMessage(kind: $kind, message: $message, detail: $detail, command: $command, step: $step)';
+    return 'PreviewFailureMessage(kind: $kind, message: $message, detail: $detail, command: $command, step: $step, reason: $reason)';
   }
 }
 

@@ -581,17 +581,22 @@ import UIKit
         #expect(carried < maxPreviewPixels && carried >= maxPreviewPixels / 2)
     }
 
-    /// A preview whose pool CoreVideo makes and then refuses a buffer of by its size alone, taking no memory: a size the
-    /// preview takes, whose pool is made at the widest size CoreVideo can be asked for. The refusal is asked for first,
+    /// A preview of `engine` whose texture no buffer can be made for (`givesNoBuffer`).
+    private func unservable(of engine: Int64) async throws -> PreviewMessage {
+        try givesNoBuffer(PixelSize(width: 7, height: 1))
+        return try await created(7, 1, of: engine)
+    }
+
+    /// Has the pool a preview asks for at `size` be one CoreVideo makes and then refuses a buffer of by its size alone,
+    /// taking no memory: it is made at the widest size CoreVideo can be asked for. The refusal is asked for first,
     /// where nothing is written: a system that gave the buffer would have the preview's own draw clear eight
     /// gigabytes of it.
-    private func unservable(of engine: Int64) async throws -> PreviewMessage {
-        let width = Int(Int32.max)
+    private func givesNoBuffer(_ size: PixelSize) throws {
+        let widest = PixelSize(width: Int(Int32.max), height: 1)
         _ = try #require(throws: PreviewBufferFailure.self) {
-            _ = try PreviewBuffers().take(PixelSize(width: width, height: 1))
+            _ = try PreviewBuffers().take(widest)
         }
-        pools.make(PixelSize(width: 7, height: 1), as: PixelSize(width: width, height: 1))
-        return try await created(7, 1, of: engine)
+        pools.make(size, as: widest)
     }
 
     @Test func aPoolThatCannotMakeABufferLosesThePreviewWithTheTypedErrorAndTheNextFrameDrawnClearsIt() async throws {
@@ -2288,6 +2293,38 @@ import UIKit
         #expect(standIn.presents.value.count == 3)
     }
 
+    @Test(arguments: StandInEngine.gpuWords)
+    func aPresentRefusedOnTheGpuCarriesItsReasonToItsShowAndToTheStatusOfThePreviewItLost(
+        reason: String, words: String
+    ) async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
+        standIn.answers.value = [.failure(.Gpu(detail: words))]
+        let refused = await failure { _ = try await show(made, 2) }
+        #expect(refused?.details as? [String: String] == ["detail": words, "reason": reason])
+        let lost = await events().compactMap(\.status).last
+        #expect(lost?.state == .lost && lost?.failure?.detail == words && lost?.failure?.reason == reason)
+    }
+
+    @Test func aBufferThatCannotBeMadeLosesAPreviewOnTheGpuWithAnErrorThatIsNoRefusalOfTheEngines() async throws {
+        let standIn = StandInBufferPreview()
+        let sized = Shared(PreviewParams(params: Self.request, contentWidth: 2, contentHeight: 2))
+        var requests = ScriptedEngine()
+        requests.sized = sized
+        let made = try await created(of: try await Self.started(standIn.engine(requests: requests), on: host))
+        _ = try await show(made, 1)
+        // The composition grows, and the pool of the size its frame now takes gives no buffer to draw it in.
+        let content = PixelSize(width: 4, height: 4)
+        try givesNoBuffer(sizeInUse(asked: PixelSize(width: 540, height: 960), content: content))
+        sized.value = PreviewParams(
+            params: Self.request, contentWidth: content.width, contentHeight: content.height)
+        let refused = await failure { _ = try await show(made, 2) }
+        #expect(refused?.code == "internal" && standIn.presents.value.count == 1)
+        let lost = await events().compactMap(\.status).last
+        #expect(lost?.state == .lost && lost?.failure?.kind == "internal" && lost?.failure?.reason == nil)
+    }
+
     @Test func endingAGpuFeedsPreviewLetsTheEnginesPreviewGoOnceBeforeItAnswersAndAFrameFeedsAsksNothing()
         async throws
     {
@@ -2319,6 +2356,21 @@ import UIKit
         _ = try await show(made, 4)
         let shown = await events().compactMap(\.status).last
         #expect(shown?.state == .ready && shown?.failure == nil)
+    }
+
+    @Test func aPictureDrawnAgainOnTheReturnThatShowsNothingLeavesThePreviewLostUntilAFrameIsShown() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
+        await MainActor.run { previews.leftScreen() }
+        standIn.answers.value = [.success(.skipped)]
+        await MainActor.run { previews.backOnScreen() }
+        try await noDrawsInFlight("the picture drawn again has ended")
+        #expect(standIn.presents.value.count == 2)
+        let kept = await events().compactMap(\.status).last
+        #expect(kept?.state == .lost && kept?.failure == nil)
+        _ = try await show(made, 2)
+        #expect(await states().last == .ready)
     }
 
     @Test func endingOneOfTwoGpuPreviewsOfAnEngineLeavesTheOthersPlayDrawingAndTheLastLetsTheEnginesPreviewGo()

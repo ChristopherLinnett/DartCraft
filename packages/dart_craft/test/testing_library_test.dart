@@ -31,7 +31,12 @@ const _refusals = <CraftException>[
   UnsupportedException('prores', message: 'unsupported: prores'),
   CancelledException(message: 'cancelled'),
   IoException('/c/a.mp4: full', message: 'i/o: /c/a.mp4: full'),
-  GpuException('no device', message: 'gpu: no device'),
+  GpuException('no adapter', message: 'gpu: no adapter'),
+  GpuException(
+    'no device',
+    reason: GpuRefusal.noDevice,
+    message: 'gpu: no device',
+  ),
   InternalErrorException('a panic', message: 'internal: a panic'),
   BusyException('export', message: 'busy: export'),
   ReplyTooLargeException(size: 20, limit: 10, message: 'too long to carry'),
@@ -52,7 +57,7 @@ Object _told(CraftException failure) => (
     UnsupportedException(:final detail) => detail,
     CancelledException() => null,
     IoException(:final detail) => detail,
-    GpuException(:final detail) => detail,
+    GpuException(:final detail, :final reason) => (detail, reason),
     InternalErrorException(:final detail) => detail,
     BusyException(:final detail) => detail,
     ReplyTooLargeException(:final size, :final limit) => (size, limit),
@@ -873,13 +878,16 @@ void main() {
 
     test('a refusal told of an earlier play leaves one that has not started '
         'to its start', () async {
-      final preview = await drawing();
-      final start = Completer<PreviewStarted>();
-      host.onPreviewPlay((_) => start.future);
-      final playing = preview.play(source, from: 0, framesPerSecond: 10);
-      await stands(PreviewState.ready, noComposition);
-      start.complete((startMicros: 250));
-      expect((await playing).startMicros, 250);
+      for (final state in [PreviewState.ready, PreviewState.starting]) {
+        anotherHost();
+        final preview = await drawing();
+        final start = Completer<PreviewStarted>();
+        host.onPreviewPlay((_) => start.future);
+        final playing = preview.play(source, from: 0, framesPerSecond: 10);
+        await stands(state, noComposition);
+        start.complete((startMicros: 250));
+        expect((await playing).startMicros, 250, reason: '$state');
+      }
     });
 
     test('a play that is over draws no frame: what is drawn after it is the '
@@ -890,6 +898,10 @@ void main() {
             (
               'refused a frame',
               (preview) => stands(PreviewState.ready, noComposition),
+            ),
+            (
+              'refused a frame before one was shown',
+              (preview) => stands(PreviewState.starting, noComposition),
             ),
             ('lost', (preview) => stands(PreviewState.lost)),
             (

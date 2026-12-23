@@ -42,7 +42,10 @@ String _whatToDo(CraftException refusal) => switch (refusal) {
   UnsupportedException() => 'stop making this call: ${refusal.message}',
   CancelledException() => 'the call was stopped: ${refusal.message}',
   IoException() => 'mend the file, the folder or the disk: ${refusal.message}',
-  GpuException() => 'choose another GPU: ${refusal.message}',
+  // Why the GPU refused says what comes next, as `GpuRefusal` tells for each reason: two are shown here.
+  GpuException(reason: GpuRefusal.noDevice || GpuRefusal.surfaceRefused) =>
+    'draw frames instead of a GPU preview: ${refusal.message}',
+  GpuException() => 'draw the frame again: ${refusal.message}',
   ReplyTooLargeException() => 'ask for it in parts: ${refusal.message}',
   InternalErrorException() => 'report this: ${refusal.message}',
   BusyException() => 'ask again once the job has ended: ${refusal.message}',

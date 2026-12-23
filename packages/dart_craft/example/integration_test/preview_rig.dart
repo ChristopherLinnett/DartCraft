@@ -90,14 +90,10 @@ class PreviewRig {
     'the preview laid out on the screen, its frame drawn',
   );
 
-  /// What the screen shows of the preview once a frame put into the texture has had time to reach it: a frame
-  /// is in the texture when its call answers, and Flutter takes it up a moment later, on its own thread.
+  /// What the screen shows of the preview once the newest frame put into the texture has reached it: a frame is in
+  /// the texture when its call answers, and Flutter takes it up later ([pumpTexture]).
   Future<Picture> shownIn(WidgetTester tester) async {
-    await pumpFrame(
-      tester,
-      'the frame that takes the texture up onto the screen',
-      after: const Duration(milliseconds: 150),
-    );
+    await pumpTexture(tester);
     // The read-back itself is the example lib's plain pixel work; the wait of it is the
     // test's, so it ends the test with its name when the compositor never answers.
     return answered(

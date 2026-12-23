@@ -3,6 +3,8 @@
 ## 0.17.0
 
 - Built against CraftBridge `339724981905`, moved from `7a83ac3e56cd`. The API surface changed: 0 added, 0 removed, 328 changed, 324 breaking; the next release is a major version.
+- `GpuException.reason` is the parent's reason for a GPU refusal, a `GpuRefusal`, in the error of a refused call and of a preview's status alike: `surfaceChanged`, `surfaceLost`, `noSurface`, `noDevice`, `surfaceRefused` or `deviceError`, each documented with what an app does next. It is read from the parent's own value, never from a failure's words, and a reason a later parent adds arrives as a `GpuRefusal` of its name. It is `null` only in an exception made without one, as an app's own test makes it.
+- An Android preview turns `ready` only on a frame its surface showed, which clears its error, as an iOS one does: a `gpu` present that showed nothing leaves the status as it was, and a refusal that ended a play, or of the picture drawn again, is told with the state the preview has, so a `lost` preview stays `lost` and one that has shown nothing stays `starting`. The refusal of a play is told whatever that state, where it was told only of a `ready` preview. `StandInHost` ends a play under way for a refusal reported with `starting` too, as both platforms do.
 
 ## 0.16.0
 

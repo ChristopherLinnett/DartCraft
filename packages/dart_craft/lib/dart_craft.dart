@@ -9,6 +9,7 @@ export 'src/craft_exception.dart' hide refusalOf, reportOf;
 export 'src/folders.dart';
 export 'src/frames.dart' show FrameData, FrameLayout;
 export 'src/gpu_choice.dart';
+export 'src/gpu_refusal.dart';
 export 'src/jobs.dart' show CraftJob;
 export 'src/json_decoding.dart' hide decodeReply;
 export 'src/json_values.dart';

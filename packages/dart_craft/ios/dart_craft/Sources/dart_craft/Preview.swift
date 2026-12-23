@@ -875,7 +875,8 @@ func previewFailure(_ error: PigeonError) -> PreviewFailureMessage {
     let parts = error.details as? [String: Any]
     return PreviewFailureMessage(
         kind: error.code, message: error.message ?? error.code, detail: parts?["detail"] as? String,
-        command: parts?["command"] as? String, step: (parts?["step"] as? NSNumber)?.int64Value)
+        command: parts?["command"] as? String, step: (parts?["step"] as? NSNumber)?.int64Value,
+        reason: parts?["reason"] as? String)
 }
 
 /// The refusal of a call that names a preview this host does not hold: one that ended, or was never made.

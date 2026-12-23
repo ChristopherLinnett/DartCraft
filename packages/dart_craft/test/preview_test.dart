@@ -775,6 +775,7 @@ void main() {
               PreviewState.lost,
               error: GpuException(
                 'there is no device to preview on',
+                reason: GpuRefusal.noDevice,
                 message: 'GPU: there is no device to preview on',
               ),
             ),
@@ -794,7 +795,8 @@ void main() {
                 (error) => error.detail,
                 'detail',
                 'there is no device to preview on',
-              ),
+              )
+              .having((error) => error.reason, 'reason', GpuRefusal.noDevice),
         );
         await host.reportPreview(
           PreviewReport(

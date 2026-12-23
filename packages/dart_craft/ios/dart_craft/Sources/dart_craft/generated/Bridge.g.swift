@@ -1002,6 +1002,7 @@ struct PreviewFailureMessage: Hashable, CustomStringConvertible {
   var detail: String? = nil
   var command: String? = nil
   var step: Int64? = nil
+  var reason: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -1011,13 +1012,15 @@ struct PreviewFailureMessage: Hashable, CustomStringConvertible {
     let detail: String? = nilOrValue(pigeonVar_list[2])
     let command: String? = nilOrValue(pigeonVar_list[3])
     let step: Int64? = nilOrValue(pigeonVar_list[4])
+    let reason: String? = nilOrValue(pigeonVar_list[5])
 
     return PreviewFailureMessage(
       kind: kind,
       message: message,
       detail: detail,
       command: command,
-      step: step
+      step: step,
+      reason: reason
     )
   }
   func toList() -> [Any?] {
@@ -1027,13 +1030,14 @@ struct PreviewFailureMessage: Hashable, CustomStringConvertible {
       detail,
       command,
       step,
+      reason,
     ]
   }
   static func == (lhs: PreviewFailureMessage, rhs: PreviewFailureMessage) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return BridgePigeonInternal.deepEquals(lhs.kind, rhs.kind) && BridgePigeonInternal.deepEquals(lhs.message, rhs.message) && BridgePigeonInternal.deepEquals(lhs.detail, rhs.detail) && BridgePigeonInternal.deepEquals(lhs.command, rhs.command) && BridgePigeonInternal.deepEquals(lhs.step, rhs.step)
+    return BridgePigeonInternal.deepEquals(lhs.kind, rhs.kind) && BridgePigeonInternal.deepEquals(lhs.message, rhs.message) && BridgePigeonInternal.deepEquals(lhs.detail, rhs.detail) && BridgePigeonInternal.deepEquals(lhs.command, rhs.command) && BridgePigeonInternal.deepEquals(lhs.step, rhs.step) && BridgePigeonInternal.deepEquals(lhs.reason, rhs.reason)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -1043,10 +1047,11 @@ struct PreviewFailureMessage: Hashable, CustomStringConvertible {
     BridgePigeonInternal.deepHash(value: detail, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: command, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: step, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: reason, hasher: &hasher)
   }
 
   public var description: String {
-    return "PreviewFailureMessage(kind: \(String(describing: kind)), message: \(String(describing: message)), detail: \(String(describing: detail)), command: \(String(describing: command)), step: \(String(describing: step)))"
+    return "PreviewFailureMessage(kind: \(String(describing: kind)), message: \(String(describing: message)), detail: \(String(describing: detail)), command: \(String(describing: command)), step: \(String(describing: step)), reason: \(String(describing: reason)))"
   }
 }
 

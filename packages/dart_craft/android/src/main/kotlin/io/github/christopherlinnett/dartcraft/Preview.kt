@@ -525,8 +525,10 @@ internal class Preview(
             }
         drawnGeneration = drawn.generation
         if (!ended) {
-            // A frame that landed just before the platform took the surface does not make the preview ready.
-            if (!surfaceGone && !engineGone) tell(PreviewStateMessage.READY, null, ask)
+            // Only a frame the surface showed makes the preview ready, and clears a failure: a present that showed
+            // nothing leaves the texture, and so the status, as they were. Nor does a frame that landed just before the
+            // platform took the surface.
+            if (drawn.shown && !surfaceGone && !engineGone) tell(PreviewStateMessage.READY, null, ask)
             // The answer of `stop` is final: a frame of a play that has ended is told to nobody, and a frame
             // the surface showed nothing of is told to nobody whatever asked it.
             if (report != null && (playing == null || (playing.reportShown && !playing.over))) post(event(shown = report), ask)
@@ -551,26 +553,34 @@ internal class Preview(
         val error = failure.toFlutterError()
         // A surface that cannot be written changes the state. A request the engine refuses fails by itself, which is
         // all a `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it
-        // is the status's error, and the next frame drawn clears it.
+        // is the status's error, and the next frame shown clears it.
         if (failure is SurfaceLost && !ended && !engineGone) tell(PreviewStateMessage.LOST, error, ask)
         ask.play?.let {
             val ongoing = it.started.isCompleted && !it.over
             end(it, "a frame of it could not be drawn: ${error.message}", error)
-            if (ongoing && failure !is SurfaceLost && !ended && status.state == PreviewStateMessage.READY) {
-                tell(PreviewStateMessage.READY, error, ask)
-            }
+            if (ongoing && failure !is SurfaceLost && !ended && !engineGone && !surfaceGone) told(error, ask)
         }
         if (ask.answer == null && ask.play == null) {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
             // otherwise be asked for the same picture as fast as it can refuse.
             redrawFailedAt = seen
-            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is:
-            // the surface is there to draw on, and the next frame drawn clears it.
-            if (failure !is SurfaceLost && !ended && !engineGone && !surfaceGone) tell(PreviewStateMessage.READY, error, ask)
+            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is,
+            // and the next frame shown clears it.
+            if (failure !is SurfaceLost && !ended && !engineGone && !surfaceGone) told(error, ask)
             trace.note(id, "the texture's picture could not be drawn again: ${error.message}")
         }
         leave(ask, if (ended) null else error)
     }
+
+    /**
+     * Tells [error] as the status's, keeping the state the preview has, for [serving]: only a frame shown makes a
+     * preview ready, so a refusal leaves a lost preview lost and a ready one ready, each with the refusal to say why.
+     * Called under [state].
+     */
+    private fun told(
+        error: FlutterError,
+        serving: Ask,
+    ) = tell(status.state, error, serving)
 
     /** Completes [ask] as left undrawn: failed with [error], or replaced when there is none. */
     private fun leave(
@@ -767,6 +777,7 @@ internal fun FlutterError.toPreviewFailure(): PreviewFailureMessage {
         detail = parts?.get("detail") as? String,
         command = parts?.get("command") as? String,
         step = (parts?.get("step") as? Number)?.toLong(),
+        reason = parts?.get("reason") as? String,
     )
 }
 
