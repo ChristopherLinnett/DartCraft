@@ -1,7 +1,9 @@
 // What the typed preview costs a phone with the real engine at 1080 x 1920: build the example with this file as its
 // target (`flutter build apk --profile -t tool/measure_preview.dart`), start it, and read the rows it prints, each a
 // line `FX4B <json>`, and the same lines in `fx4b_rows.jsonl` in its temporary folder. It ends itself with
-// `FX4B DONE`. A phone that locks its screen suspends the app, so the run is one of each part and shorter than the
+// `FX4B DONE`, or `FX4B FAILED` and why; a step that has not answered by [fixedRunLimit] ends it too, with an `overdue`
+// row naming that step ([endMeasuring]).
+// A phone that locks its screen suspends the app, so the run is one of each part and shorter than the
 // shortest time a phone waits before it does (30 seconds): start it again for another run. The engine has no GPU, so
 // every preview is drawn by the frame feed.
 //
@@ -15,12 +17,9 @@
 // - `resize`: a composition resized while it is previewed, and the size of the texture's next frame.
 // - `twoHandles`: the play of two previews of the engine at once.
 
-// The rows are this program's output.
-// ignore_for_file: avoid_print
-
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:app_trip/measuring_run.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/widgets.dart';
 
@@ -44,14 +43,6 @@ const CompositionState figures = CompositionState(
   background: RgbColor(0, 0, 0),
   resolution: 'full',
 );
-
-late final File _rows;
-
-void _row(String part, Map<String, Object?> row) {
-  final String line = jsonEncode(<String, Object?>{'part': part, ...row});
-  print('FX4B $line');
-  _rows.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
-}
 
 int _median(List<int> values) => (values.toList()..sort())[values.length ~/ 2];
 
@@ -106,85 +97,106 @@ Future<List<Map<String, Object?>>> _played(
   ];
 }
 
+/// How long each of thirty asks for a frame's request of [comp] took, in microseconds, after one that is not counted.
+Future<List<int>> _asked(EffectsEngine engine, ItemReference comp) async {
+  final List<int> asks = <int>[];
+  final Stopwatch clock = Stopwatch();
+  for (int taken = 0; taken < 31; taken++) {
+    clock
+      ..reset()
+      ..start();
+    await engine.request('previewRequest', <String, Object?>{
+      'comp': comp,
+      'time': taken / 30,
+      'width': width,
+      'height': height,
+    });
+    if (taken > 0) asks.add(clock.elapsedMicroseconds);
+  }
+  return asks;
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  _rows = File('${Directory.systemTemp.path}/fx4b_rows.jsonl');
-  if (_rows.existsSync()) {
-    _rows.deleteSync();
-  }
-  try {
-    final Directory scratch = Directory.systemTemp.createTempSync('fx4b-');
-    final EffectsEngine engine = await EffectsEngine.start(
+  exit(await exitCodeAfter(measurePreview()));
+}
+
+/// Measures every part under one deadline, [limit], and says the program's last word.
+Future<void> measurePreview({Duration limit = fixedRunLimit}) =>
+    measureFixed('FX4B', _measure, limit: limit);
+
+/// Every part in turn, each named in [run] as a whole: a name around each timed call would be in its time.
+Future<void> _measure(MeasuringRun run) async {
+  final Directory scratch = Directory.systemTemp.createTempSync('fx4b-');
+  final EffectsEngine engine = await run.on(
+    'the engine\'s start',
+    () => EffectsEngine.start(
       folders: foldersIn('${scratch.path}/container'),
       gpu: GpuChoice.cpuOnly,
-    );
-    _row('device', <String, Object?>{
-      'system':
-          '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
-      'baseMB': (ProcessInfo.currentRss / 1048576).round(),
-    });
-    final ItemReference comp = await makeSolidComposition(
+    ),
+  );
+  run.row('device', <String, Object?>{
+    'system': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    'baseMB': (ProcessInfo.currentRss / 1048576).round(),
+  });
+  final ItemReference comp = await run.on(
+    'the composition',
+    () => makeSolidComposition(
       engine,
       figures.duration.round(),
       name: 'Preview',
       width: width,
       height: height,
-    );
-    final List<int> asks = <int>[];
-    final Stopwatch clock = Stopwatch();
-    for (int taken = 0; taken < 31; taken++) {
-      clock
-        ..reset()
-        ..start();
-      await engine.request('previewRequest', <String, Object?>{
-        'comp': comp,
-        'time': taken / 30,
-        'width': width,
-        'height': height,
-      });
-      if (taken > 0) asks.add(clock.elapsedMicroseconds);
-    }
-    _row('request', <String, Object?>{
-      'size': '${width}x$height',
-      'micros': asks,
-      'medianMicros': _median(asks),
-    });
+    ),
+  );
+  final List<int> asks = await run.on('request', () => _asked(engine, comp));
+  run.row('request', <String, Object?>{
+    'size': '${width}x$height',
+    'micros': asks,
+    'medianMicros': _median(asks),
+  });
 
-    final List<PreviewController> pair = <PreviewController>[
+  final List<PreviewController> pair = await run.on(
+    'the previews\' start',
+    () async => <PreviewController>[
       await engine.startPreview(pixelSize: pixels),
       await engine.startPreview(pixelSize: pixels),
-    ];
-    runApp(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: Row(
-          children: <Widget>[
-            for (final PreviewController each in pair)
-              Expanded(child: Texture(textureId: each.handle.textureId)),
-          ],
-        ),
+    ],
+  );
+  runApp(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
+        children: <Widget>[
+          for (final PreviewController each in pair)
+            Expanded(child: Texture(textureId: each.handle.textureId)),
+        ],
       ),
-    );
-    _row('play', (await _played(<PreviewController>[pair.first], comp)).single);
-    _row('twoHandles', <String, Object?>{'handles': await _played(pair, comp)});
+    ),
+  );
+  final List<Map<String, Object?>> alone = await run.on(
+    'play',
+    () => _played(<PreviewController>[pair.first], comp),
+  );
+  run.row('play', alone.single);
+  run.row('twoHandles', <String, Object?>{
+    'handles': await run.on('twoHandles', () => _played(pair, comp)),
+  });
 
+  await run.on('resize', () async {
     await engine.comp.settings(comp: comp, width: 540, height: 960);
     await pair.first.showComp(comp: comp, seconds: 0);
-    final Size resized = pair.first.handle.pixelSize.value;
-    _row('resize', <String, Object?>{
-      'from': '${width}x$height',
-      'nextFrameSize': '${resized.width.round()}x${resized.height.round()}',
-    });
+  });
+  final Size resized = pair.first.handle.pixelSize.value;
+  run.row('resize', <String, Object?>{
+    'from': '${width}x$height',
+    'nextFrameSize': '${resized.width.round()}x${resized.height.round()}',
+  });
+  await run.on('the previews\' end', () async {
     for (final PreviewController each in pair) {
       await each.dispose();
     }
-    await engine.shutDown();
-    scratch.deleteSync(recursive: true);
-    _row('done', <String, Object?>{});
-    print('FX4B DONE');
-  } on Object catch (error) {
-    _row('failed', <String, Object?>{'error': '$error'});
-    print('FX4B FAILED $error');
-  }
-  exit(0);
+  });
+  await run.on('the engine\'s shut down', engine.shutDown);
+  scratch.deleteSync(recursive: true);
 }
