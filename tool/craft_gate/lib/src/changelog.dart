@@ -3,6 +3,7 @@ import 'package:pub_semver/pub_semver.dart';
 
 import 'gate.dart';
 import 'packages.dart';
+import 'parent.dart';
 
 /// The file a published package's changelog is, beside its manifest.
 const changelogFile = 'CHANGELOG.md';
@@ -64,8 +65,10 @@ const _main = 'refs/remotes/origin/main';
 ///   one, so only as many lines as the section gives up in that place pass.
 ///
 /// Whether a line of the last two kinds is right is for whoever reviews the
-/// change, so each is said, and none passes in silence. So is what the change
-/// was read against; and where that cannot be told the answer is no.
+/// change, so each is said, and none passes in silence. So are the lines of a
+/// changelog the change brings, which has none before it to be read against and
+/// passes unread. What the change was read against is said too; and where that
+/// cannot be told the answer is no.
 ///
 /// Git alone reads a changelog here, and no file is opened: its diff gives the
 /// lines as a commit would hold them, both as they were and as they are. Read
@@ -74,19 +77,29 @@ const _main = 'refs/remotes/origin/main';
 /// a file git never told of.
 Future<bool> changelogsStand(Gate gate) async {
   final changelogs = <String, Package>{};
+  var passed = true;
   for (final package in gate.published) {
     final path = pathFrom(
       gate.root,
       p.join(package.directory.path, changelogFile),
     );
-    if (isHeld(gate.root, path)) changelogs[path] = package;
+    if (!isHeld(gate.root, path)) continue;
+    // Asked before git is, so that no way through this passes one by.
+    if (linkOnTheWay(gate.root, path) case final way?) {
+      gate.say(
+        'gate: publish: $path: `$way` is a symbolic link, beyond which git '
+        'tells no line a change adds: the changelog has to lie here itself',
+      );
+      passed = false;
+      continue;
+    }
+    changelogs[path] = package;
   }
-  if (changelogs.isEmpty) return true;
+  if (changelogs.isEmpty) return passed;
   try {
     final (:commit, :words) = await _since(gate);
     gate.say('gate: publish: $words');
-    if (commit == null) return true;
-    var passed = true;
+    if (commit == null) return passed;
     for (final MapEntry(key: path, value: package) in changelogs.entries) {
       if (!await _stands(gate, package, path, commit)) passed = false;
     }
@@ -130,13 +143,24 @@ Future<String> _ifShallow(Gate gate) async =>
 /// a commit of it with no change made since, the last commit is what is read,
 /// against the one before it. That is where an entry shows that was right on
 /// its branch and wrong once merged, the pin having moved on `main`
-/// meanwhile. The first commit of all has none before it, and the null then
-/// answered says that no changelog held a line for it to add to.
+/// meanwhile. The hosted run of `main` comes here with nothing changed, since
+/// all that its steps and the stages before this one write lies in folders git
+/// ignores; a person's tree at the same commit, with work on it that is not
+/// committed yet, is a branch about to be, which answers for its own lines and
+/// not for the last ones of `main`. The first commit of all has none before
+/// it, and the null then answered says that no changelog held a line for it to
+/// add to.
 Future<({String? commit, String words})> _since(Gate gate) async {
   if (await _idOf(gate, _main) == null) {
     throw _Untold(
       'this clone holds no origin/main to read it against: '
       'git fetch origin main:$_main',
+    );
+  }
+  final head = await _idOf(gate, 'HEAD');
+  if (head == null) {
+    throw _Untold(
+      'the branch HEAD is on has no commit yet to read against origin/main',
     );
   }
   final left = (await gate.shell.read('git', [
@@ -154,12 +178,12 @@ Future<({String? commit, String words})> _since(Gate gate) async {
     );
   }
   final changed = await _git(gate, ['status', '--porcelain']);
-  if (changed.isNotEmpty || left != await _idOf(gate, 'HEAD')) {
+  if (changed.isNotEmpty || left != head) {
     return (
       commit: left,
       words:
           'the changelogs are read for the lines added since '
-          '${_short(left)}, where this change left origin/main',
+          '${shortCommitOf(left)}, where this change left origin/main',
     );
   }
   final before = await _beforeHead(gate);
@@ -175,7 +199,7 @@ Future<({String? commit, String words})> _since(Gate gate) async {
           words:
               'HEAD is a commit of origin/main with no change made since, so '
               'the changelogs are read for the lines it added to '
-              '${_short(before)}, the commit before it',
+              '${shortCommitOf(before)}, the commit before it',
         );
 }
 
@@ -189,18 +213,20 @@ Future<String?> _beforeHead(Gate gate) async {
   // A blank line ends what git holds of a commit beside its message.
   final parent = _parent.firstMatch(commit.split('\n\n').first)?.group(1);
   if (parent == null) return null;
-  if (await _idOf(gate, '$parent^{commit}') != null) return parent;
+  final read = await gate.shell.read('git', [
+    'cat-file',
+    '-e',
+    '$parent^{commit}',
+  ], directory: gate.root);
+  if (read != null) return parent;
   throw _Untold(
     'HEAD is a commit of origin/main, and the commit before it, '
-    '${_short(parent)}, is not here${await _ifShallow(gate)}',
+    '${shortCommitOf(parent)}, cannot be read here${await _ifShallow(gate)}',
   );
 }
 
 /// The line of a commit that names a parent of it, the first one first.
 final _parent = RegExp(r'^parent (\S+)$', multiLine: true);
-
-/// The first twelve characters of [commit], which tell it from every other.
-String _short(String commit) => commit.substring(0, 12);
 
 /// Whether the lines added since [commit] to the changelog of [package], at
 /// [path] from the repository's root, stand where [changelogsStand] says they
@@ -212,15 +238,11 @@ Future<bool> _stands(
   String commit,
 ) async {
   void say(String line) => gate.say('gate: publish: $path$line');
-  if (linkOnTheWay(gate.root, path) case final way?) {
-    say(
-      ': `$way` is a symbolic link, beyond which git tells no line a change '
-      'adds: the changelog has to lie here itself',
-    );
-    return false;
-  }
   if (!await _holds(gate, commit, path)) {
-    say(': the change brings this changelog, so every section is its own');
+    say(
+      ': the change brings this changelog, so there is none to read its lines '
+      'against: they are for the review to read',
+    );
     return true;
   }
   // The diff is of what the index holds of the tree, and tells of any other

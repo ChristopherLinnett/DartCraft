@@ -487,7 +487,8 @@ void main() {
       expect(await run(), 0);
       expect(ofChangelogs(), [
         'packages/other/$changelogFile: the change brings this changelog, so '
-            'every section is its own',
+            'there is none to read its lines against: they are for the review '
+            'to read',
       ]);
     });
 
@@ -576,8 +577,23 @@ void main() {
         expect(ofChangelogs(), [startsWith('$place: `$place` is a symbolic')]);
       });
 
-      test('to nothing is refused as much', () async {
+      test('is refused in the first commit of all, which is read against '
+          'none', () async {
         tree
+          ..write('$_plugin/notes.md', _changelog(held))
+          ..remove(place)
+          ..link(place, 'notes.md')
+          ..git(['add', '--all'])
+          ..gitAsGate(['commit', '--quiet', '--amend', '--message', 'tree']);
+        mainStandsAt('HEAD');
+        expect(await run(), 1);
+        expect(ofChangelogs(), [startsWith('$place: `$place` is a symbolic')]);
+      });
+
+      test('to nothing is refused as much, where no other package has a '
+          'changelog', () async {
+        tree
+          ..remove('$_core/$changelogFile')
           ..remove(place)
           ..link(place, 'nothing.md');
         expect(await run(), 1);
@@ -778,13 +794,53 @@ void main() {
           ..write('more.txt', '')
           ..commit();
         mainStandsAt('HEAD');
-        final lost = tree.lose('HEAD^1');
+        final before = tree.lose('HEAD^1');
+        for (final what in ['gone', 'damaged']) {
+          if (what == 'damaged') {
+            tree.write(
+              '.git/objects/${before.substring(0, 2)}/${before.substring(2)}',
+              'no commit',
+            );
+          }
+          expect(await run(), 1, reason: what);
+          expect(
+            said,
+            contains(
+              '${untold}HEAD is a commit of origin/main, and the commit before '
+              'it, ${before.substring(0, 12)}, cannot be read here',
+            ),
+            reason: what,
+          );
+        }
+      });
+
+      test('a main that git holds and cannot read, which is not said to be no '
+          'main', () async {
+        for (final damaged in ['', 'no commit']) {
+          tree.write('.git/refs/remotes/origin/main', damaged);
+          expect(await run(), 1);
+          expect(
+            said,
+            contains(
+              '${untold}git cannot read refs/remotes/origin/main, and does not '
+              'say that there is none',
+            ),
+          );
+        }
+      });
+
+      test('a branch that git holds and cannot read, and one with no commit '
+          'yet, each by its own name', () async {
+        tree.write(tree.branchFile, '');
+        expect(await run(), 1);
+        expect(said, contains('${untold}git symbolic-ref HEAD did not answer'));
+        tree.git(['symbolic-ref', 'HEAD', 'refs/heads/new']);
         expect(await run(), 1);
         expect(
           said,
           contains(
-            '${untold}HEAD is a commit of origin/main, and the commit before '
-            'it, ${lost.substring(0, 12)}, is not here',
+            '${untold}the branch HEAD is on has no commit yet to read against '
+            'origin/main',
           ),
         );
       });
@@ -942,7 +998,7 @@ void main() {
           said,
           contains(
             '${untold}HEAD is a commit of origin/main, and the commit before '
-            'it, $before, is not here: this clone holds only the newest '
+            'it, $before, cannot be read here: this clone holds only the newest '
             'commits: git fetch --unshallow',
           ),
         );

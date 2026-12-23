@@ -6,6 +6,7 @@ import 'package:package_config/package_config.dart'
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import 'parent.dart';
 import 'shell.dart';
 
 /// One Dart package of the repository under the gate.
@@ -148,7 +149,10 @@ Future<List<String>> filesOf(Directory root, Shell shell) async {
     '-z',
   ], directory: root);
   if (listing == null) {
-    throw StateError('${root.path} is no git repository');
+    throw StateError(
+      'git lists no file of ${root.path}: it is no git repository, or one git '
+      'cannot read',
+    );
   }
   return [
     for (final file in listing.split('\x00'))
@@ -367,18 +371,43 @@ Future<String> gitRead(
   return answer;
 }
 
-/// The id [name] stands for in the repository at [root], or null where git
-/// gives none. A branch or HEAD has one whether or not what it names can be
-/// read, so of those null says that there is none. A name that asks for the
-/// object itself, as `<id>^{commit}` does, has none either where the repository
-/// has lost it.
-Future<String?> gitId(Directory root, Shell shell, String name) async =>
-    (await shell.read('git', [
-      'rev-parse',
-      '--verify',
-      '--quiet',
-      name,
-    ], directory: root))?.trim();
+/// The id [ref], HEAD or a ref by its full name, stands for in the repository at
+/// [root], whether or not git can read what it names. Null where git holds no
+/// such ref, which for HEAD is a branch with no commit yet. Fails as
+/// [GitUntold] where it holds one it cannot read.
+///
+/// Git resolves a ref that is damaged no more than one that is not there, as a
+/// machine that goes down while git writes a branch leaves it, and exits with
+/// the same code. So the null is given only once the ref itself was asked
+/// after: for HEAD that is the branch it names, and the one answer of git's
+/// that a ref is missing, and nothing worse, is `show-ref --exists` ending
+/// with [_refIsMissing].
+Future<String?> gitId(Directory root, Shell shell, String ref) async {
+  final id = await shell.read('git', [
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    ref,
+  ], directory: root);
+  if (id != null) return id.trim();
+  final asked = ref == 'HEAD'
+      ? (await gitRead(root, shell, ['symbolic-ref', ref])).trim()
+      : ref;
+  final looked = await shell.capture('git', [
+    'show-ref',
+    '--exists',
+    asked,
+  ], directory: root);
+  if (looked.exitCode == _refIsMissing) return null;
+  throw GitUntold(
+    'git cannot read $asked, and does not say that there is none',
+  );
+}
+
+/// What `git show-ref --exists` ends with for a ref that is not there: a ref it
+/// could not look up ends it with another code, and so does an option an older
+/// git does not know.
+const _refIsMissing = 2;
 
 /// Whether [commit] of the repository at [root] holds a file at [path], as its
 /// own folders list it. Fails as [GitUntold] where a folder on the way cannot be
@@ -395,8 +424,9 @@ Future<bool> gitHolds(
   // The mode git lists first, which for a file begins so whether or not it is
   // executable.
   if (entry.startsWith('100')) return true;
-  final short = commit.length > 12 ? commit.substring(0, 12) : commit;
-  throw GitUntold('$short holds something else than a file at $path');
+  throw GitUntold(
+    '${shortCommitOf(commit)} holds something else than a file at $path',
+  );
 }
 
 /// Git gave no answer that tells what a repository holds.

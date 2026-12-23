@@ -452,16 +452,29 @@ Future<GateOutcome> _stagesRun(
 /// stage writes one, but `dart run`, which starts the gate, resolves a
 /// manifest that asks for a package its lock does not hold, and rewrites the
 /// lock before any code of the gate has run. Git alone can tell that from a
-/// lock that stands as it was committed.
+/// lock that stands as it was committed; where it cannot, that is said, but in a
+/// repository with no commit yet, where no lock has one to differ from.
 Future<void> _sayMovedLocks(Gate gate) async {
-  final moved = await gate.shell.read('git', [
-    'diff',
-    '--name-only',
-    'HEAD',
-    '--',
-    ':(glob)**/${Package.lockFile}',
-  ], directory: gate.root);
-  for (final lock in LineSplitter.split(moved ?? '')) {
+  final String moved;
+  try {
+    if (await gitId(gate.root, gate.shell, 'HEAD') == null) return;
+    moved = await gitRead(gate.root, gate.shell, [
+      'diff',
+      '--name-only',
+      'HEAD',
+      '--',
+      ':(glob)**/${Package.lockFile}',
+    ]);
+  } on GitUntold catch (untold) {
+    // A stopped run is refused the answer, and says that it was stopped.
+    if (gate.stop.stopped) return;
+    gate.say(
+      'gate: whether a lock differs from the last commit cannot be told: '
+      '${untold.why}',
+    );
+    return;
+  }
+  for (final lock in LineSplitter.split(moved)) {
     gate.say(
       'gate: $lock differs from the last commit: a lock moves only in a '
       'change that means to move a version, and dart run, which started this '

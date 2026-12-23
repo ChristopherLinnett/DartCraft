@@ -10,9 +10,9 @@ RunResult javaVersion(String major) =>
 
 /// A [Shell] that records every command it is asked to run, read or capture
 /// and answers what a test scripts, so a test can see that a rule stopped the
-/// tools from running. Git is left to the machine's own unless a test scripts
-/// its reads: the gate asks git which files a tree holds, and a stand-in for
-/// that would be the test agreeing with itself.
+/// tools from running. Git is left to the machine's own, read or captured,
+/// unless a test scripts its reads: the gate asks git which files a tree holds,
+/// and a stand-in for that would be the test agreeing with itself.
 ///
 /// Once the run has asked it to end its tool ([endRunning]) it answers as the
 /// shell it stands in for does ([Shell.endRunning]): a run, capture or
@@ -24,8 +24,8 @@ final class RecordingShell implements Shell {
   /// captures answer as [captureOf] scripts them, each defaulting to a clean
   /// zero, and which records both. Its reads are the machine's own, or
   /// answer as [readOf] scripts them when it is given. A tool named in
-  /// [real] is the machine's own for a run and a read alike, whatever is
-  /// scripted, run through [system] when it is given.
+  /// [real] is the machine's own for a run, a read and a capture alike,
+  /// whatever is scripted, run through [system] when it is given.
   RecordingShell({
     this.exitCodeOf,
     this.captureOf,
@@ -197,6 +197,17 @@ final class RecordingShell implements Shell {
       directory: directory,
       environment: environment,
     ));
+    // The one capture of git asks what a read cannot tell, which exit code it
+    // ended with, so it is git's own wherever a read is.
+    final asRead = executable == 'git' && readOf == null;
+    if (asRead || _isMachines(executable, arguments)) {
+      return _machine.capture(
+        executable,
+        arguments,
+        directory: directory,
+        environment: environment,
+      );
+    }
     if (_stopped) throw _refused(executable, arguments);
     return captureOf?.call(executable, arguments, directory) ??
         const RunResult(0, '', '');

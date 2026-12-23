@@ -148,16 +148,25 @@ class TestTree {
     ...arguments,
   ]);
 
-  /// The id [name] stands for in the tree's git.
-  String idOf(String name) {
-    final result = Process.runSync('git', [
-      'rev-parse',
-      '--verify',
-      name,
-    ], workingDirectory: root.path);
+  /// What git answers to [arguments] in the tree, and expects it to have
+  /// answered.
+  String _answerOf(List<String> arguments) {
+    final result = Process.runSync(
+      'git',
+      arguments,
+      workingDirectory: root.path,
+    );
     expect(result.exitCode, 0, reason: '${result.stderr}');
     return '${result.stdout}'.trim();
   }
+
+  /// The id [name] stands for in the tree's git.
+  String idOf(String name) => _answerOf(['rev-parse', '--verify', name]);
+
+  /// The file git keeps the branch HEAD is on in, by its path in the tree: what
+  /// a machine that goes down while git writes it leaves empty, or holding what
+  /// names no commit.
+  String get branchFile => '.git/${_answerOf(['symbolic-ref', 'HEAD'])}';
 
   /// Takes the object [name] names out of the tree's git, which then holds what
   /// names it and cannot read it, and answers its id.

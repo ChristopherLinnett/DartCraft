@@ -288,58 +288,50 @@ void _writeWhole(File file, String text) {
   }
 }
 
-/// The pin [text], the words of a `parent.yaml`, gives, as the one reader of
-/// the pin reads it, or null when that reader refuses it: the file is read
-/// from a scratch folder of its own, since the reader reads a repository's.
+/// The pin [text] gives, a `parent.yaml` as the command is about to write it, or
+/// null where the one reader of the pin refuses it.
 Parent? _pinOfText(String text) {
-  final Directory check;
   try {
-    check = Directory.systemTemp.createTempSync('craft-gate-pin-');
-  } on FileSystemException {
-    return null;
-  }
-  try {
-    File(p.join(check.path, parentFile)).writeAsStringSync(text);
-    return Parent.read(check);
+    return Parent.parse(text, file: File(parentFile));
   } on PinRefusal {
     return null;
-  } on FileSystemException {
-    return null;
-  } finally {
-    check.deleteSync(recursive: true);
   }
+}
+
+/// What the last commit of the repository at [root] holds at [file], a path from
+/// there, or null where it holds no such file, as a repository with no commit
+/// yet holds none. Fails as [GitUntold] where git cannot say, and where it
+/// holds the file and git cannot read it.
+Future<String?> _committedText(Directory root, Shell shell, String file) async {
+  if (await gitId(root, shell, 'HEAD') == null) return null;
+  if (!await gitHolds(root, shell, 'HEAD', file)) return null;
+  return gitRead(root, shell, ['show', 'HEAD:./$file']);
 }
 
 /// What the last commit of the repository at [root] holds of what a move
 /// writes, as git gives it: its pin, and each of the [published] packages'
-/// version where its manifest gives one. Null where that commit holds no pin
-/// the reader takes, as a repository with no commit yet holds none. A file
-/// the commit's listing holds but git cannot read fails as [GitUntold]: what
-/// cannot be told is never taken for a pin or a version that is not there,
-/// which would raise a version a move has already raised.
+/// version where its manifest gives one. Null where that commit holds no
+/// `parent.yaml` at all. Fails as [_committedText] does, and as a [PinRefusal]
+/// where the reader of the pin refuses the one it holds: neither is ever taken
+/// for a pin or a version that is not there, which would raise a version a move
+/// has already raised.
 Future<({Parent pin, Map<String, String?> versions})?> _committedIn(
   Directory root,
   Shell shell,
   List<Package> published,
 ) async {
-  if (await gitId(root, shell, 'HEAD') == null) return null;
-  Future<String?> committed(String file) async {
-    // Whether the commit holds the file is for its listing to say, and one it
-    // holds has to be read.
-    if (!await gitHolds(root, shell, 'HEAD', file)) return null;
-    return gitRead(root, shell, ['show', 'HEAD:./$file']);
-  }
-
-  final text = await committed(parentFile);
-  final pin = text == null ? null : _pinOfText(text);
-  if (pin == null) return null;
+  final text = await _committedText(root, shell, parentFile);
+  if (text == null) return null;
   return (
-    pin: pin,
+    // By its path in the repository: the file of the tree is another text.
+    pin: Parent.parse(text, file: File(parentFile)),
     versions: {
       for (final package in published)
         package.name: versionIn(
-          await committed(
-                '${p.relative(package.directory.path, from: root.path)}/$_manifest',
+          await _committedText(
+                root,
+                shell,
+                pathFrom(root, p.join(package.directory.path, _manifest)),
               ) ??
               '',
         ),
@@ -584,6 +576,12 @@ Future<int> runUpdate(
     say(
       'update: what the last commit holds cannot be told: ${untold.why}: '
       'nothing changed.',
+    );
+    return 1;
+  } on PinRefusal catch (refusal) {
+    say(
+      'update: the last commit holds a pin its reader refuses, so commit the '
+      'change that mends it first: ${refusal.message}: nothing changed.',
     );
     return 1;
   }
@@ -957,9 +955,15 @@ Future<int> runUpdate(
   // the last commit's is the one the move started from: every `dart run` of
   // a generator resolves an edited manifest before this line, so the lock
   // read just before the resolution above may already hold the new version.
-  final pigeonBefore = _lockPigeon(
-    await shell.read('git', ['show', 'HEAD:./$_lockFile'], directory: root),
-  );
+  String? pigeonBefore;
+  try {
+    pigeonBefore = _lockPigeon(await _committedText(root, shell, _lockFile));
+  } on GitUntold catch (untold) {
+    say(
+      'update: whether this move takes another pigeon cannot be told, so the '
+      'Swift 5 line was not tried: ${untold.why}.',
+    );
+  }
   final pigeonAfter = _lockPigeon(
     _textOrNull(File(p.join(root.path, _lockFile))),
   );

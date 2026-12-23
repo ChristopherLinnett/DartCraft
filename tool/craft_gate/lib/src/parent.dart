@@ -20,10 +20,13 @@ final RegExp _commitPattern = RegExp(r'^[0-9a-f]{40}$');
 /// Whether [text] names a git commit: [commitForm].
 bool isCommitText(String text) => _commitPattern.hasMatch(text);
 
-/// The first twelve characters of [commit], a text [isCommitText] holds: the
-/// name of the folder its built parent is in, under the folder of built
-/// parents, and what the version of that build ends in.
-String shortCommitOf(String commit) => commit.substring(0, 12);
+/// The first twelve characters of [commit], a text [isCommitText] holds: what
+/// tells it from every other commit in a line of the gate's, the name of the
+/// folder its built parent is in, under the folder of built parents, and what
+/// the version of that build ends in. A shorter name of a commit, as `HEAD` is,
+/// is itself.
+String shortCommitOf(String commit) =>
+    commit.length > 12 ? commit.substring(0, 12) : commit;
 
 /// The variable that names the folder of built parents: it holds one folder
 /// for each commit, which the parent's own build fills and nothing changes
@@ -209,16 +212,13 @@ final class Parent {
     this.release,
   });
 
-  /// Reads the pin of the repository at [repository], from its [parentFile].
-  ///
-  /// Every malformed shape is refused by name, naming the file and the key: a
-  /// reader never guesses at what a malformed pin meant. Every value is read
-  /// as the text the file writes, so none is changed by being read.
+  /// Reads the pin of the repository at [repository], from its [parentFile],
+  /// as [Parent.parse] reads its text.
   factory Parent.read(Directory repository) {
     final file = File(p.join(repository.path, parentFile));
-    final YamlNode pin;
+    final String text;
     try {
-      pin = loadYamlNode(file.readAsStringSync(), sourceUrl: file.uri);
+      text = file.readAsStringSync();
     } on PathNotFoundException {
       throw PinRefusal(
         '${file.path} is missing: a Craft Dart repository names the '
@@ -226,6 +226,21 @@ final class Parent {
       );
     } on FileSystemException catch (error) {
       throw PinRefusal('${file.path} cannot be read: ${error.message}');
+    }
+    return Parent.parse(text, file: file);
+  }
+
+  /// Reads the pin [text] gives, the text of a [parentFile] that every line
+  /// about it calls [file]. Nothing is read from [file] itself, so the text may
+  /// be one that stands in no file, as what a commit holds.
+  ///
+  /// Every malformed shape is refused by name, naming the file and the key: a
+  /// reader never guesses at what a malformed pin meant. Every value is read
+  /// as the text writes it, so none is changed by being read.
+  factory Parent.parse(String text, {required File file}) {
+    final YamlNode pin;
+    try {
+      pin = loadYamlNode(text, sourceUrl: file.uri);
     } on YamlException catch (error) {
       throw PinRefusal('${file.path} does not parse: ${error.message}');
     }
@@ -271,7 +286,7 @@ final class Parent {
     );
   }
 
-  /// The file the pin was read from, which every line about it names.
+  /// The file the pin stands in, which every line about it names.
   final File file;
 
   /// Where the parent's source is.
