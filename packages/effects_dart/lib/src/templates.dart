@@ -10,7 +10,6 @@ import 'effects_engine.dart';
 import 'engine_job.dart';
 import 'generated/engine_methods.dart';
 import 'generated/facade.dart';
-import 'item_reference.dart';
 import 'state/json_value.dart';
 import 'state/reply_value.dart';
 
@@ -65,7 +64,7 @@ extension TemplateCalls on TemplatesCommands {
       ),
     );
     final ReplyValue answer = ReplyValue(EngineMethods.templateOpen, reply);
-    final ItemReference comp = ItemReference.id(answer['comp'].wholeNumber);
+    final ItemReference comp = ItemReference.number(answer['comp'].wholeNumber);
     final ReplyValue? warnings = answer.optional('warnings');
     final List<Object?> fontWarnings = warnings == null || warnings.isNull
         ? const <Object?>[]

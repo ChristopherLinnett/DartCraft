@@ -58,7 +58,7 @@ void main() {
     try {
       await EffectsEngine(transport).set(
         path: 'transform/position',
-        layer: const ItemReference.id(3),
+        layer: const ItemReference.number(3),
         value: const Vec2(1, 2),
       );
     } on CraftException catch (failure) {

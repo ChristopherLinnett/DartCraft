@@ -43,14 +43,15 @@ void main() {
       });
     });
 
-    test('holds the names the generated files import', () async {
+    test('holds the names the generated files import, and none a generated '
+        'file declares, which the run writes itself', () async {
       final GenerationScope scope = await readRepositoryScope();
       expect(
         scope.importedNames,
         containsAll(<String>[
           'EffectsEngine',
           'GeneratedCommandEntry',
-          'ItemReference',
+          'RunStep',
           'Vec2',
           'Vec3',
           'CraftColor',
@@ -59,6 +60,8 @@ void main() {
           'Object',
         ]),
       );
+      // The sources import the generated item reference, as they do the method table.
+      expect(scope.importedNames, isNot(contains('ItemReference')));
     });
 
     test('follows the source: a member added to the engine is in it', () async {
@@ -73,7 +76,6 @@ void main() {
         'class EffectsEngine { void zap() {} int get glow => 1; static void shared() {} }',
       );
       write('command_entry.dart', 'class GeneratedCommandEntry {}');
-      write('item_reference.dart', 'class ItemReference {}');
       File(p.join(root.path, 'pubspec.yaml'))
           .writeAsStringSync('name: probe\n');
       File(p.join(root.path, '.dart_tool', 'package_config.json'))
@@ -100,7 +102,6 @@ void main() {
             ..writeAsStringSync(text);
       write('effects_engine.dart', 'class EffectsEngine { void zap() {} }');
       write('command_entry.dart', 'class GeneratedCommandEntry {}');
-      write('item_reference.dart', 'class ItemReference {}');
       write(
         'beside.dart',
         'extension A on EffectsEngine { void export() {} void _hidden() {} }',
@@ -127,7 +128,6 @@ void main() {
             ..writeAsStringSync(text);
       write('effects_engine.dart', 'class EffectsEngine {}');
       write('command_entry.dart', 'class GeneratedCommandEntry {}');
-      write('item_reference.dart', 'class ItemReference {}');
       write(
         'beside.dart',
         'extension A on FooCommands { void open() {} int get size => 1; '
@@ -162,7 +162,6 @@ void main() {
       for (final String name in <String>[
         'effects_engine.dart',
         'command_entry.dart',
-        'item_reference.dart',
       ]) {
         File(p.join(root.path, 'lib', 'src', name))
           ..parent.createSync(recursive: true)

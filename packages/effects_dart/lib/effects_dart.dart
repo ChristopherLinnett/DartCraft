@@ -23,7 +23,6 @@ export 'src/export_calls.dart' show ExportCalls;
 export 'src/engine_job.dart' show EngineJob;
 export 'src/engine_transport.dart' show EngineTransport;
 export 'src/generated/facade.dart';
-export 'src/item_reference.dart' show ItemReference;
 export 'src/json_null.dart' show JsonNull, jsonNull;
 export 'src/preview_transport.dart' show PreviewingTransport;
 export 'src/run_step.dart' show RunStep;

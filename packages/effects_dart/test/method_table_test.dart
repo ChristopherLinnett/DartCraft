@@ -49,8 +49,8 @@ void main() {
         'props': (
           EngineMethods.props,
           (EffectsEngine e) => e.props(
-            layer: const ItemReference.id(1),
-            comp: const ItemReference.id(2),
+            layer: const ItemReference.number(1),
+            comp: const ItemReference.number(2),
             flat: true,
             time: 1.5,
             depth: 2,
@@ -60,8 +60,8 @@ void main() {
           EngineMethods.get_,
           (EffectsEngine e) => e.get(
             path: 'p',
-            layer: const ItemReference.id(1),
-            comp: const ItemReference.id(2),
+            layer: const ItemReference.number(1),
+            comp: const ItemReference.number(2),
             time: 1.5,
           ),
         ),
@@ -69,8 +69,8 @@ void main() {
           EngineMethods.set_,
           (EffectsEngine e) => e.set(
             path: 'p',
-            layer: const ItemReference.id(1),
-            comp: const ItemReference.id(2),
+            layer: const ItemReference.number(1),
+            comp: const ItemReference.number(2),
             value: 1,
             expression: 'time',
             time: 1.5,
@@ -79,7 +79,7 @@ void main() {
         'timings': (
           EngineMethods.timings,
           (EffectsEngine e) => e.timings(
-            comp: const ItemReference.id(2),
+            comp: const ItemReference.number(2),
             time: 1.5,
             scale: 0.5,
             runs: 2,
@@ -134,7 +134,7 @@ void main() {
       'one the table gives it', () async {
     final RecordingTransport transport = RecordingTransport();
     await EffectsEngine(transport).export(
-      comp: const ItemReference.id(1),
+      comp: const ItemReference.number(1),
       output: '/c/out.mp4',
       format: RenderQueueAddFormat.h264,
     );
@@ -147,7 +147,7 @@ void main() {
   test('a preview\'s source sends keys of `previewRequest` alone, the box and '
       'the time the core adds beside them', () {
     final Object? source = jsonDecode(
-      utf8.decode(compositionSource(const ItemReference.id(1)).params),
+      utf8.decode(compositionSource(const ItemReference.number(1)).params),
     );
     expect(
       EngineMethods.keysOf[EngineMethods.previewRequest],

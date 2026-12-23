@@ -28,6 +28,7 @@ export 'file_scripts_commands.dart';
 export 'footage_commands.dart';
 export 'help_commands.dart';
 export 'item_commands.dart';
+export 'item_reference.dart';
 export 'jobs_commands.dart';
 export 'journal_commands.dart';
 export 'keys_commands.dart';

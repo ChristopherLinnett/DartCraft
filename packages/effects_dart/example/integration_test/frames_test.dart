@@ -310,7 +310,7 @@ void main() {
             await answered(
               engine.set(
                 path: 'transform/opacity',
-                layer: const ItemReference.index(1),
+                layer: const ItemReference.place(1),
                 comp: comp,
                 value: value,
                 time: time,
@@ -385,7 +385,7 @@ void main() {
             answered(
               form.value(
                 engine,
-                const FrameAsk(comp: ItemReference.id(987654)),
+                const FrameAsk(comp: ItemReference.number(987654)),
               ),
               'the frame ${form.key} of no composition, refused',
             ),
@@ -426,7 +426,7 @@ void main() {
       await answered(
         engine.set(
           path: 'transform/opacity',
-          layer: const ItemReference.index(1),
+          layer: const ItemReference.place(1),
           comp: comp,
           value: 50,
         ),
@@ -482,7 +482,7 @@ void main() {
         await answered(
           engine.set(
             path: 'transform/rotation',
-            layer: const ItemReference.index(1),
+            layer: const ItemReference.place(1),
             comp: comp,
             value: 17,
           ),

@@ -209,7 +209,7 @@ final class EngineAnswers {
       })
         if (listed.contains(comp))
           comp: await asked(
-            engine.comp.info(comp: ItemReference.id(comp)),
+            engine.comp.info(comp: ItemReference.number(comp)),
             'composition $comp',
           ),
     };
@@ -230,8 +230,8 @@ final class EngineAnswers {
             if (rows.contains((comp: tree.comp, layer: tree.layer)))
               tree: await asked(
                 engine.props(
-                  layer: ItemReference.id(tree.layer),
-                  comp: ItemReference.id(tree.comp),
+                  layer: ItemReference.number(tree.layer),
+                  comp: ItemReference.number(tree.comp),
                   depth: tree.depth,
                   time: playheadOf(tree.comp),
                 ),
@@ -270,8 +270,8 @@ final class EngineAnswers {
           properties[property] = await asked(
             engine.get(
               path: property.path,
-              layer: ItemReference.id(property.layer),
-              comp: ItemReference.id(property.comp),
+              layer: ItemReference.number(property.layer),
+              comp: ItemReference.number(property.comp),
             ),
             nameOf(property),
           );

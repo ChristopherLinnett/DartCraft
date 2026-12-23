@@ -290,7 +290,9 @@ void main() {
       final Object? item =
           ((imported! as Map<String, Object?>)['items']! as List<Object?>)
               .single;
-      final ItemReference footage = ItemReference.id((item! as num).toInt());
+      final ItemReference footage = ItemReference.number(
+        (item! as num).toInt(),
+      );
       final Map<String, Object?> probed =
           (await answered(
                 viewer.engine.item.metadata(item: footage),
@@ -318,7 +320,7 @@ void main() {
         ),
         'the composition the movie plays in',
       );
-      final ItemReference comp = ItemReference.id(
+      final ItemReference comp = ItemReference.number(
         ((shown! as Map<String, Object?>)['comp']! as num).toInt(),
       );
       await answered(

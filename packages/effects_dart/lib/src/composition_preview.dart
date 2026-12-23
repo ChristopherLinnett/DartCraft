@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'effects_engine.dart';
 import 'generated/engine_methods.dart';
-import 'item_reference.dart';
+import 'generated/item_reference.dart';
 import 'own_words.dart';
 import 'request_fields.dart';
 import 'state/composition_values.dart';

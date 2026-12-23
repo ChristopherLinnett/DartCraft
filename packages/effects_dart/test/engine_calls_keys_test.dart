@@ -102,7 +102,7 @@ void main() {
   final Map<String, Future<Object?> Function(EffectsEngine)> frameForms =
       <String, Future<Object?> Function(EffectsEngine)>{
         'frameBytes': (EffectsEngine engine) => engine.frameBytes(
-          comp: const ItemReference.id(1),
+          comp: const ItemReference.number(1),
           time: 1,
           frame: 2,
           maxSide: 3,
@@ -110,7 +110,7 @@ void main() {
           transparent: true,
         ),
         'frameRgba': (EffectsEngine engine) => engine.frameRgba(
-          comp: const ItemReference.id(1),
+          comp: const ItemReference.number(1),
           time: 1,
           frame: 2,
           maxSide: 3,
@@ -118,7 +118,7 @@ void main() {
           transparent: true,
         ),
         'framePng': (EffectsEngine engine) => engine.framePng(
-          comp: const ItemReference.id(1),
+          comp: const ItemReference.number(1),
           time: 1,
           frame: 2,
           maxSide: 3,
@@ -126,7 +126,7 @@ void main() {
           transparent: true,
         ),
         'frameImage': (EffectsEngine engine) async => (await engine.frameImage(
-          comp: const ItemReference.id(1),
+          comp: const ItemReference.number(1),
           time: 1,
           frame: 2,
           maxSide: 3,
@@ -180,7 +180,7 @@ void main() {
   /// frame (`EnginePreviewRequests` in Kotlin and in Swift write them, and each is pinned there by its own test).
   Set<String> previewRequestKeys() {
     final Object? source = jsonDecode(
-      utf8.decode(compositionSource(const ItemReference.id(1)).params),
+      utf8.decode(compositionSource(const ItemReference.number(1)).params),
     );
     return <String>{
       ...(source! as Map<String, Object?>).keys,
@@ -218,7 +218,7 @@ void main() {
     () async {
       final RecordingTransport transport = RecordingTransport();
       await EffectsEngine(transport).export(
-        comp: const ItemReference.id(1),
+        comp: const ItemReference.number(1),
         output: '/c/out.mp4',
         format: RenderQueueAddFormat.h264,
       );

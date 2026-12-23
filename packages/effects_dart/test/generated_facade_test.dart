@@ -13,23 +13,33 @@ import 'package:effects_dart/src/generated/facade_counts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../tool/generator/emit.dart'
+    show
+        barrelFile,
+        commandIdsFile,
+        countsFile,
+        keysFile,
+        methodsFile,
+        toolsFile;
+import '../tool/generator/key_types.dart' show referenceFile;
 import 'support/hand_written_keys.dart' show keysDeclared;
 import 'support/hand_written_names.dart';
 import 'support/workbench.dart';
 
 /// The files of the generated folder that are no namespace's.
 const Set<String> constantFiles = <String>{
-  'facade.dart',
-  'engine_tools.dart',
-  'engine_command_ids.dart',
-  'facade_counts.dart',
-  'command_keys.dart',
-  'engine_methods.dart',
+  barrelFile,
+  toolsFile,
+  commandIdsFile,
+  countsFile,
+  keysFile,
+  methodsFile,
+  referenceFile,
 };
 
 /// The classes of the commands' keys the generated folder declares, each with its constants.
 Map<String, List<(String, String)>> keyClasses() => keysDeclared(
-  File(p.join(generatedFolder.path, 'command_keys.dart')).readAsStringSync(),
+  File(p.join(generatedFolder.path, keysFile)).readAsStringSync(),
 );
 
 Directory get generatedFolder =>

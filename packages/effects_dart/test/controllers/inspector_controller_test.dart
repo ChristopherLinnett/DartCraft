@@ -179,7 +179,7 @@ void main() {
         Map<String, Object?> Function(int composition) inComposition,
       ) async {
         await engine.prop.set_(
-          layer: ItemReference.id(a),
+          layer: ItemReference.number(a),
           path: opacityPath,
           value: 50,
           extra: inComposition(main_),
@@ -337,7 +337,7 @@ void main() {
       ) async {
         for (final int value in <int>[80, 70, 60]) {
           await engine.prop.set_(
-            layer: ItemReference.id(a),
+            layer: ItemReference.number(a),
             path: opacityPath,
             value: value,
             merge: undoStep,
@@ -465,12 +465,12 @@ void main() {
       expect(keys(rig.slice.value), <(double, Object?)>[(1.0, 10.0)]);
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.addKey(
-          layer: ItemReference.id(a),
+          layer: ItemReference.number(a),
           path: opacityPath,
           time: 1,
           timeBase: PropAddKeyTimeBase.layer,
           value: 10,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       rig.session.expectDone();
@@ -495,12 +495,12 @@ void main() {
       expect(added.count, 2);
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.addKey(
-          layer: ItemReference.id(a),
+          layer: ItemReference.number(a),
           path: opacityPath,
           time: 3,
           timeBase: PropAddKeyTimeBase.comp,
           value: 90,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       expect(keys(rig.slice.value), <(double, Object?)>[
@@ -548,11 +548,11 @@ void main() {
         await rig.read();
         await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
           await engine.prop.addKey(
-            layer: ItemReference.id(a),
+            layer: ItemReference.number(a),
             path: opacityPath,
             time: 2,
             timeBase: PropAddKeyTimeBase.layer,
-            comp: ItemReference.id(main_),
+            comp: ItemReference.number(main_),
           );
         });
         expect(keys(rig.slice.value), <(double, Object?)>[
@@ -712,7 +712,7 @@ void main() {
           (4.033333333333333, 4.5),
         ]) {
           await engine.keys.set_(
-            layer: ItemReference.id(a),
+            layer: ItemReference.number(a),
             path: opacityPath,
             time: from,
             newTime: to,
@@ -1024,10 +1024,10 @@ void main() {
       );
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.setExpression(
-          layer: ItemReference.id(a),
+          layer: ItemReference.number(a),
           path: rotationPath,
           enabled: false,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await rig.undoRestores(before);
@@ -1184,7 +1184,7 @@ void main() {
           Map<String, Object?> Function(int composition) inComposition,
         ) async {
           await engine.prop.set_(
-            layer: ItemReference.id(b),
+            layer: ItemReference.number(b),
             path: matteLayerPath,
             value: jsonNull,
             extra: inComposition(main_),
@@ -1221,12 +1221,12 @@ void main() {
       expect(held.slice.value!.value, isNull);
       await expectMadeBy(held.sent, (EffectsEngine engine, _) async {
         await engine.prop.addKey(
-          layer: ItemReference.id(b),
+          layer: ItemReference.number(b),
           path: matteLayerPath,
           time: 0,
           timeBase: PropAddKeyTimeBase.layer,
           value: jsonNull,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await held.undoRestores(before);
@@ -1258,7 +1258,7 @@ void main() {
         Map<String, Object?> Function(int composition) inComposition,
       ) async {
         await engine.prop.set_(
-          layer: ItemReference.id(b),
+          layer: ItemReference.number(b),
           path: matteLayerPath,
           value: jsonNull,
           merge: undoStep,
@@ -1751,7 +1751,7 @@ void main() {
         Map<String, Object?> Function(int composition) inComposition,
       ) async {
         await engine.prop.set_(
-          layer: ItemReference.id(2),
+          layer: ItemReference.number(2),
           path: opacityPath,
           value: 20,
           merge: undoStep,

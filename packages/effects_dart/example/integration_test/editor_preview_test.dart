@@ -129,7 +129,7 @@ void main() {
     );
     final int main = (((mainReply! as Map<String, Object?>)['comp'])! as num)
         .toInt();
-    final ItemReference mainComp = ItemReference.id(main);
+    final ItemReference mainComp = ItemReference.number(main);
     await answered(
       engine.layer.newSolid(name: 'Base', color: const RgbColor(0.1, 0.4, 0.2)),
       'the base solid',
@@ -156,7 +156,7 @@ void main() {
         (((walkerReply! as Map<String, Object?>)['layer'])! as num).toInt();
     await answered(
       engine.prop.addKey(
-        layer: ItemReference.id(walker),
+        layer: ItemReference.number(walker),
         path: positionPath,
         time: 0,
         value: <double>[-120, height / 2],
@@ -165,7 +165,7 @@ void main() {
     );
     await answered(
       engine.prop.addKey(
-        layer: ItemReference.id(walker),
+        layer: ItemReference.number(walker),
         path: positionPath,
         time: lastFrame,
         value: <double>[width + 120, height / 2],
@@ -187,7 +187,10 @@ void main() {
 
     /// The frame the engine draws of [comp] at [seconds], at the composition's own size.
     Future<FrameData> engineFrame(double seconds, {int? comp}) => answered(
-      engine.frameBytes(comp: ItemReference.id(comp ?? main), time: seconds),
+      engine.frameBytes(
+        comp: ItemReference.number(comp ?? main),
+        time: seconds,
+      ),
       'the engine\'s frame at $seconds s',
     );
 
@@ -590,7 +593,7 @@ void main() {
     await openPane('Inspector');
     await answered(
       engine.layer.select(
-        layers: <ItemReference>[ItemReference.id(background)],
+        layers: <ItemReference>[ItemReference.number(background)],
       ),
       'the background, selected',
     );
@@ -631,7 +634,7 @@ void main() {
           (await answered(
                 engine.get(
                   path: opacityPath,
-                  layer: ItemReference.id(background),
+                  layer: ItemReference.number(background),
                   comp: mainComp,
                 ),
                 'the opacity\'s keys',

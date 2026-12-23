@@ -62,13 +62,13 @@ BigInt frameLandedOn(double seconds, int numerator, int denominator) =>
 void main() {
   group('the source of a preview of a composition', () {
     test('names the composition by the reference the engine reads', () {
-      expect(sourceOf(compositionSource(const ItemReference.id(3))), {
+      expect(sourceOf(compositionSource(const ItemReference.number(3))), {
         'comp': 3,
       });
       expect(sourceOf(compositionSource(const ItemReference.name('Main'))), {
         'comp': 'Main',
       });
-      expect(sourceOf(compositionSource(ItemReference.index(2))), {
+      expect(sourceOf(compositionSource(ItemReference.place(2))), {
         'comp': '#2',
       });
     });
@@ -79,8 +79,8 @@ void main() {
 
     test('is the same bytes for the same composition, whatever the time', () {
       expect(
-        compositionSource(const ItemReference.id(3)).params,
-        compositionSource(const ItemReference.id(3)).params,
+        compositionSource(const ItemReference.number(3)).params,
+        compositionSource(const ItemReference.number(3)).params,
       );
     });
   });
