@@ -902,20 +902,24 @@ void main() {
       expect(h.rounds.last, eagerReads);
     });
 
-    test('close at their first read when the engine answers for another '
-        'layer: a number that is no layer\'s id is a layer\'s place in its '
-        'composition to it', () async {
-      // No layer has the id 4. The fourth layer from the top is L0_3, whose id is 91, and the
-      // engine answers a read of the layer 4 with its recorded reply for that one.
+    test('close at their first read when no layer has the id they were asked '
+        'for: the engine refuses an id alone that names nothing, and nothing of '
+        'another layer is shown', () async {
+      // The engine's recorded refusals of the reads of a layer named by the id of one it deleted.
       h.engine
-        ..layer(treeAtThePlayhead, comp: 1, depth: 1, id: 4)
-        ..property(
-          recorded('facts.same.2.get_property'),
+        ..layer(
+          recorded('facts2.stale_id.0.get_layer'),
           comp: 1,
-          layer: 4,
+          depth: 1,
+          id: 383,
+        )
+        ..property(
+          recorded('facts2.stale_id.1.get_property'),
+          comp: 1,
+          layer: 383,
           path: 'transform/position',
         );
-      final LayerSlices asked = h.document.composition(1).layer(4);
+      final LayerSlices asked = h.document.composition(1).layer(383);
       final DocumentSlice<LayerPropertiesState> tree = asked.properties();
       final DocumentSlice<PropertyState> property = asked.property(
         'transform/position',
@@ -923,23 +927,12 @@ void main() {
       final Calls treeCalls = Calls(tree);
       final Calls propertyCalls = Calls(property);
       await settle();
-      expectClosed(tree, reason: 'it never showed another layer\'s tree');
+      expectClosed(tree, reason: 'it never showed a tree');
       expectClosed(property);
       expect((treeCalls.count, propertyCalls.count), (1, 1));
       expect((tree.error.value, property.error.value), (null, null));
       expect(h.document.error.value, isNull, reason: 'a closing is no failure');
-
-      // The same replies are the layer 91's own, and are read for whoever asks for that one.
-      final ({
-        DocumentSlice<LayerPropertiesState> tree,
-        DocumentSlice<PropertyState> property,
-      })
-      held = heldOf(1, 91);
-      Calls(held.tree);
-      Calls(held.property);
-      await settle();
-      expect(held.tree.isClosed, isFalse);
-      expect(held.property.value!.uid, 96);
+      expect(h.engine.unanswered, isEmpty);
     });
 
     test(

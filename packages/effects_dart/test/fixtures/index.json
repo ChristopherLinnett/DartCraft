@@ -616,6 +616,22 @@
    "bytes": 4599,
    "crc32": 1185961123,
    "sha256": "0024a84534addd744965cfd1ea15ee3d54b3f69ba5f1d26385f2a024ce145045"
+  },
+  {
+   "file": "facts2.stale_id.0.get_layer.json",
+   "recipe": "facts2",
+   "line": 157,
+   "bytes": 144,
+   "crc32": 3594662967,
+   "sha256": "2dc38e7f92ac1c3f7fcb4dbf11793d88d9c4d8ae9991035c8f5454d60ba7bf62"
+  },
+  {
+   "file": "facts2.stale_id.1.get_property.json",
+   "recipe": "facts2",
+   "line": 158,
+   "bytes": 142,
+   "crc32": 3689295536,
+   "sha256": "6d4ba489048c5f6c2667cab4217150aa16e4c276a8855152d94d3dd5711ef023"
   }
  ],
  "engine": "c466af1130f08336da8545949154e0c1af0bbfb6",
@@ -628,16 +644,16 @@
    "steps": {
     "file": "ct.timeline.steps.jsonl",
     "lines": 572,
-    "bytes": 62559,
-    "crc32": 2487928206,
-    "sha256": "a8628639e6117cd87643e7c06b6765688e6460f9be5dbdbf82ea2f83a25f60e9"
+    "bytes": 62718,
+    "crc32": 3353913809,
+    "sha256": "e3e70803a23841465e53a1f9555c1f0406d2cf934b45b81f71428a25aa9c5377"
    },
    "replies": {
     "file": "ct.timeline.replies.jsonl",
     "lines": 572,
-    "bytes": 892903,
-    "crc32": 2300054344,
-    "sha256": "0fc00e83e9825459e97c03031abb8832c1e6306af2cfe722d8f1e7f3286c016e"
+    "bytes": 892913,
+    "crc32": 2856947207,
+    "sha256": "352997c68cea5cb3ce809d7296375f3c7fc60b0012ecb72883cb940d17120961"
    },
    "refused": [
     255,
@@ -650,7 +666,7 @@
      "line": 255,
      "refused": {
       "kind": "NotFound",
-      "message": "no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
+      "message": "no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
      }
     },
     {
@@ -664,7 +680,7 @@
      "line": 279,
      "refused": {
       "kind": "CommandFailed",
-      "message": "engine.batch: step 2 (edit.splitLayer): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"
+      "message": "engine.batch: step 2 (edit.splitLayer): no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"
      }
     },
     {
@@ -682,16 +698,16 @@
    "steps": {
     "file": "ct.inspector.steps.jsonl",
     "lines": 990,
-    "bytes": 119459,
-    "crc32": 4258752362,
-    "sha256": "4112b8190ea299e59489fbed480a0c198647d573020864060545774ad37f74ca"
+    "bytes": 120656,
+    "crc32": 2789493953,
+    "sha256": "6af1eb1d85dcbffe5c47e94bcaae1f266eabc812515ba8e8af845c1a927f6743"
    },
    "replies": {
     "file": "ct.inspector.replies.jsonl",
     "lines": 990,
-    "bytes": 1224706,
-    "crc32": 2117302514,
-    "sha256": "20e86b021d42f9d61d0d5f49a7cbdf843be91db01209d8131d0e78f5c29226b5"
+    "bytes": 1224716,
+    "crc32": 2178406613,
+    "sha256": "169ef2b70f8210edc4bd77842edd178dbbc6900df1c889506236e583cbb5c8d8"
    },
    "refused": [
     539,
@@ -751,14 +767,14 @@
      "line": 707,
      "refused": {
       "kind": "CommandFailed",
-      "message": "effect.remove: no such effect 999"
+      "message": "effect.remove: no such effect \"@999\""
      }
     },
     {
      "line": 719,
      "refused": {
       "kind": "CommandFailed",
-      "message": "effect.reorder: no such effect 999"
+      "message": "effect.reorder: no such effect \"@999\""
      }
     },
     {
@@ -776,9 +792,9 @@
    "steps": {
     "file": "gen3.inspector.steps.jsonl",
     "lines": 82,
-    "bytes": 9652,
-    "crc32": 1312375388,
-    "sha256": "abebae42175f7f15647804c15a9a1b8b84785f249413e525d5e96a60e61c248d"
+    "bytes": 9706,
+    "crc32": 1444386034,
+    "sha256": "b71a2ad8e20119559865fcf4af7b882e6384c862deb91836c68692a9a22c3f63"
    },
    "replies": {
     "file": "gen3.inspector.replies.jsonl",
@@ -806,9 +822,9 @@
    "steps": {
     "file": "st35.history.steps.jsonl",
     "lines": 117,
-    "bytes": 13107,
-    "crc32": 3712226731,
-    "sha256": "b58ce8e8746b3fa8e956de3a54431dfedcf65eed2d7b284ef8ac397a137af64e"
+    "bytes": 13179,
+    "crc32": 3286333445,
+    "sha256": "3550e32b0fac4cfda82262b2110b9f11e2a3d3b887d0c586baeee1e66051e8e6"
    },
    "replies": {
     "file": "st35.history.replies.jsonl",
@@ -860,9 +876,9 @@
    "steps": {
     "file": "st35.time.steps.jsonl",
     "lines": 43,
-    "bytes": 5198,
-    "crc32": 2844599336,
-    "sha256": "f5c6419677b428ed415582cd8eef18b0f032a7e0294109c9bb3b6459b336e4b2"
+    "bytes": 5231,
+    "crc32": 569449496,
+    "sha256": "2320a22ac262695d84094484d5e0717dadf7bebbe1b2469c32ac456944526f0f"
    },
    "replies": {
     "file": "st35.time.replies.jsonl",
@@ -914,16 +930,16 @@
    "steps": {
     "file": "ed.inspector.steps.jsonl",
     "lines": 370,
-    "bytes": 51714,
-    "crc32": 4001377615,
-    "sha256": "cf01b43e44ce90ed40bcfda9b04c144127e20db3032e53b284e006054c3f6082"
+    "bytes": 52419,
+    "crc32": 1543764300,
+    "sha256": "61aa51a0ddde44e4ad850c16e7fd3492e210ee6f3d1e678a9011238c1461f257"
    },
    "replies": {
     "file": "ed.inspector.replies.jsonl",
     "lines": 370,
-    "bytes": 516390,
-    "crc32": 2329756572,
-    "sha256": "7b366ef9c366c0328929839c8eb43175f17d28c51aa6dafb7486b61817aaab65"
+    "bytes": 516298,
+    "crc32": 1181213086,
+    "sha256": "b963e0a58399de0877cbe1e7f0c776ee32bfe84219a51d3dd1855a8b0880e18b"
    },
    "refused": [
     114,
@@ -939,7 +955,7 @@
     264,
     272,
     294,
-    299,
+    296,
     301,
     369
    ],
@@ -997,7 +1013,7 @@
      "line": 176,
      "refused": {
       "kind": "NotFound",
-      "message": "prop.set: no layer 99"
+      "message": "prop.set: no layer \"@99\""
      }
     },
     {
@@ -1032,21 +1048,21 @@
      "line": 294,
      "refused": {
       "kind": "CommandFailed",
-      "message": "effect.reorder: no such effect 777"
+      "message": "effect.reorder: no such effect \"@777\""
      }
     },
     {
-     "line": 299,
+     "line": 296,
      "refused": {
-      "kind": "NotFound",
-      "message": "prop.set: no property `effects/#1/blend`"
+      "kind": "CommandFailed",
+      "message": "effect.reorder: no such effect \"@2\""
      }
     },
     {
      "line": 301,
      "refused": {
       "kind": "CommandFailed",
-      "message": "effect.remove: no such effect 777"
+      "message": "effect.remove: no such effect \"@777\""
      }
     },
     {
@@ -1060,20 +1076,20 @@
   },
   {
    "name": "ed.refusals",
-   "about": "The refusals the example's stand-ins of the engine make, each as the engine's command line refuses it, from a fresh engine whose states are counted from its first, so that a refusal naming a state names it as a stand-in counting from its own first does: an undo, a redo and a jump that expect another state than the current one, a jump to a state that is none, a time that is none, a composition and layers that are none, a split of a layer that is none, batches refused at their second and seventh steps, a fill of a media control with a composition, which is no footage with video, and the controls of a layer that holds no instance read and filled.",
+   "about": "The refusals the example's stand-ins of the engine make, each as the engine's command line refuses it, from a fresh engine whose states are counted from its first, so that a refusal naming a state names it as a stand-in counting from its own first does: an undo, a redo and a jump that expect another state than the current one, a jump to a state that is none, a time that is none, a composition and layers that are none, a split and a selection of a layer that is none, batches refused at their second and seventh steps, a fill of a media control with a composition, which is no footage with video, and the controls of a layer that holds no instance read and filled.",
    "steps": {
     "file": "ed.refusals.steps.jsonl",
-    "lines": 30,
-    "bytes": 4596,
-    "crc32": 2646211543,
-    "sha256": "bbd4bc3a86436e86aac6f32b9a84fee6c758c58d490c6c117857f537c694c1e1"
+    "lines": 31,
+    "bytes": 4784,
+    "crc32": 3851121124,
+    "sha256": "f39ef67a9d38b7e2e7b3add8e34a7942734420a426672d5c92cbe41fdbd68d87"
    },
    "replies": {
     "file": "ed.refusals.replies.jsonl",
-    "lines": 30,
-    "bytes": 4316,
-    "crc32": 3774175816,
-    "sha256": "c5f1442c724365ef6b42863fadd80e58a4300e330f979046c34daa358ef2a186"
+    "lines": 31,
+    "bytes": 4510,
+    "crc32": 1911749063,
+    "sha256": "24b6791bc57278a55120f0988ca0a57fd7e3ba065bc7e8c326d1bc6bf02f5011"
    },
    "refused": [
     2,
@@ -1089,9 +1105,10 @@
     16,
     17,
     18,
-    27,
-    29,
-    30
+    19,
+    28,
+    30,
+    31
    ],
    "refusals": [
     {
@@ -1154,53 +1171,60 @@
      "line": 14,
      "refused": {
       "kind": "NotFound",
-      "message": "no layer 28 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
+      "message": "no layer \"@28\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
      }
     },
     {
      "line": 15,
      "refused": {
       "kind": "NotFound",
-      "message": "no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
+      "message": "no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
      }
     },
     {
      "line": 16,
      "refused": {
       "kind": "CommandFailed",
-      "message": "engine.batch: step 7 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"
+      "message": "engine.batch: step 7 (layer.timing): no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"
      }
     },
     {
      "line": 17,
      "refused": {
       "kind": "NotFound",
-      "message": "no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
+      "message": "no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"
      }
     },
     {
      "line": 18,
      "refused": {
       "kind": "CommandFailed",
-      "message": "engine.batch: step 2 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"
+      "message": "engine.batch: step 2 (layer.timing): no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"
      }
     },
     {
-     "line": 27,
+     "line": 19,
+     "refused": {
+      "kind": "NotFound",
+      "message": "no layer \"@999\" (an \"@n\" reference must name the id of a layer of the comp)"
+     }
+    },
+    {
+     "line": 28,
      "refused": {
       "kind": "CommandFailed",
       "message": "essential.set: replacement media must be footage with video"
      }
     },
     {
-     "line": 29,
+     "line": 30,
      "refused": {
       "kind": "CommandFailed",
       "message": "essential.set: the layer is not a precomp with Essential Properties"
      }
     },
     {
-     "line": 30,
+     "line": 31,
      "refused": {
       "kind": "CommandFailed",
       "message": "essential.instance: the layer is not a precomp with Essential Properties"
@@ -1230,14 +1254,18 @@
   },
   {
    "name": "facts2",
-   "about": "The same scene, for what `facts` could not show from the state it left: a layer deleted, undone and redone, an id after an undone creation, the work area, a resolution, a composition that starts late, and a property's uid across an undo, a save and a reopen.",
+   "about": "The same scene, for what `facts` could not show from the state it left: a layer deleted, undone and redone, an id after an undone creation, the work area, a resolution, a composition that starts late, a property's uid across an undo, a save and a reopen, and the reads of a layer by an id it no longer has, which the engine refuses.",
    "steps": {
     "file": "facts2.steps.jsonl",
-    "lines": 155,
-    "bytes": 19176,
-    "crc32": 321956439,
-    "sha256": "f1aab09ecedcfbbe3ae9693d758d7d141798015a3d42c2ab780e5a4c1a80a4e8"
-   }
+    "lines": 158,
+    "bytes": 19507,
+    "crc32": 2076896579,
+    "sha256": "4ccd7b5785049ac5094d65544e270eeee666be76ed4d5de66c12648696a16475"
+   },
+   "refused": [
+    157,
+    158
+   ]
   },
   {
    "name": "b2facts",

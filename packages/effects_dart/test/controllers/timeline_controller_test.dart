@@ -142,7 +142,7 @@ Future<void> expectDragSent(
   await expectMadeBy(sent, (EffectsEngine engine, _) async {
     for (final double amount in amounts) {
       await engine.layer.timing(
-        layers: layers.map(ItemReference.number).toList(),
+        layers: layers.map(ItemReference.id).toList(),
         delta: dragged == Dragged.layers ? amount : null,
         inDelta: dragged == Dragged.inPoint ? amount : null,
         outDelta: dragged == Dragged.outPoint ? amount : null,
@@ -168,10 +168,7 @@ void main() {
       ]);
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.layer.timing(
-          layers: <ItemReference>[
-            ItemReference.number(a),
-            ItemReference.number(b),
-          ],
+          layers: <ItemReference>[ItemReference.id(a), ItemReference.id(b)],
           delta: 1.5,
           comp: ItemReference.number(main_),
         );
@@ -282,7 +279,7 @@ void main() {
         Map<String, Object?> Function(int composition) inComposition,
       ) async {
         await engine.layer.arrange(
-          layers: <ItemReference>[ItemReference.number(c)],
+          layers: <ItemReference>[ItemReference.id(c)],
           to: LayerArrangeTo.back,
           extra: inComposition(main_),
         );

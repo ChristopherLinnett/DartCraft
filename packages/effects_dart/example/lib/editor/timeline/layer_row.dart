@@ -158,7 +158,7 @@ class _LayerRowState extends State<LayerRow> {
     _scope.edit(
       _slice,
       () => _scope.document.engine.layer.select(
-        layers: <ItemReference>[ItemReference.number(widget.layer)],
+        layers: <ItemReference>[ItemReference.id(widget.layer)],
       ),
     ),
   );

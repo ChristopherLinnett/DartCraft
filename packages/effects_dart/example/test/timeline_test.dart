@@ -736,7 +736,7 @@ void main() {
       final VoidCallback stop = countRows(inRows);
       await tester.runAsync(
         () => document.engine.layer.timing(
-          layers: <ItemReference>[ItemReference.number(28)],
+          layers: <ItemReference>[ItemReference.id(28)],
           delta: 1,
         ),
       );
@@ -786,7 +786,7 @@ void main() {
       await show(tester);
       await tester.runAsync(
         () => document.engine.layer.timing(
-          layers: <ItemReference>[ItemReference.number(28)],
+          layers: <ItemReference>[ItemReference.id(28)],
           delta: 1,
         ),
       );
@@ -858,7 +858,7 @@ void main() {
       built.clear();
       await tester.runAsync(
         () => document.engine.layer.timing(
-          layers: <ItemReference>[ItemReference.number(fake.layers.last.id)],
+          layers: <ItemReference>[ItemReference.id(fake.layers.last.id)],
           delta: 1,
         ),
       );
@@ -1151,7 +1151,7 @@ void main() {
       // longer the one on top of the state it began from, so the engine will not undo it.
       await tester.runAsync(
         () => document.engine.layer.timing(
-          layers: <ItemReference>[ItemReference.number(4)],
+          layers: <ItemReference>[ItemReference.id(4)],
           delta: 1,
         ),
       );

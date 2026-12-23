@@ -21,6 +21,10 @@
 //   layer's groups, ids and paths depend on nothing.
 // - `get_property`: nothing: its value is at the playhead of the property's own composition, and
 //   its reply says which time under `time`.
+//
+// The reads of one layer name it by its id alone (`ItemReference.id`), so the engine reads no
+// place or name into it: an id that no layer of the composition has is the engine's refusal, in
+// its own words, which closes the slice that asked.
 
 import 'dart:convert';
 
@@ -28,6 +32,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../generated/engine_command_ids.dart';
 import '../generated/engine_tools.dart';
+import '../generated/item_reference.dart';
 import 'property_values.dart';
 import 'reply_parsers.dart';
 import 'reply_value.dart';
@@ -51,17 +56,6 @@ sealed class DocumentRead<R extends Object> {
   ///
   /// Throws an `InternalErrorException` naming the tool and the field that is not as expected.
   R parse(ReplyValue reply);
-
-  /// Whether [reply] is of another layer than the one the read asked for, which only a read of
-  /// one layer can be.
-  ///
-  /// The engine takes a number that is no layer's id for a layer's place in its composition, from
-  /// the top, so the read of a layer that is gone is answered with whatever layer stands at that
-  /// place, and nothing but the id in the reply says so.
-  ///
-  /// Throws an `InternalErrorException` naming the tool and the field when the reply does not say
-  /// whose it is.
-  bool answersAnotherLayer(ReplyValue reply) => false;
 
   /// The call the read puts in a round's line.
   ToolCall get call => ToolCall(tool, arguments);
@@ -178,16 +172,13 @@ final class ReadLayerProperties extends DocumentRead<LayerPropertiesState> {
   @override
   Map<String, Object?> get arguments => <String, Object?>{
     'comp': comp,
-    'layer': layer,
+    'layer': ItemReference.id(layer),
     'depth': depth,
     'time': ?time,
   };
 
   @override
   LayerPropertiesState parse(ReplyValue reply) => readLayerProperties(reply);
-
-  @override
-  bool answersAnotherLayer(ReplyValue reply) => reply['id'].integer != layer;
 }
 
 /// The read of one property, with its value at the playhead and its keyframes.
@@ -210,15 +201,12 @@ final class ReadProperty extends DocumentRead<PropertyState> {
   @override
   Map<String, Object?> get arguments => <String, Object?>{
     'comp': comp,
-    'layer': layer,
+    'layer': ItemReference.id(layer),
     'path': path,
   };
 
   @override
   PropertyState parse(ReplyValue reply) => readProperty(reply);
-
-  @override
-  bool answersAnotherLayer(ReplyValue reply) => reply['layer'].integer != layer;
 }
 
 /// One read as a round makes it: the read, and the text it was last answered with.
@@ -266,8 +254,8 @@ final class ReadFailed extends ReadOutcome {
   final CraftException failure;
 
   /// Whether the engine answered that what the read asked for is not there: the tool itself
-  /// answered that it failed, or it answered for another layer than the one asked for. For a read
-  /// of something a layer holds, that is the engine saying that the id names it no more.
+  /// answered that it failed. For a read of something a layer holds, that is the engine saying
+  /// that the id names it no more.
   final bool gone;
 }
 
@@ -306,16 +294,7 @@ ReadOutcome _read(DocumentRead<Object> read, String text) {
     } on FormatException catch (error) {
       throw notJson(error, read.tool);
     }
-    final ReplyValue reply = ReplyValue(read.tool, json);
-    if (read.answersAnotherLayer(reply)) {
-      final String words =
-          '`${read.tool}`: the engine answered for another layer than the one asked for';
-      return ReadFailed(
-        InternalErrorException(words, message: words),
-        gone: true,
-      );
-    }
-    return ReadAnswered(text, read.parse(reply));
+    return ReadAnswered(text, read.parse(ReplyValue(read.tool, json)));
   } on CraftException catch (failure) {
     return ReadFailed(failure);
   }

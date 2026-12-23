@@ -68,7 +68,6 @@ get_comp layers[].type required text scene
 get_comp resolution required text scene
 get_comp width required number scene
 get_comp workArea required list scene
-get_layer id required number scene
 get_layer properties required object scene
 get_layer properties.children required list scene
 get_layer properties.children[].effect optional text scene
@@ -133,7 +132,6 @@ get_property keys[].out required text scene
 get_property keys[].time required number scene
 get_property keys[].value required list|null|number scene
 get_property keys[].warning optional text other
-get_property layer required number scene
 get_property time required number scene
 get_property type required text scene
 get_property uid required number scene
@@ -256,165 +254,165 @@ const String recordedCommandsText = r'''
 {"session":"ct.timeline","line":7,"command":"comp.open","params":{"comp":1},"read":false,"text":"{\"comp\":1}"}
 {"session":"ct.timeline","line":8,"command":"time.set","params":{"time":4},"read":false,"text":"{\"display\":\"0:00:04:00\",\"frame\":120,\"time\":4.0}"}
 {"session":"ct.timeline","line":10,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":15,"command":"layer.timing","params":{"layers":[4,28],"delta":1.5,"comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":15,"command":"layer.timing","params":{"layers":["@4","@28"],"delta":1.5,"comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":16,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":21,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":22,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":28,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":33,"command":"layer.timing","params":{"layers":[4],"start":2,"comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":33,"command":"layer.timing","params":{"layers":["@4"],"start":2,"comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":34,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":39,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":40,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":46,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":51,"command":"layer.timing","params":{"layers":[4],"in":1,"out":6,"comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":51,"command":"layer.timing","params":{"layers":["@4"],"in":1,"out":6,"comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":52,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":57,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":58,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":64,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":69,"command":"layer.timing","params":{"layers":[4,28],"inDelta":0.5,"outDelta":-0.5,"comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":69,"command":"layer.timing","params":{"layers":["@4","@28"],"inDelta":0.5,"outDelta":-0.5,"comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":70,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":75,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":76,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":82,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":87,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"edit.splitLayer","params":{"layers":[4,28]}}],"label":"Split Layer"},"read":false,"text":"{\"results\":[{\"comp\":1},[100,124]],\"steps\":2}"}
+{"session":"ct.timeline","line":87,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"edit.splitLayer","params":{"layers":["@4","@28"]}}],"label":"Split Layer"},"read":false,"text":"{\"results\":[{\"comp\":1},[100,124]],\"steps\":2}"}
 {"session":"ct.timeline","line":88,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":93,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Split Layer\"}"}
 {"session":"ct.timeline","line":94,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":100,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":105,"command":"layer.arrange","params":{"layers":[4],"to":"front","index":1,"comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":105,"command":"layer.arrange","params":{"layers":["@4"],"to":"front","index":1,"comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":106,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":111,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Arrange Layers\"}"}
 {"session":"ct.timeline","line":112,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":118,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":123,"command":"layer.arrange","params":{"layers":[52],"to":"front","above":4,"comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":123,"command":"layer.arrange","params":{"layers":["@52"],"to":"front","above":"@4","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":124,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":129,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Arrange Layers\"}"}
 {"session":"ct.timeline","line":130,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":136,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":141,"command":"layer.arrange","params":{"layers":[52],"to":"back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":141,"command":"layer.arrange","params":{"layers":["@52"],"to":"back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":142,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":147,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Arrange Layers\"}"}
 {"session":"ct.timeline","line":148,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":154,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":159,"command":"layer.timing","params":{"layers":[4,28],"delta":0.2,"merge":"drag a move","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":159,"command":"layer.timing","params":{"layers":["@4","@28"],"delta":0.2,"merge":"drag a move","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":160,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":165,"command":"layer.timing","params":{"layers":[4,28],"delta":0.3,"merge":"drag a move","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":165,"command":"layer.timing","params":{"layers":["@4","@28"],"delta":0.3,"merge":"drag a move","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":166,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":171,"command":"layer.timing","params":{"layers":[4,28],"delta":0.23333333333333334,"merge":"drag a move","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":171,"command":"layer.timing","params":{"layers":["@4","@28"],"delta":0.23333333333333334,"merge":"drag a move","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":172,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":177,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":178,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":184,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":189,"command":"layer.timing","params":{"layers":[4],"inDelta":1,"merge":"drag an in point","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":189,"command":"layer.timing","params":{"layers":["@4"],"inDelta":1,"merge":"drag an in point","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":190,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":195,"command":"layer.timing","params":{"layers":[4],"inDelta":1,"merge":"drag an in point","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":195,"command":"layer.timing","params":{"layers":["@4"],"inDelta":1,"merge":"drag an in point","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":196,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":201,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":202,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":208,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":213,"command":"layer.timing","params":{"layers":[4],"outDelta":-1,"merge":"drag an out point","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":213,"command":"layer.timing","params":{"layers":["@4"],"outDelta":-1,"merge":"drag an out point","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":214,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":219,"command":"layer.timing","params":{"layers":[4],"outDelta":-2,"merge":"drag an out point","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":219,"command":"layer.timing","params":{"layers":["@4"],"outDelta":-2,"merge":"drag an out point","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":220,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":225,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":226,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":232,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":237,"command":"layer.timing","params":{"layers":[4],"delta":1,"merge":"cancel a drag","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":237,"command":"layer.timing","params":{"layers":["@4"],"delta":1,"merge":"cancel a drag","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":238,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":243,"command":"edit.undo","params":{"expect":"s16"},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":244,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":250,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":255,"command":"layer.timing","params":{"layers":[999],"delta":1,"comp":1},"read":false,"refused":{"kind":"NotFound","message":"no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"},"text":"no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"}
+{"session":"ct.timeline","line":255,"command":"layer.timing","params":{"layers":["@999"],"delta":1,"comp":1},"read":false,"refused":{"kind":"NotFound","message":"no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"},"text":"no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"}
 {"session":"ct.timeline","line":256,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":262,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":267,"command":"layer.arrange","params":{"layers":[4],"to":"front","above":4,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"layer.arrange: `above` must be a layer that isn't being moved"},"text":"invalid parameters for `layer.arrange`: `above` must be a layer that isn't being moved"}
+{"session":"ct.timeline","line":267,"command":"layer.arrange","params":{"layers":["@4"],"to":"front","above":"@4","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"layer.arrange: `above` must be a layer that isn't being moved"},"text":"invalid parameters for `layer.arrange`: `above` must be a layer that isn't being moved"}
 {"session":"ct.timeline","line":268,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":274,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":279,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"edit.splitLayer","params":{"layers":[999]}}],"label":"Split Layer"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 2 (edit.splitLayer): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"},"text":"step 2 (edit.splitLayer): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"}
+{"session":"ct.timeline","line":279,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"edit.splitLayer","params":{"layers":["@999"]}}],"label":"Split Layer"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 2 (edit.splitLayer): no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"},"text":"step 2 (edit.splitLayer): no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"}
 {"session":"ct.timeline","line":280,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":286,"command":"layer.setSwitch","params":{"layers":[4],"switch":"lock","value":true,"comp":1},"read":false,"text":"true"}
 {"session":"ct.timeline","line":288,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":293,"command":"layer.arrange","params":{"layers":[4],"to":"front","index":1,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"layer.arrange: “A” is locked (Layer ▸ Switches ▸ Unlock All Layers)"},"text":"invalid parameters for `layer.arrange`: “A” is locked (Layer ▸ Switches ▸ Unlock All Layers)"}
+{"session":"ct.timeline","line":293,"command":"layer.arrange","params":{"layers":["@4"],"to":"front","index":1,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"layer.arrange: “A” is locked (Layer ▸ Switches ▸ Unlock All Layers)"},"text":"invalid parameters for `layer.arrange`: “A” is locked (Layer ▸ Switches ▸ Unlock All Layers)"}
 {"session":"ct.timeline","line":294,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":300,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Switch (lock)\"}"}
 {"session":"ct.timeline","line":302,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":307,"command":"edit.splitLayer","params":{"layers":[4]},"read":false,"text":"[100]"}
+{"session":"ct.timeline","line":307,"command":"edit.splitLayer","params":{"layers":["@4"]},"read":false,"text":"[100]"}
 {"session":"ct.timeline","line":308,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":313,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Split Layer\"}"}
 {"session":"ct.timeline","line":314,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":320,"command":"comp.open","params":{"comp":75},"read":false,"text":"{\"comp\":75}"}
 {"session":"ct.timeline","line":321,"command":"time.set","params":{"time":1},"read":false,"text":"{\"display\":\"0:00:01:00\",\"frame\":24,\"time\":1.0}"}
 {"session":"ct.timeline","line":323,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":328,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"edit.splitLayer","params":{"layers":[4]}}],"label":"Split Layer"},"read":false,"text":"{\"results\":[{\"comp\":1},[100]],\"steps\":2}"}
+{"session":"ct.timeline","line":328,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"edit.splitLayer","params":{"layers":["@4"]}}],"label":"Split Layer"},"read":false,"text":"{\"results\":[{\"comp\":1},[100]],\"steps\":2}"}
 {"session":"ct.timeline","line":329,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":334,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Split Layer\"}"}
 {"session":"ct.timeline","line":335,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":341,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":346,"command":"layer.timing","params":{"layers":[4],"inDelta":-1,"merge":"cancel a drag that changed nothing","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":346,"command":"layer.timing","params":{"layers":["@4"],"inDelta":-1,"merge":"cancel a drag that changed nothing","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":347,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":353,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":358,"command":"layer.timing","params":{"layers":[4],"delta":1,"merge":"cancel a drag beside another change","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":358,"command":"layer.timing","params":{"layers":["@4"],"delta":1,"merge":"cancel a drag beside another change","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":359,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":364,"command":"layer.arrange","params":{"layers":[52],"to":"back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":364,"command":"layer.arrange","params":{"layers":["@52"],"to":"back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":365,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":371,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Arrange Layers\"}"}
 {"session":"ct.timeline","line":372,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":374,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":379,"command":"layer.timing","params":{"layers":[4],"inDelta":-1,"merge":"cancel a drag that changed nothing beside another change","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":379,"command":"layer.timing","params":{"layers":["@4"],"inDelta":-1,"merge":"cancel a drag that changed nothing beside another change","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":380,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":385,"command":"layer.arrange","params":{"layers":[52],"to":"back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":385,"command":"layer.arrange","params":{"layers":["@52"],"to":"back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":386,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":391,"command":"edit.undo","params":{"expect":"s1c"},"read":false,"text":"{\"steps\":1,\"undone\":\"Arrange Layers\"}"}
 {"session":"ct.timeline","line":392,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":398,"command":"edit.redo","params":{},"read":false,"text":"{\"redone\":\"Arrange Layers\",\"steps\":1}"}
 {"session":"ct.timeline","line":400,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":405,"command":"layer.timing","params":{"layers":[4],"inDelta":20,"merge":"drag in past the other point and back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":405,"command":"layer.timing","params":{"layers":["@4"],"inDelta":20,"merge":"drag in past the other point and back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":406,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":411,"command":"layer.timing","params":{"layers":[4],"inDelta":-4.966666666666667,"merge":"drag in past the other point and back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":411,"command":"layer.timing","params":{"layers":["@4"],"inDelta":-4.966666666666667,"merge":"drag in past the other point and back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":412,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":417,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":418,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":424,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":429,"command":"layer.timing","params":{"layers":[4],"inDelta":-3,"merge":"drag in past the start and back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":429,"command":"layer.timing","params":{"layers":["@4"],"inDelta":-3,"merge":"drag in past the start and back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":430,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":435,"command":"layer.timing","params":{"layers":[4],"inDelta":2,"merge":"drag in past the start and back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":435,"command":"layer.timing","params":{"layers":["@4"],"inDelta":2,"merge":"drag in past the start and back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":436,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":441,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":442,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":448,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":453,"command":"layer.timing","params":{"layers":[4],"outDelta":-20,"merge":"drag out past the other point and back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":453,"command":"layer.timing","params":{"layers":["@4"],"outDelta":-20,"merge":"drag out past the other point and back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":454,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":459,"command":"layer.timing","params":{"layers":[4],"outDelta":6.966666666666667,"merge":"drag out past the other point and back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":459,"command":"layer.timing","params":{"layers":["@4"],"outDelta":6.966666666666667,"merge":"drag out past the other point and back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":460,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":465,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":466,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":472,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":477,"command":"layer.timing","params":{"layers":[4],"outDelta":3,"merge":"drag out past the end and back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":477,"command":"layer.timing","params":{"layers":["@4"],"outDelta":3,"merge":"drag out past the end and back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":478,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":483,"command":"layer.timing","params":{"layers":[4],"outDelta":-2,"merge":"drag out past the end and back","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":483,"command":"layer.timing","params":{"layers":["@4"],"outDelta":-2,"merge":"drag out past the end and back","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":484,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":489,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":490,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":496,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":501,"command":"layer.timing","params":{"layers":[4],"inDelta":20,"merge":"cancel a trim past a stop","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":501,"command":"layer.timing","params":{"layers":["@4"],"inDelta":20,"merge":"cancel a trim past a stop","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":502,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":507,"command":"layer.timing","params":{"layers":[4],"inDelta":-4.966666666666667,"merge":"cancel a trim past a stop","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":507,"command":"layer.timing","params":{"layers":["@4"],"inDelta":-4.966666666666667,"merge":"cancel a trim past a stop","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":508,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":513,"command":"edit.undo","params":{"expect":"s24"},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":514,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":520,"command":"layer.timing","params":{"layers":[4],"in":2,"comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":521,"command":"layer.timing","params":{"layers":[28],"in":1,"comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":523,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":528,"command":"layer.timing","params":{"layers":[28,4],"inDelta":-1.5,"merge":"drag two layers where one meets its stop first","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":528,"command":"layer.timing","params":{"layers":["@28","@4"],"inDelta":-1.5,"merge":"drag two layers where one meets its stop first","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":529,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":534,"command":"engine.batch","params":{"steps":[{"command":"layer.timing","params":{"layers":[28],"inDelta":2,"merge":"drag two layers where one meets its stop first","comp":1}},{"command":"layer.timing","params":{"layers":[4],"inDelta":2.5,"merge":"drag two layers where one meets its stop first","comp":1}}]},"read":false,"text":"{\"results\":[null,null],\"steps\":2}"}
+{"session":"ct.timeline","line":534,"command":"engine.batch","params":{"steps":[{"command":"layer.timing","params":{"layers":["@28"],"inDelta":2,"merge":"drag two layers where one meets its stop first","comp":1}},{"command":"layer.timing","params":{"layers":["@4"],"inDelta":2.5,"merge":"drag two layers where one meets its stop first","comp":1}}]},"read":false,"text":"{\"results\":[null,null],\"steps\":2}"}
 {"session":"ct.timeline","line":535,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":540,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":541,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":547,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":552,"command":"layer.timing","params":{"layers":[28,4],"inDelta":-1.5,"merge":"cancel a drag of two layers where one meets its stop first","comp":1},"read":false,"text":"null"}
+{"session":"ct.timeline","line":552,"command":"layer.timing","params":{"layers":["@28","@4"],"inDelta":-1.5,"merge":"cancel a drag of two layers where one meets its stop first","comp":1},"read":false,"text":"null"}
 {"session":"ct.timeline","line":553,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.timeline","line":558,"command":"engine.batch","params":{"steps":[{"command":"layer.timing","params":{"layers":[28],"inDelta":2,"merge":"cancel a drag of two layers where one meets its stop first","comp":1}},{"command":"layer.timing","params":{"layers":[4],"inDelta":2.5,"merge":"cancel a drag of two layers where one meets its stop first","comp":1}}]},"read":false,"text":"{\"results\":[null,null],\"steps\":2}"}
+{"session":"ct.timeline","line":558,"command":"engine.batch","params":{"steps":[{"command":"layer.timing","params":{"layers":["@28"],"inDelta":2,"merge":"cancel a drag of two layers where one meets its stop first","comp":1}},{"command":"layer.timing","params":{"layers":["@4"],"inDelta":2.5,"merge":"cancel a drag of two layers where one meets its stop first","comp":1}}]},"read":false,"text":"{\"results\":[null,null],\"steps\":2}"}
 {"session":"ct.timeline","line":559,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.timeline","line":564,"command":"edit.undo","params":{"expect":"s2c"},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ct.timeline","line":565,"command":"jobs.list","params":{},"read":true}
@@ -427,197 +425,197 @@ const String recordedCommandsText = r'''
 {"session":"ct.inspector","line":5,"command":"comp.open","params":{"comp":1},"read":false,"text":"{\"comp\":1}"}
 {"session":"ct.inspector","line":6,"command":"time.set","params":{"time":3},"read":false,"text":"{\"display\":\"0:00:03:00\",\"frame\":90,\"time\":3.0}"}
 {"session":"ct.inspector","line":8,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":15,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":50,"comp":1},"read":false,"text":"50.0"}
+{"session":"ct.inspector","line":15,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":50,"comp":1},"read":false,"text":"50.0"}
 {"session":"ct.inspector","line":16,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":23,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"ct.inspector","line":24,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":32,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":39,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":-5,"comp":1},"read":false,"text":"0.0"}
+{"session":"ct.inspector","line":39,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":-5,"comp":1},"read":false,"text":"0.0"}
 {"session":"ct.inspector","line":40,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":47,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"ct.inspector","line":48,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":56,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":63,"command":"prop.set","params":{"layer":4,"path":"transform/scale","value":50,"comp":1},"read":false,"text":"[50.0,50.0,50.0]"}
+{"session":"ct.inspector","line":63,"command":"prop.set","params":{"layer":"@4","path":"transform/scale","value":50,"comp":1},"read":false,"text":"[50.0,50.0,50.0]"}
 {"session":"ct.inspector","line":64,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":71,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"ct.inspector","line":72,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":80,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":87,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":150,"comp":1},"read":false,"text":"100.0"}
+{"session":"ct.inspector","line":87,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":150,"comp":1},"read":false,"text":"100.0"}
 {"session":"ct.inspector","line":88,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":96,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":103,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":80,"merge":"drag a value","comp":1},"read":false,"text":"80.0"}
+{"session":"ct.inspector","line":103,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":80,"merge":"drag a value","comp":1},"read":false,"text":"80.0"}
 {"session":"ct.inspector","line":104,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":111,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":70,"merge":"drag a value","comp":1},"read":false,"text":"70.0"}
+{"session":"ct.inspector","line":111,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":70,"merge":"drag a value","comp":1},"read":false,"text":"70.0"}
 {"session":"ct.inspector","line":112,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":119,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":60,"merge":"drag a value","comp":1},"read":false,"text":"60.0"}
+{"session":"ct.inspector","line":119,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":60,"merge":"drag a value","comp":1},"read":false,"text":"60.0"}
 {"session":"ct.inspector","line":120,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":127,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"ct.inspector","line":128,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":136,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":143,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":80,"merge":"cancel a drag of a value","comp":1},"read":false,"text":"80.0"}
+{"session":"ct.inspector","line":143,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":80,"merge":"cancel a drag of a value","comp":1},"read":false,"text":"80.0"}
 {"session":"ct.inspector","line":144,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":151,"command":"edit.undo","params":{"expect":"sb"},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"ct.inspector","line":152,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":160,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":167,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":1,"timeBase":"layer","value":10,"comp":1},"read":false,"text":"{\"compTime\":1.0,\"count\":1,\"layerTime\":1.0,\"time\":1.0}"}
+{"session":"ct.inspector","line":167,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":1,"timeBase":"layer","value":10,"comp":1},"read":false,"text":"{\"compTime\":1.0,\"count\":1,\"layerTime\":1.0,\"time\":1.0}"}
 {"session":"ct.inspector","line":168,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":176,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":183,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":3,"timeBase":"comp","value":90,"comp":1},"read":false,"text":"{\"compTime\":3.0,\"count\":2,\"layerTime\":3.0,\"time\":3.0}"}
+{"session":"ct.inspector","line":183,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":3,"timeBase":"comp","value":90,"comp":1},"read":false,"text":"{\"compTime\":3.0,\"count\":2,\"layerTime\":3.0,\"time\":3.0}"}
 {"session":"ct.inspector","line":184,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":192,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":199,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":5.01,"timeBase":"layer","value":20,"comp":1},"read":false,"text":"{\"compTime\":5.0,\"count\":3,\"layerTime\":5.0,\"time\":5.0}"}
+{"session":"ct.inspector","line":199,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":5.01,"timeBase":"layer","value":20,"comp":1},"read":false,"text":"{\"compTime\":5.0,\"count\":3,\"layerTime\":5.0,\"time\":5.0}"}
 {"session":"ct.inspector","line":200,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":207,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Add Keyframe\"}"}
 {"session":"ct.inspector","line":208,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":216,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":223,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":2,"timeBase":"layer","comp":1},"read":false,"text":"{\"compTime\":2.0,\"count\":3,\"layerTime\":2.0,\"time\":2.0}"}
+{"session":"ct.inspector","line":223,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":2,"timeBase":"layer","comp":1},"read":false,"text":"{\"compTime\":2.0,\"count\":3,\"layerTime\":2.0,\"time\":2.0}"}
 {"session":"ct.inspector","line":224,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":231,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Add Keyframe\"}"}
 {"session":"ct.inspector","line":232,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":240,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":247,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":-1,"timeBase":"layer","value":5,"comp":1},"read":false,"text":"{\"compTime\":-1.0,\"count\":3,\"layerTime\":-1.0,\"time\":-1.0,\"warning\":\"Keyframe at comp time -1 s is outside the layer's active range [0 s, 10 s).\"}"}
+{"session":"ct.inspector","line":247,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":-1,"timeBase":"layer","value":5,"comp":1},"read":false,"text":"{\"compTime\":-1.0,\"count\":3,\"layerTime\":-1.0,\"time\":-1.0,\"warning\":\"Keyframe at comp time -1 s is outside the layer's active range [0 s, 10 s).\"}"}
 {"session":"ct.inspector","line":248,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":255,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Add Keyframe\"}"}
 {"session":"ct.inspector","line":256,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":264,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":271,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":2,"value":30,"comp":1},"read":false,"text":"3"}
+{"session":"ct.inspector","line":271,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":2,"value":30,"comp":1},"read":false,"text":"3"}
 {"session":"ct.inspector","line":272,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":279,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Add Keyframe\"}"}
 {"session":"ct.inspector","line":280,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":288,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":295,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":45,"comp":1},"read":false,"text":"45.0"}
+{"session":"ct.inspector","line":295,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":45,"comp":1},"read":false,"text":"45.0"}
 {"session":"ct.inspector","line":296,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":303,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"ct.inspector","line":304,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":312,"command":"time.set","params":{"time":2},"read":false,"text":"{\"display\":\"0:00:02:00\",\"frame\":60,\"time\":2.0}"}
 {"session":"ct.inspector","line":314,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":321,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":77,"comp":1},"read":false,"text":"77.0"}
+{"session":"ct.inspector","line":321,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":77,"comp":1},"read":false,"text":"77.0"}
 {"session":"ct.inspector","line":322,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":329,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"ct.inspector","line":330,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":338,"command":"time.set","params":{"time":3},"read":false,"text":"{\"display\":\"0:00:03:00\",\"frame\":90,\"time\":3.0}"}
 {"session":"ct.inspector","line":340,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":347,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":3,"newTime":6,"timeBase":"layer","comp":1},"read":false,"text":"{\"compTime\":6.0,\"layerTime\":6.0,\"time\":6.0}"}
+{"session":"ct.inspector","line":347,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":3,"newTime":6,"timeBase":"layer","comp":1},"read":false,"text":"{\"compTime\":6.0,\"layerTime\":6.0,\"time\":6.0}"}
 {"session":"ct.inspector","line":348,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":355,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Edit Keyframe\"}"}
 {"session":"ct.inspector","line":356,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":364,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":371,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":1,"newTime":-1,"timeBase":"layer","comp":1},"read":false,"text":"{\"compTime\":-1.0,\"layerTime\":-1.0,\"time\":-1.0,\"warning\":\"Keyframe at comp time -1 s is outside the layer's active range [0 s, 10 s).\"}"}
+{"session":"ct.inspector","line":371,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":1,"newTime":-1,"timeBase":"layer","comp":1},"read":false,"text":"{\"compTime\":-1.0,\"layerTime\":-1.0,\"time\":-1.0,\"warning\":\"Keyframe at comp time -1 s is outside the layer's active range [0 s, 10 s).\"}"}
 {"session":"ct.inspector","line":372,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":379,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Edit Keyframe\"}"}
 {"session":"ct.inspector","line":380,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":388,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":395,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":1,"newTime":-2,"timeBase":"layer","merge":"drag out of the shown time","comp":1},"read":false,"text":"{\"compTime\":-2.0,\"layerTime\":-2.0,\"time\":-2.0,\"warning\":\"Keyframe at comp time -2 s is outside the layer's active range [0 s, 10 s).\"}"}
+{"session":"ct.inspector","line":395,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":1,"newTime":-2,"timeBase":"layer","merge":"drag out of the shown time","comp":1},"read":false,"text":"{\"compTime\":-2.0,\"layerTime\":-2.0,\"time\":-2.0,\"warning\":\"Keyframe at comp time -2 s is outside the layer's active range [0 s, 10 s).\"}"}
 {"session":"ct.inspector","line":396,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":403,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Edit Keyframe\"}"}
 {"session":"ct.inspector","line":404,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":412,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":419,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":1,"newTime":-2,"timeBase":"layer","merge":"drag out and back","comp":1},"read":false,"text":"{\"compTime\":-2.0,\"layerTime\":-2.0,\"time\":-2.0,\"warning\":\"Keyframe at comp time -2 s is outside the layer's active range [0 s, 10 s).\"}"}
+{"session":"ct.inspector","line":419,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":1,"newTime":-2,"timeBase":"layer","merge":"drag out and back","comp":1},"read":false,"text":"{\"compTime\":-2.0,\"layerTime\":-2.0,\"time\":-2.0,\"warning\":\"Keyframe at comp time -2 s is outside the layer's active range [0 s, 10 s).\"}"}
 {"session":"ct.inspector","line":420,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":427,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":-2,"newTime":2,"timeBase":"layer","merge":"drag out and back","comp":1},"read":false,"text":"{\"compTime\":2.0,\"layerTime\":2.0,\"time\":2.0}"}
+{"session":"ct.inspector","line":427,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":-2,"newTime":2,"timeBase":"layer","merge":"drag out and back","comp":1},"read":false,"text":"{\"compTime\":2.0,\"layerTime\":2.0,\"time\":2.0}"}
 {"session":"ct.inspector","line":428,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":435,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Edit Keyframe\"}"}
 {"session":"ct.inspector","line":436,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":444,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":451,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":3,"newTime":0.5,"timeBase":"layer","comp":1},"read":false,"text":"{\"compTime\":1.0000000000039369,\"layerTime\":1.0000000000039369,\"time\":1.0000000000039369}"}
+{"session":"ct.inspector","line":451,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":3,"newTime":0.5,"timeBase":"layer","comp":1},"read":false,"text":"{\"compTime\":1.0000000000039369,\"layerTime\":1.0000000000039369,\"time\":1.0000000000039369}"}
 {"session":"ct.inspector","line":452,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":459,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Edit Keyframe\"}"}
 {"session":"ct.inspector","line":460,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":468,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":475,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":3,"newTime":3.5,"timeBase":"layer","merge":"drag a keyframe","comp":1},"read":false,"text":"{\"compTime\":3.5,\"layerTime\":3.5,\"time\":3.5}"}
+{"session":"ct.inspector","line":475,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":3,"newTime":3.5,"timeBase":"layer","merge":"drag a keyframe","comp":1},"read":false,"text":"{\"compTime\":3.5,\"layerTime\":3.5,\"time\":3.5}"}
 {"session":"ct.inspector","line":476,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":483,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":3.5,"newTime":4.02,"timeBase":"layer","merge":"drag a keyframe","comp":1},"read":false,"text":"{\"compTime\":4.033333333333333,\"layerTime\":4.033333333333333,\"time\":4.033333333333333}"}
+{"session":"ct.inspector","line":483,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":3.5,"newTime":4.02,"timeBase":"layer","merge":"drag a keyframe","comp":1},"read":false,"text":"{\"compTime\":4.033333333333333,\"layerTime\":4.033333333333333,\"time\":4.033333333333333}"}
 {"session":"ct.inspector","line":484,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":491,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":4.033333333333333,"newTime":4.5,"timeBase":"layer","merge":"drag a keyframe","comp":1},"read":false,"text":"{\"compTime\":4.5,\"layerTime\":4.5,\"time\":4.5}"}
+{"session":"ct.inspector","line":491,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":4.033333333333333,"newTime":4.5,"timeBase":"layer","merge":"drag a keyframe","comp":1},"read":false,"text":"{\"compTime\":4.5,\"layerTime\":4.5,\"time\":4.5}"}
 {"session":"ct.inspector","line":492,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":499,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Edit Keyframe\"}"}
 {"session":"ct.inspector","line":500,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":508,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":515,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/opacity","time":3}],"timeBase":"layer"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":3.0,\"layer\":4,\"layerTime\":3.0,\"prop\":15,\"time\":3.0}]},1],\"steps\":3}"}
+{"session":"ct.inspector","line":515,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":3}],"timeBase":"layer"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":3.0,\"layer\":4,\"layerTime\":3.0,\"prop\":15,\"time\":3.0}]},1],\"steps\":3}"}
 {"session":"ct.inspector","line":516,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":523,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Delete Keyframes\"}"}
 {"session":"ct.inspector","line":524,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":532,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":539,"command":"prop.set","params":{"layer":4,"path":"transform/nope","value":1,"comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.set: no property `transform/nope`"},"text":"invalid parameters for `prop.set`: no property `transform/nope`"}
+{"session":"ct.inspector","line":539,"command":"prop.set","params":{"layer":"@4","path":"transform/nope","value":1,"comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.set: no property `transform/nope`"},"text":"invalid parameters for `prop.set`: no property `transform/nope`"}
 {"session":"ct.inspector","line":540,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":548,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":555,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":"abc","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use \"abc\" for a scalar property"},"text":"invalid parameters for `prop.set`: can't use \"abc\" for a scalar property"}
+{"session":"ct.inspector","line":555,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":"abc","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use \"abc\" for a scalar property"},"text":"invalid parameters for `prop.set`: can't use \"abc\" for a scalar property"}
 {"session":"ct.inspector","line":556,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":564,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":571,"command":"keys.set","params":{"layer":4,"path":"transform/rotation","time":1,"newTime":2,"timeBase":"layer","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"keys.set: the property has no keyframes"},"text":"invalid parameters for `keys.set`: the property has no keyframes"}
+{"session":"ct.inspector","line":571,"command":"keys.set","params":{"layer":"@4","path":"transform/rotation","time":1,"newTime":2,"timeBase":"layer","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"keys.set: the property has no keyframes"},"text":"invalid parameters for `keys.set`: the property has no keyframes"}
 {"session":"ct.inspector","line":572,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":580,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":587,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/rotation","time":1}],"timeBase":"layer"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 2 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"},"text":"step 2 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"}
+{"session":"ct.inspector","line":587,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/rotation","time":1}],"timeBase":"layer"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 2 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"},"text":"step 2 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"}
 {"session":"ct.inspector","line":588,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":596,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":603,"command":"prop.addKey","params":{"layer":4,"path":"transform/nope","time":1,"timeBase":"layer","comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.addKey: no property `transform/nope`"},"text":"invalid parameters for `prop.addKey`: no property `transform/nope`"}
+{"session":"ct.inspector","line":603,"command":"prop.addKey","params":{"layer":"@4","path":"transform/nope","time":1,"timeBase":"layer","comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.addKey: no property `transform/nope`"},"text":"invalid parameters for `prop.addKey`: no property `transform/nope`"}
 {"session":"ct.inspector","line":604,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":612,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":617,"command":"effect.apply","params":{"effect":"Gaussian Blur","layers":[4],"comp":1},"read":false,"text":"{\"effect\":\"ec.blur.gaussian\",\"effects\":[52],\"paths\":[\"effects/#1\"]}"}
+{"session":"ct.inspector","line":617,"command":"effect.apply","params":{"effect":"Gaussian Blur","layers":["@4"],"comp":1},"read":false,"text":"{\"effect\":\"ec.blur.gaussian\",\"effects\":[52],\"paths\":[\"effects/#1\"]}"}
 {"session":"ct.inspector","line":618,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":624,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":629,"command":"effect.apply","params":{"effect":"ec.color.tint","layers":[4],"comp":1},"read":false,"text":"{\"effect\":\"ec.color.tint\",\"effects\":[56],\"paths\":[\"effects/#2\"]}"}
+{"session":"ct.inspector","line":629,"command":"effect.apply","params":{"effect":"ec.color.tint","layers":["@4"],"comp":1},"read":false,"text":"{\"effect\":\"ec.color.tint\",\"effects\":[56],\"paths\":[\"effects/#2\"]}"}
 {"session":"ct.inspector","line":630,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":636,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":641,"command":"effect.apply","params":{"effect":"Invert","layers":[4],"comp":1},"read":false,"text":"{\"effect\":\"ec.channel.invert\",\"effects\":[60],\"paths\":[\"effects/#3\"]}"}
+{"session":"ct.inspector","line":641,"command":"effect.apply","params":{"effect":"Invert","layers":["@4"],"comp":1},"read":false,"text":"{\"effect\":\"ec.channel.invert\",\"effects\":[60],\"paths\":[\"effects/#3\"]}"}
 {"session":"ct.inspector","line":642,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":647,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Apply Invert\"}"}
 {"session":"ct.inspector","line":648,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":654,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":659,"command":"effect.reorder","params":{"layer":4,"effect":56,"index":1,"comp":1},"read":false,"text":"null"}
+{"session":"ct.inspector","line":659,"command":"effect.reorder","params":{"layer":"@4","effect":"@56","index":1,"comp":1},"read":false,"text":"null"}
 {"session":"ct.inspector","line":660,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":665,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Reorder Effect\"}"}
 {"session":"ct.inspector","line":666,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":672,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":677,"command":"effect.remove","params":{"layer":4,"effect":52,"comp":1},"read":false,"text":"1"}
+{"session":"ct.inspector","line":677,"command":"effect.remove","params":{"layer":"@4","effect":"@52","comp":1},"read":false,"text":"1"}
 {"session":"ct.inspector","line":678,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":683,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Remove Effect\"}"}
 {"session":"ct.inspector","line":684,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":690,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":695,"command":"effect.apply","params":{"effect":"No Such Effect","layers":[4],"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.apply: unknown effect `No Such Effect`"},"text":"invalid parameters for `effect.apply`: unknown effect `No Such Effect`"}
+{"session":"ct.inspector","line":695,"command":"effect.apply","params":{"effect":"No Such Effect","layers":["@4"],"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.apply: unknown effect `No Such Effect`"},"text":"invalid parameters for `effect.apply`: unknown effect `No Such Effect`"}
 {"session":"ct.inspector","line":696,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":702,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":707,"command":"effect.remove","params":{"layer":4,"effect":999,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.remove: no such effect 999"},"text":"invalid parameters for `effect.remove`: no such effect 999"}
+{"session":"ct.inspector","line":707,"command":"effect.remove","params":{"layer":"@4","effect":"@999","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.remove: no such effect \"@999\""},"text":"invalid parameters for `effect.remove`: no such effect \"@999\""}
 {"session":"ct.inspector","line":708,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":714,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":719,"command":"effect.reorder","params":{"layer":4,"effect":999,"index":1,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.reorder: no such effect 999"},"text":"invalid parameters for `effect.reorder`: no such effect 999"}
+{"session":"ct.inspector","line":719,"command":"effect.reorder","params":{"layer":"@4","effect":"@999","index":1,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.reorder: no such effect \"@999\""},"text":"invalid parameters for `effect.reorder`: no such effect \"@999\""}
 {"session":"ct.inspector","line":720,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":726,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":733,"command":"prop.setExpression","params":{"layer":4,"path":"transform/rotation","expression":"time * 10 + 5","comp":1},"read":false,"text":"\"time * 10 + 5\""}
+{"session":"ct.inspector","line":733,"command":"prop.setExpression","params":{"layer":"@4","path":"transform/rotation","expression":"time * 10 + 5","comp":1},"read":false,"text":"\"time * 10 + 5\""}
 {"session":"ct.inspector","line":734,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":742,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":749,"command":"prop.setExpression","params":{"layer":4,"path":"transform/rotation","enabled":false,"comp":1},"read":false,"text":"\"time * 10 + 5\""}
+{"session":"ct.inspector","line":749,"command":"prop.setExpression","params":{"layer":"@4","path":"transform/rotation","enabled":false,"comp":1},"read":false,"text":"\"time * 10 + 5\""}
 {"session":"ct.inspector","line":750,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":757,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Expression\"}"}
 {"session":"ct.inspector","line":758,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":766,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":773,"command":"prop.setExpression","params":{"layer":4,"path":"transform/rotation","expression":"","comp":1},"read":false,"text":"null"}
+{"session":"ct.inspector","line":773,"command":"prop.setExpression","params":{"layer":"@4","path":"transform/rotation","expression":"","comp":1},"read":false,"text":"null"}
 {"session":"ct.inspector","line":774,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":781,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Expression\"}"}
 {"session":"ct.inspector","line":782,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":790,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":797,"command":"prop.setExpression","params":{"layer":4,"path":"transform/rotation","expression":"nothingCalledThis + 1","comp":1},"read":false,"text":"\"nothingCalledThis + 1\""}
+{"session":"ct.inspector","line":797,"command":"prop.setExpression","params":{"layer":"@4","path":"transform/rotation","expression":"nothingCalledThis + 1","comp":1},"read":false,"text":"\"nothingCalledThis + 1\""}
 {"session":"ct.inspector","line":798,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":805,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Expression\"}"}
 {"session":"ct.inspector","line":806,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":814,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":821,"command":"prop.setExpression","params":{"layer":4,"path":"transform/scale","expression":"this is ( not javascript","comp":1},"read":false,"text":"{\"error\":\"Error at line 1: SyntaxError: expected token ';', got 'is' in expression statement\",\"expression\":\"this is ( not javascript\"}"}
+{"session":"ct.inspector","line":821,"command":"prop.setExpression","params":{"layer":"@4","path":"transform/scale","expression":"this is ( not javascript","comp":1},"read":false,"text":"{\"error\":\"Error at line 1: SyntaxError: expected token ';', got 'is' in expression statement\",\"expression\":\"this is ( not javascript\"}"}
 {"session":"ct.inspector","line":822,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":829,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Expression\"}"}
 {"session":"ct.inspector","line":830,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":838,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":845,"command":"prop.setExpression","params":{"layer":4,"path":"transform/scale","enabled":true,"comp":1},"read":false,"text":"\"transform.scale\""}
+{"session":"ct.inspector","line":845,"command":"prop.setExpression","params":{"layer":"@4","path":"transform/scale","enabled":true,"comp":1},"read":false,"text":"\"transform.scale\""}
 {"session":"ct.inspector","line":846,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":853,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Expression\"}"}
 {"session":"ct.inspector","line":854,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":862,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":869,"command":"prop.setExpression","params":{"layer":4,"path":"transform/scale","enabled":false,"comp":1},"read":false,"text":"null"}
+{"session":"ct.inspector","line":869,"command":"prop.setExpression","params":{"layer":"@4","path":"transform/scale","enabled":false,"comp":1},"read":false,"text":"null"}
 {"session":"ct.inspector","line":870,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":878,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":885,"command":"prop.setExpression","params":{"layer":4,"path":"transform/nope","expression":"1","comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.setExpression: no property `transform/nope`"},"text":"invalid parameters for `prop.setExpression`: no property `transform/nope`"}
+{"session":"ct.inspector","line":885,"command":"prop.setExpression","params":{"layer":"@4","path":"transform/nope","expression":"1","comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.setExpression: no property `transform/nope`"},"text":"invalid parameters for `prop.setExpression`: no property `transform/nope`"}
 {"session":"ct.inspector","line":886,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":894,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":901,"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/opacity","time":3}],"timeBase":"layer"},"read":false,"text":"{\"count\":1,\"keys\":[{\"compTime\":3.0,\"layer\":4,\"layerTime\":3.0,\"prop\":15,\"time\":3.0}]}"}
+{"session":"ct.inspector","line":901,"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":3}],"timeBase":"layer"},"read":false,"text":"{\"count\":1,\"keys\":[{\"compTime\":3.0,\"layer\":4,\"layerTime\":3.0,\"prop\":15,\"time\":3.0}]}"}
 {"session":"ct.inspector","line":902,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":909,"command":"keys.delete","params":{},"read":false,"text":"1"}
 {"session":"ct.inspector","line":910,"command":"jobs.list","params":{},"read":true}
@@ -625,40 +623,40 @@ const String recordedCommandsText = r'''
 {"session":"ct.inspector","line":918,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":926,"command":"comp.open","params":{"comp":27},"read":false,"text":"{\"comp\":27}"}
 {"session":"ct.inspector","line":928,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":935,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/opacity","time":1}],"timeBase":"layer"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":1.0,\"layer\":4,\"layerTime\":1.0,\"prop\":15,\"time\":1.0}]},1],\"steps\":3}"}
+{"session":"ct.inspector","line":935,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":1}],"timeBase":"layer"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":1.0,\"layer\":4,\"layerTime\":1.0,\"prop\":15,\"time\":1.0}]},1],\"steps\":3}"}
 {"session":"ct.inspector","line":936,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":943,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Delete Keyframes\"}"}
 {"session":"ct.inspector","line":944,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":952,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":959,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":90,"merge":"cancel a drag of a value that changed nothing","comp":1},"read":false,"text":"90.0"}
+{"session":"ct.inspector","line":959,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":90,"merge":"cancel a drag of a value that changed nothing","comp":1},"read":false,"text":"90.0"}
 {"session":"ct.inspector","line":960,"command":"jobs.list","params":{},"read":true}
 {"session":"ct.inspector","line":968,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":975,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":80,"merge":"cancel a drag of a value beside another change","comp":1},"read":false,"text":"80.0"}
+{"session":"ct.inspector","line":975,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":80,"merge":"cancel a drag of a value beside another change","comp":1},"read":false,"text":"80.0"}
 {"session":"ct.inspector","line":976,"command":"jobs.list","params":{},"read":true}
-{"session":"ct.inspector","line":983,"command":"prop.set","params":{"layer":4,"path":"transform/scale","value":50,"comp":1},"read":false,"text":"[50.0,50.0,50.0]"}
+{"session":"ct.inspector","line":983,"command":"prop.set","params":{"layer":"@4","path":"transform/scale","value":50,"comp":1},"read":false,"text":"[50.0,50.0,50.0]"}
 {"session":"ct.inspector","line":984,"command":"jobs.list","params":{},"read":true}
 {"session":"gen3.inspector","line":1,"command":"comp.new","params":{"name":"Main","width":640,"height":360,"frameRate":30,"duration":10},"read":false,"text":"{\"comp\":1}"}
 {"session":"gen3.inspector","line":2,"command":"layer.newSolid","params":{"name":"A","color":"#ff0000"},"read":false,"text":"{\"layer\":4}"}
 {"session":"gen3.inspector","line":3,"command":"layer.newSolid","params":{"name":"B","color":"#00ff00"},"read":false,"text":"{\"layer\":28}"}
 {"session":"gen3.inspector","line":4,"command":"effect.apply","params":{"effect":"Set Matte","layers":[28],"comp":1},"read":false,"text":"{\"effect\":\"ec.channel.setmatte\",\"effects\":[51],\"paths\":[\"effects/#1\"]}"}
 {"session":"gen3.inspector","line":6,"command":"jobs.list","params":{},"read":true}
-{"session":"gen3.inspector","line":11,"command":"prop.set","params":{"layer":28,"path":"effects/#1/takeMatteFromLayer","value":4,"comp":1},"read":false,"text":"4"}
+{"session":"gen3.inspector","line":11,"command":"prop.set","params":{"layer":"@28","path":"effects/#1/takeMatteFromLayer","value":4,"comp":1},"read":false,"text":"4"}
 {"session":"gen3.inspector","line":12,"command":"jobs.list","params":{},"read":true}
 {"session":"gen3.inspector","line":18,"command":"jobs.list","params":{},"read":true}
-{"session":"gen3.inspector","line":23,"command":"prop.set","params":{"layer":28,"path":"effects/#1/takeMatteFromLayer","value":null,"comp":1},"read":false,"text":"null"}
+{"session":"gen3.inspector","line":23,"command":"prop.set","params":{"layer":"@28","path":"effects/#1/takeMatteFromLayer","value":null,"comp":1},"read":false,"text":"null"}
 {"session":"gen3.inspector","line":24,"command":"jobs.list","params":{},"read":true}
 {"session":"gen3.inspector","line":29,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"gen3.inspector","line":30,"command":"jobs.list","params":{},"read":true}
 {"session":"gen3.inspector","line":36,"command":"jobs.list","params":{},"read":true}
-{"session":"gen3.inspector","line":41,"command":"prop.set","params":{"layer":28,"path":"effects/#1/takeMatteFromLayer","value":null,"merge":"drag to none","comp":1},"read":false,"text":"null"}
+{"session":"gen3.inspector","line":41,"command":"prop.set","params":{"layer":"@28","path":"effects/#1/takeMatteFromLayer","value":null,"merge":"drag to none","comp":1},"read":false,"text":"null"}
 {"session":"gen3.inspector","line":42,"command":"jobs.list","params":{},"read":true}
 {"session":"gen3.inspector","line":47,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"gen3.inspector","line":48,"command":"jobs.list","params":{},"read":true}
 {"session":"gen3.inspector","line":54,"command":"jobs.list","params":{},"read":true}
-{"session":"gen3.inspector","line":59,"command":"prop.set","params":{"layer":28,"path":"transform/opacity","value":null,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use null for a scalar property"},"text":"invalid parameters for `prop.set`: can't use null for a scalar property"}
+{"session":"gen3.inspector","line":59,"command":"prop.set","params":{"layer":"@28","path":"transform/opacity","value":null,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use null for a scalar property"},"text":"invalid parameters for `prop.set`: can't use null for a scalar property"}
 {"session":"gen3.inspector","line":60,"command":"jobs.list","params":{},"read":true}
 {"session":"gen3.inspector","line":66,"command":"jobs.list","params":{},"read":true}
-{"session":"gen3.inspector","line":71,"command":"prop.addKey","params":{"layer":28,"path":"effects/#1/takeMatteFromLayer","time":0,"timeBase":"layer","value":null,"comp":1},"read":false,"text":"{\"compTime\":0.0,\"count\":1,\"layerTime\":0.0,\"time\":0.0}"}
+{"session":"gen3.inspector","line":71,"command":"prop.addKey","params":{"layer":"@28","path":"effects/#1/takeMatteFromLayer","time":0,"timeBase":"layer","value":null,"comp":1},"read":false,"text":"{\"compTime\":0.0,\"count\":1,\"layerTime\":0.0,\"time\":0.0}"}
 {"session":"gen3.inspector","line":72,"command":"jobs.list","params":{},"read":true}
 {"session":"gen3.inspector","line":77,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Add Keyframe\"}"}
 {"session":"gen3.inspector","line":78,"command":"jobs.list","params":{},"read":true}
@@ -778,81 +776,81 @@ const String recordedCommandsText = r'''
 {"session":"ed.inspector","line":113,"command":"effect.list","params":{"filter":"invert"},"read":false,"text":"[{\"category\":\"Channel\",\"float\":true,\"gpu\":true,\"id\":\"ec.channel.invert\",\"name\":\"Invert\",\"params\":[{\"default\":0,\"id\":\"channel\",\"name\":\"Channel\",\"options\":[{\"label\":\"RGB\",\"value\":0},{\"label\":\"Red\",\"value\":1},{\"label\":\"Green\",\"value\":2},{\"label\":\"Blue\",\"value\":3},{\"label\":\"HLS\",\"value\":4},{\"label\":\"Hue\",\"value\":5},{\"label\":\"Lightness\",\"value\":6},{\"label\":\"Saturation\",\"value\":7},{\"label\":\"YIQ\",\"value\":8},{\"label\":\"Luminance\",\"value\":9},{\"label\":\"In Phase Chrominance\",\"value\":10},{\"label\":\"Quadrature Chrominance\",\"value\":11},{\"label\":\"Alpha\",\"value\":12}],\"type\":\"enum\"},{\"decimals\":0,\"default\":0.0,\"id\":\"blend\",\"max\":100.0,\"min\":0.0,\"name\":\"Blend With Original\",\"sliderMax\":100.0,\"sliderMin\":0.0,\"type\":\"scalar\"}]}]"}
 {"session":"ed.inspector","line":114,"command":"edit.undo","params":{},"read":false,"refused":{"kind":"CommandFailed","message":"edit.undo: command `edit.undo` is not available right now: nothing to undo"},"text":"command `edit.undo` is not available right now: nothing to undo"}
 {"session":"ed.inspector","line":119,"command":"edit.redo","params":{},"read":false,"refused":{"kind":"CommandFailed","message":"edit.redo: command `edit.redo` is not available right now: nothing to redo"},"text":"command `edit.redo` is not available right now: nothing to redo"}
-{"session":"ed.inspector","line":121,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":80,"comp":1},"read":false,"text":"80.0"}
-{"session":"ed.inspector","line":124,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":80,"comp":1},"read":false,"text":"80.0"}
-{"session":"ed.inspector","line":126,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":250,"comp":1},"read":false,"text":"100.0"}
-{"session":"ed.inspector","line":129,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":"abc","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use \"abc\" for a scalar property"},"text":"invalid parameters for `prop.set`: can't use \"abc\" for a scalar property"}
-{"session":"ed.inspector","line":131,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":50,"comp":1,"merge":"a"},"read":false,"text":"50.0"}
-{"session":"ed.inspector","line":134,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":40,"comp":1,"merge":"a"},"read":false,"text":"40.0"}
-{"session":"ed.inspector","line":137,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":40,"comp":1,"merge":"a"},"read":false,"text":"40.0"}
-{"session":"ed.inspector","line":139,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":"q","comp":1,"merge":"a"},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use \"q\" for a scalar property"},"text":"invalid parameters for `prop.set`: can't use \"q\" for a scalar property"}
-{"session":"ed.inspector","line":141,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":40,"comp":1},"read":false,"text":"40.0"}
-{"session":"ed.inspector","line":143,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":30,"comp":1,"merge":"a"},"read":false,"text":"30.0"}
+{"session":"ed.inspector","line":121,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":80,"comp":1},"read":false,"text":"80.0"}
+{"session":"ed.inspector","line":124,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":80,"comp":1},"read":false,"text":"80.0"}
+{"session":"ed.inspector","line":126,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":250,"comp":1},"read":false,"text":"100.0"}
+{"session":"ed.inspector","line":129,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":"abc","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use \"abc\" for a scalar property"},"text":"invalid parameters for `prop.set`: can't use \"abc\" for a scalar property"}
+{"session":"ed.inspector","line":131,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":50,"comp":1,"merge":"a"},"read":false,"text":"50.0"}
+{"session":"ed.inspector","line":134,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":40,"comp":1,"merge":"a"},"read":false,"text":"40.0"}
+{"session":"ed.inspector","line":137,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":40,"comp":1,"merge":"a"},"read":false,"text":"40.0"}
+{"session":"ed.inspector","line":139,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":"q","comp":1,"merge":"a"},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use \"q\" for a scalar property"},"text":"invalid parameters for `prop.set`: can't use \"q\" for a scalar property"}
+{"session":"ed.inspector","line":141,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":40,"comp":1},"read":false,"text":"40.0"}
+{"session":"ed.inspector","line":143,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":30,"comp":1,"merge":"a"},"read":false,"text":"30.0"}
 {"session":"ed.inspector","line":146,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
-{"session":"ed.inspector","line":149,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":20,"comp":1,"merge":"a"},"read":false,"text":"20.0"}
+{"session":"ed.inspector","line":149,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":20,"comp":1,"merge":"a"},"read":false,"text":"20.0"}
 {"session":"ed.inspector","line":152,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"ed.inspector","line":155,"command":"edit.redo","params":{},"read":false,"text":"{\"redone\":\"Change Property\",\"steps\":1}"}
-{"session":"ed.inspector","line":158,"command":"prop.set","params":{"layer":4,"path":"transform/opacity","value":10,"comp":1,"merge":"a"},"read":false,"text":"10.0"}
+{"session":"ed.inspector","line":158,"command":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":10,"comp":1,"merge":"a"},"read":false,"text":"10.0"}
 {"session":"ed.inspector","line":161,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
-{"session":"ed.inspector","line":164,"command":"prop.set","params":{"layer":4,"path":"transform/position","value":[5,6],"comp":1},"read":false,"text":"[5.0,6.0,0.0]"}
-{"session":"ed.inspector","line":167,"command":"prop.set","params":{"layer":4,"path":"transform/position","value":[1,2,3,4],"comp":1},"read":false,"text":"[1.0,2.0,3.0]"}
-{"session":"ed.inspector","line":170,"command":"prop.set","params":{"layer":4,"path":"transform/position","value":["left",2,3],"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use [\"left\",2,3] for a vec3 property"},"text":"invalid parameters for `prop.set`: can't use [\"left\",2,3] for a vec3 property"}
-{"session":"ed.inspector","line":172,"command":"prop.set","params":{"layer":4,"path":"transform/position","value":"x","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use \"x\" for a vec3 property"},"text":"invalid parameters for `prop.set`: can't use \"x\" for a vec3 property"}
-{"session":"ed.inspector","line":174,"command":"prop.set","params":{"layer":4,"path":"transform/none","value":1,"comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.set: no property `transform/none`"},"text":"invalid parameters for `prop.set`: no property `transform/none`"}
-{"session":"ed.inspector","line":176,"command":"prop.set","params":{"layer":99,"path":"transform/opacity","value":1,"comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.set: no layer 99"},"text":"invalid parameters for `prop.set`: no layer 99"}
+{"session":"ed.inspector","line":164,"command":"prop.set","params":{"layer":"@4","path":"transform/position","value":[5,6],"comp":1},"read":false,"text":"[5.0,6.0,0.0]"}
+{"session":"ed.inspector","line":167,"command":"prop.set","params":{"layer":"@4","path":"transform/position","value":[1,2,3,4],"comp":1},"read":false,"text":"[1.0,2.0,3.0]"}
+{"session":"ed.inspector","line":170,"command":"prop.set","params":{"layer":"@4","path":"transform/position","value":["left",2,3],"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use [\"left\",2,3] for a vec3 property"},"text":"invalid parameters for `prop.set`: can't use [\"left\",2,3] for a vec3 property"}
+{"session":"ed.inspector","line":172,"command":"prop.set","params":{"layer":"@4","path":"transform/position","value":"x","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use \"x\" for a vec3 property"},"text":"invalid parameters for `prop.set`: can't use \"x\" for a vec3 property"}
+{"session":"ed.inspector","line":174,"command":"prop.set","params":{"layer":"@4","path":"transform/none","value":1,"comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.set: no property `transform/none`"},"text":"invalid parameters for `prop.set`: no property `transform/none`"}
+{"session":"ed.inspector","line":176,"command":"prop.set","params":{"layer":"@99","path":"transform/opacity","value":1,"comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.set: no layer \"@99\""},"text":"invalid parameters for `prop.set`: no layer \"@99\""}
 {"session":"ed.inspector","line":178,"command":"time.set","params":{"time":1.5},"read":false,"text":"{\"display\":\"0:00:01:15\",\"frame\":45,\"time\":1.5}"}
 {"session":"ed.inspector","line":182,"command":"time.set","params":{"time":2.5},"read":false,"text":"{\"display\":\"0:00:02:15\",\"frame\":75,\"time\":2.5}"}
 {"session":"ed.inspector","line":186,"command":"time.set","params":{"time":0},"read":false,"text":"{\"display\":\"0:00:00:00\",\"frame\":0,\"time\":0.0}"}
-{"session":"ed.inspector","line":190,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":1,"newTime":3,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.9999999999960631,\"layerTime\":1.9999999999960631,\"time\":1.9999999999960631}"}
+{"session":"ed.inspector","line":190,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":1,"newTime":3,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.9999999999960631,\"layerTime\":1.9999999999960631,\"time\":1.9999999999960631}"}
 {"session":"ed.inspector","line":193,"command":"time.set","params":{"time":1.5},"read":false,"text":"{\"display\":\"0:00:01:15\",\"frame\":45,\"time\":1.5}"}
 {"session":"ed.inspector","line":197,"command":"time.set","params":{"time":0},"read":false,"text":"{\"display\":\"0:00:00:00\",\"frame\":0,\"time\":0.0}"}
-{"session":"ed.inspector","line":201,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":1.9,"newTime":1.234,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.2333333333333334,\"layerTime\":1.2333333333333334,\"time\":1.2333333333333334}"}
-{"session":"ed.inspector","line":204,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":2,"newTime":-9,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.23333333333727,\"layerTime\":1.23333333333727,\"time\":1.23333333333727}"}
-{"session":"ed.inspector","line":207,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":100,"newTime":5,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":5.0,\"layerTime\":5.0,\"time\":5.0}"}
+{"session":"ed.inspector","line":201,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":1.9,"newTime":1.234,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.2333333333333334,\"layerTime\":1.2333333333333334,\"time\":1.2333333333333334}"}
+{"session":"ed.inspector","line":204,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":2,"newTime":-9,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.23333333333727,\"layerTime\":1.23333333333727,\"time\":1.23333333333727}"}
+{"session":"ed.inspector","line":207,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":100,"newTime":5,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":5.0,\"layerTime\":5.0,\"time\":5.0}"}
 {"session":"ed.inspector","line":210,"command":"time.set","params":{"time":3},"read":false,"text":"{\"display\":\"0:00:03:00\",\"frame\":90,\"time\":3.0}"}
-{"session":"ed.inspector","line":214,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":5,"newTime":99,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":99.0,\"layerTime\":99.0,\"time\":99.0,\"warning\":\"Keyframe at comp time 99 s is outside the layer's active range [0 s, 10 s).\"}"}
-{"session":"ed.inspector","line":217,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":0,"newTime":-1.51,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":-1.5,\"layerTime\":-1.5,\"time\":-1.5,\"warning\":\"Keyframe at comp time -1.5 s is outside the layer's active range [0 s, 10 s).\"}"}
-{"session":"ed.inspector","line":220,"command":"keys.set","params":{"layer":4,"path":"transform/opacity","time":-1.5,"newTime":-1.5,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":-1.5,\"layerTime\":-1.5,\"time\":-1.5,\"warning\":\"Keyframe at comp time -1.5 s is outside the layer's active range [0 s, 10 s).\"}"}
-{"session":"ed.inspector","line":222,"command":"keys.set","params":{"layer":4,"path":"transform/rotation","time":1,"newTime":2,"timeBase":"comp","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"keys.set: the property has no keyframes"},"text":"invalid parameters for `keys.set`: the property has no keyframes"}
-{"session":"ed.inspector","line":224,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":1.01,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.0,\"count\":4,\"layerTime\":1.0,\"time\":1.0}"}
-{"session":"ed.inspector","line":227,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":1,"timeBase":"comp","comp":1,"value":33},"read":false,"text":"{\"compTime\":1.0,\"count\":4,\"layerTime\":1.0,\"time\":1.0}"}
-{"session":"ed.inspector","line":230,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":1,"timeBase":"comp","comp":1,"value":33},"read":false,"text":"{\"compTime\":1.0,\"count\":4,\"layerTime\":1.0,\"time\":1.0}"}
-{"session":"ed.inspector","line":232,"command":"prop.addKey","params":{"layer":4,"path":"transform/position","time":1.5,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.5,\"count\":1,\"layerTime\":1.5,\"time\":1.5}"}
-{"session":"ed.inspector","line":235,"command":"prop.addKey","params":{"layer":4,"path":"transform/position","time":2.5,"timeBase":"comp","comp":1,"value":[100,40,0]},"read":false,"text":"{\"compTime\":2.5,\"count\":2,\"layerTime\":2.5,\"time\":2.5}"}
+{"session":"ed.inspector","line":214,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":5,"newTime":99,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":99.0,\"layerTime\":99.0,\"time\":99.0,\"warning\":\"Keyframe at comp time 99 s is outside the layer's active range [0 s, 10 s).\"}"}
+{"session":"ed.inspector","line":217,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":0,"newTime":-1.51,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":-1.5,\"layerTime\":-1.5,\"time\":-1.5,\"warning\":\"Keyframe at comp time -1.5 s is outside the layer's active range [0 s, 10 s).\"}"}
+{"session":"ed.inspector","line":220,"command":"keys.set","params":{"layer":"@4","path":"transform/opacity","time":-1.5,"newTime":-1.5,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":-1.5,\"layerTime\":-1.5,\"time\":-1.5,\"warning\":\"Keyframe at comp time -1.5 s is outside the layer's active range [0 s, 10 s).\"}"}
+{"session":"ed.inspector","line":222,"command":"keys.set","params":{"layer":"@4","path":"transform/rotation","time":1,"newTime":2,"timeBase":"comp","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"keys.set: the property has no keyframes"},"text":"invalid parameters for `keys.set`: the property has no keyframes"}
+{"session":"ed.inspector","line":224,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":1.01,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.0,\"count\":4,\"layerTime\":1.0,\"time\":1.0}"}
+{"session":"ed.inspector","line":227,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":1,"timeBase":"comp","comp":1,"value":33},"read":false,"text":"{\"compTime\":1.0,\"count\":4,\"layerTime\":1.0,\"time\":1.0}"}
+{"session":"ed.inspector","line":230,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":1,"timeBase":"comp","comp":1,"value":33},"read":false,"text":"{\"compTime\":1.0,\"count\":4,\"layerTime\":1.0,\"time\":1.0}"}
+{"session":"ed.inspector","line":232,"command":"prop.addKey","params":{"layer":"@4","path":"transform/position","time":1.5,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":1.5,\"count\":1,\"layerTime\":1.5,\"time\":1.5}"}
+{"session":"ed.inspector","line":235,"command":"prop.addKey","params":{"layer":"@4","path":"transform/position","time":2.5,"timeBase":"comp","comp":1,"value":[100,40,0]},"read":false,"text":"{\"compTime\":2.5,\"count\":2,\"layerTime\":2.5,\"time\":2.5}"}
 {"session":"ed.inspector","line":238,"command":"time.set","params":{"time":2},"read":false,"text":"{\"display\":\"0:00:02:00\",\"frame\":60,\"time\":2.0}"}
 {"session":"ed.inspector","line":242,"command":"time.set","params":{"time":4},"read":false,"text":"{\"display\":\"0:00:04:00\",\"frame\":120,\"time\":4.0}"}
-{"session":"ed.inspector","line":246,"command":"prop.addKey","params":{"layer":4,"path":"transform/position","time":20,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":20.0,\"count\":3,\"layerTime\":20.0,\"time\":20.0,\"warning\":\"Keyframe at comp time 20 s is outside the layer's active range [0 s, 10 s).\"}"}
-{"session":"ed.inspector","line":249,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/position","time":20}],"timeBase":"comp"}},{"command":"keys.delete","params":{}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/rotation","time":0}],"timeBase":"comp"}}],"label":"Delete Keyframes"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 4 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"},"text":"step 4 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"}
-{"session":"ed.inspector","line":251,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/position","time":20}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":20.0,\"layer\":4,\"layerTime\":20.0,\"prop\":9,\"time\":20.0,\"warning\":\"Keyframe at comp time 20 s is outside the layer's active range [0 s, 10 s).\"}],\"warning\":\"Keyframe at comp time 20 s is outside the layer's active range [0 s, 10 s).\"},1],\"steps\":3}"}
-{"session":"ed.inspector","line":254,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/position","time":1.4}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":1.5,\"layer\":4,\"layerTime\":1.5,\"prop\":9,\"time\":1.5}]},1],\"steps\":3}"}
+{"session":"ed.inspector","line":246,"command":"prop.addKey","params":{"layer":"@4","path":"transform/position","time":20,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":20.0,\"count\":3,\"layerTime\":20.0,\"time\":20.0,\"warning\":\"Keyframe at comp time 20 s is outside the layer's active range [0 s, 10 s).\"}"}
+{"session":"ed.inspector","line":249,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/position","time":20}],"timeBase":"comp"}},{"command":"keys.delete","params":{}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/rotation","time":0}],"timeBase":"comp"}}],"label":"Delete Keyframes"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 4 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"},"text":"step 4 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"}
+{"session":"ed.inspector","line":251,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/position","time":20}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":20.0,\"layer\":4,\"layerTime\":20.0,\"prop\":9,\"time\":20.0,\"warning\":\"Keyframe at comp time 20 s is outside the layer's active range [0 s, 10 s).\"}],\"warning\":\"Keyframe at comp time 20 s is outside the layer's active range [0 s, 10 s).\"},1],\"steps\":3}"}
+{"session":"ed.inspector","line":254,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/position","time":1.4}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":1.5,\"layer\":4,\"layerTime\":1.5,\"prop\":9,\"time\":1.5}]},1],\"steps\":3}"}
 {"session":"ed.inspector","line":257,"command":"time.set","params":{"time":0},"read":false,"text":"{\"display\":\"0:00:00:00\",\"frame\":0,\"time\":0.0}"}
-{"session":"ed.inspector","line":261,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/position","time":2.5}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":2.5,\"layer\":4,\"layerTime\":2.5,\"prop\":9,\"time\":2.5}]},1],\"steps\":3}"}
-{"session":"ed.inspector","line":264,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/position","time":2.5}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 2 (keys.select): invalid parameters for `keys.select`: `Position` has no keyframes; the batch was rolled back (nothing changed)"},"text":"step 2 (keys.select): invalid parameters for `keys.select`: `Position` has no keyframes; the batch was rolled back (nothing changed)"}
-{"session":"ed.inspector","line":266,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":4,"path":"transform/opacity","time":0.9}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":1.0,\"layer\":4,\"layerTime\":1.0,\"prop\":15,\"time\":1.0}]},1],\"steps\":3}"}
-{"session":"ed.inspector","line":269,"command":"effect.apply","params":{"effect":"ec.channel.invert","layers":[4],"comp":1},"read":false,"text":"{\"effect\":\"ec.channel.invert\",\"effects\":[133],\"paths\":[\"effects/#2\"]}"}
-{"session":"ed.inspector","line":272,"command":"effect.apply","params":{"effect":"nope","layers":[4],"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.apply: unknown effect `nope`"},"text":"invalid parameters for `effect.apply`: unknown effect `nope`"}
-{"session":"ed.inspector","line":274,"command":"effect.apply","params":{"effect":"Invert","layers":[4],"comp":1},"read":false,"text":"{\"effect\":\"ec.channel.invert\",\"effects\":[136],\"paths\":[\"effects/#3\"]}"}
-{"session":"ed.inspector","line":277,"command":"prop.set","params":{"layer":4,"path":"effects/#2/blend","value":25,"comp":1},"read":false,"text":"25.0"}
-{"session":"ed.inspector","line":280,"command":"effect.reorder","params":{"layer":4,"effect":133,"index":1,"comp":1},"read":false,"text":"null"}
-{"session":"ed.inspector","line":283,"command":"effect.reorder","params":{"layer":4,"effect":133,"index":1,"comp":1},"read":false,"text":"null"}
-{"session":"ed.inspector","line":285,"command":"prop.set","params":{"layer":4,"path":"effects/#1/blend","value":35,"comp":1},"read":false,"text":"35.0"}
-{"session":"ed.inspector","line":288,"command":"effect.reorder","params":{"layer":4,"effect":133,"index":9,"comp":1},"read":false,"text":"null"}
-{"session":"ed.inspector","line":291,"command":"effect.reorder","params":{"layer":4,"effect":136,"index":0,"comp":1},"read":false,"text":"null"}
-{"session":"ed.inspector","line":294,"command":"effect.reorder","params":{"layer":4,"effect":777,"index":1,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.reorder: no such effect 777"},"text":"invalid parameters for `effect.reorder`: no such effect 777"}
-{"session":"ed.inspector","line":296,"command":"effect.reorder","params":{"layer":4,"effect":2,"index":1,"comp":1},"read":false,"text":"null"}
-{"session":"ed.inspector","line":299,"command":"prop.set","params":{"layer":4,"path":"effects/#1/blend","value":40,"comp":1},"read":false,"refused":{"kind":"NotFound","message":"prop.set: no property `effects/#1/blend`"},"text":"invalid parameters for `prop.set`: no property `effects/#1/blend`"}
-{"session":"ed.inspector","line":301,"command":"effect.remove","params":{"layer":4,"effect":777,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.remove: no such effect 777"},"text":"invalid parameters for `effect.remove`: no such effect 777"}
-{"session":"ed.inspector","line":303,"command":"effect.remove","params":{"layer":4,"effect":133,"comp":1},"read":false,"text":"1"}
+{"session":"ed.inspector","line":261,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/position","time":2.5}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":2.5,\"layer\":4,\"layerTime\":2.5,\"prop\":9,\"time\":2.5}]},1],\"steps\":3}"}
+{"session":"ed.inspector","line":264,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/position","time":2.5}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 2 (keys.select): invalid parameters for `keys.select`: `Position` has no keyframes; the batch was rolled back (nothing changed)"},"text":"step 2 (keys.select): invalid parameters for `keys.select`: `Position` has no keyframes; the batch was rolled back (nothing changed)"}
+{"session":"ed.inspector","line":266,"command":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":0.9}],"timeBase":"comp"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"},"read":false,"text":"{\"results\":[{\"comp\":1},{\"count\":1,\"keys\":[{\"compTime\":1.0,\"layer\":4,\"layerTime\":1.0,\"prop\":15,\"time\":1.0}]},1],\"steps\":3}"}
+{"session":"ed.inspector","line":269,"command":"effect.apply","params":{"effect":"ec.channel.invert","layers":["@4"],"comp":1},"read":false,"text":"{\"effect\":\"ec.channel.invert\",\"effects\":[133],\"paths\":[\"effects/#2\"]}"}
+{"session":"ed.inspector","line":272,"command":"effect.apply","params":{"effect":"nope","layers":["@4"],"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.apply: unknown effect `nope`"},"text":"invalid parameters for `effect.apply`: unknown effect `nope`"}
+{"session":"ed.inspector","line":274,"command":"effect.apply","params":{"effect":"Invert","layers":["@4"],"comp":1},"read":false,"text":"{\"effect\":\"ec.channel.invert\",\"effects\":[136],\"paths\":[\"effects/#3\"]}"}
+{"session":"ed.inspector","line":277,"command":"prop.set","params":{"layer":"@4","path":"effects/#2/blend","value":25,"comp":1},"read":false,"text":"25.0"}
+{"session":"ed.inspector","line":280,"command":"effect.reorder","params":{"layer":"@4","effect":"@133","index":1,"comp":1},"read":false,"text":"null"}
+{"session":"ed.inspector","line":283,"command":"effect.reorder","params":{"layer":"@4","effect":"@133","index":1,"comp":1},"read":false,"text":"null"}
+{"session":"ed.inspector","line":285,"command":"prop.set","params":{"layer":"@4","path":"effects/#1/blend","value":35,"comp":1},"read":false,"text":"35.0"}
+{"session":"ed.inspector","line":288,"command":"effect.reorder","params":{"layer":"@4","effect":"@133","index":9,"comp":1},"read":false,"text":"null"}
+{"session":"ed.inspector","line":291,"command":"effect.reorder","params":{"layer":"@4","effect":"@136","index":0,"comp":1},"read":false,"text":"null"}
+{"session":"ed.inspector","line":294,"command":"effect.reorder","params":{"layer":"@4","effect":"@777","index":1,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.reorder: no such effect \"@777\""},"text":"invalid parameters for `effect.reorder`: no such effect \"@777\""}
+{"session":"ed.inspector","line":296,"command":"effect.reorder","params":{"layer":"@4","effect":"@2","index":1,"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.reorder: no such effect \"@2\""},"text":"invalid parameters for `effect.reorder`: no such effect \"@2\""}
+{"session":"ed.inspector","line":299,"command":"prop.set","params":{"layer":"@4","path":"effects/#1/blend","value":40,"comp":1},"read":false,"text":"40.0"}
+{"session":"ed.inspector","line":301,"command":"effect.remove","params":{"layer":"@4","effect":"@777","comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"effect.remove: no such effect \"@777\""},"text":"invalid parameters for `effect.remove`: no such effect \"@777\""}
+{"session":"ed.inspector","line":303,"command":"effect.remove","params":{"layer":"@4","effect":"@133","comp":1},"read":false,"text":"1"}
 {"session":"ed.inspector","line":306,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Remove Effect\"}"}
-{"session":"ed.inspector","line":309,"command":"effect.apply","params":{"effect":"Invert","layers":[4],"comp":1},"read":false,"text":"{\"effect\":\"ec.channel.invert\",\"effects\":[139],\"paths\":[\"effects/#4\"]}"}
-{"session":"ed.inspector","line":312,"command":"layer.timing","params":{"layers":[4],"out":5},"read":false,"text":"null"}
-{"session":"ed.inspector","line":315,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":6,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":6.0,\"count\":4,\"layerTime\":6.0,\"time\":6.0,\"warning\":\"Keyframe at comp time 6 s is outside the layer's active range [0 s, 5 s).\"}"}
-{"session":"ed.inspector","line":318,"command":"prop.addKey","params":{"layer":4,"path":"transform/opacity","time":5,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":5.0,\"count\":5,\"layerTime\":5.0,\"time\":5.0}"}
+{"session":"ed.inspector","line":309,"command":"effect.apply","params":{"effect":"Invert","layers":["@4"],"comp":1},"read":false,"text":"{\"effect\":\"ec.channel.invert\",\"effects\":[139],\"paths\":[\"effects/#4\"]}"}
+{"session":"ed.inspector","line":312,"command":"layer.timing","params":{"layers":["@4"],"out":5},"read":false,"text":"null"}
+{"session":"ed.inspector","line":315,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":6,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":6.0,\"count\":4,\"layerTime\":6.0,\"time\":6.0,\"warning\":\"Keyframe at comp time 6 s is outside the layer's active range [0 s, 5 s).\"}"}
+{"session":"ed.inspector","line":318,"command":"prop.addKey","params":{"layer":"@4","path":"transform/opacity","time":5,"timeBase":"comp","comp":1},"read":false,"text":"{\"compTime\":5.0,\"count\":5,\"layerTime\":5.0,\"time\":5.0}"}
 {"session":"ed.inspector","line":321,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Add Keyframe\"}"}
 {"session":"ed.inspector","line":324,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Add Keyframe\"}"}
 {"session":"ed.inspector","line":327,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Layer Timing\"}"}
 {"session":"ed.inspector","line":330,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Apply Invert\"}"}
-{"session":"ed.inspector","line":333,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Reorder Effect\"}"}
+{"session":"ed.inspector","line":333,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
 {"session":"ed.inspector","line":336,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Reorder Effect\"}"}
 {"session":"ed.inspector","line":339,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Reorder Effect\"}"}
 {"session":"ed.inspector","line":342,"command":"edit.undo","params":{},"read":false,"text":"{\"steps\":1,\"undone\":\"Change Property\"}"}
@@ -864,7 +862,7 @@ const String recordedCommandsText = r'''
 {"session":"ed.inspector","line":360,"command":"edit.redo","params":{},"read":false,"text":"{\"redone\":\"Delete Keyframes\",\"steps\":1}"}
 {"session":"ed.inspector","line":363,"command":"edit.redo","params":{},"read":false,"text":"{\"redone\":\"Apply Invert\",\"steps\":1}"}
 {"session":"ed.inspector","line":366,"command":"edit.redo","params":{},"read":false,"text":"{\"redone\":\"Apply Invert\",\"steps\":1}"}
-{"session":"ed.inspector","line":369,"command":"prop.set","params":{"layer":4,"path":"transform/position","value":["left",50,0],"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use [\"left\",50,0] for a vec3 property"},"text":"invalid parameters for `prop.set`: can't use [\"left\",50,0] for a vec3 property"}
+{"session":"ed.inspector","line":369,"command":"prop.set","params":{"layer":"@4","path":"transform/position","value":["left",50,0],"comp":1},"read":false,"refused":{"kind":"CommandFailed","message":"prop.set: can't use [\"left\",50,0] for a vec3 property"},"text":"invalid parameters for `prop.set`: can't use [\"left\",50,0] for a vec3 property"}
 {"session":"ed.refusals","line":2,"command":"edit.undo","params":{"expect":"sNone"},"read":false,"refused":{"kind":"CommandFailed","message":"edit.undo: expected state `sNone` but the current state is `s0`; nothing was changed"},"text":"invalid parameters for `edit.undo`: expected state `sNone` but the current state is `s0`; nothing was changed"}
 {"session":"ed.refusals","line":3,"command":"edit.history.goto","params":{"id":"sNone"},"read":false,"refused":{"kind":"CommandFailed","message":"edit.history.goto: no history state `sNone`"},"text":"invalid parameters for `edit.history.goto`: no history state `sNone`"}
 {"session":"ed.refusals","line":4,"command":"comp.new","params":{"name":"Main","width":640,"height":360,"frameRate":30,"duration":10},"read":false,"text":"{\"comp\":1}"}
@@ -874,22 +872,23 @@ const String recordedCommandsText = r'''
 {"session":"ed.refusals","line":9,"command":"layer.newSolid","params":{"name":"A","color":"#ff0000"},"read":false,"text":"{\"layer\":4}"}
 {"session":"ed.refusals","line":11,"command":"edit.undo","params":{"expect":"s1"},"read":false,"refused":{"kind":"CommandFailed","message":"edit.undo: expected state `s1` but the current state is `s2`; nothing was changed"},"text":"invalid parameters for `edit.undo`: expected state `s1` but the current state is `s2`; nothing was changed"}
 {"session":"ed.refusals","line":12,"command":"time.set","params":{},"read":false,"refused":{"kind":"CommandFailed","message":"time.set: need `time`, `frame` or `timecode`"},"text":"invalid parameters for `time.set`: need `time`, `frame` or `timecode`"}
-{"session":"ed.refusals","line":13,"command":"layer.timing","params":{"layers":[4],"delta":1,"comp":99},"read":false,"refused":{"kind":"NotFound","message":"no composition 99"},"text":"no composition 99"}
-{"session":"ed.refusals","line":14,"command":"layer.timing","params":{"layers":[28],"delta":1},"read":false,"refused":{"kind":"NotFound","message":"no layer 28 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"},"text":"no layer 28 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"}
-{"session":"ed.refusals","line":15,"command":"layer.arrange","params":{"layers":[4,999],"to":"back"},"read":false,"refused":{"kind":"NotFound","message":"no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"},"text":"no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"}
-{"session":"ed.refusals","line":16,"command":"engine.batch","params":{"steps":[{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.timing","params":{"layers":[4,999],"delta":1}}],"label":"Many"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 7 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"},"text":"step 7 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"}
-{"session":"ed.refusals","line":17,"command":"edit.splitLayer","params":{"layers":[999]},"read":false,"refused":{"kind":"NotFound","message":"no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"},"text":"no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info)"}
-{"session":"ed.refusals","line":18,"command":"engine.batch","params":{"steps":[{"command":"layer.timing","params":{"layers":[4],"delta":1}},{"command":"layer.timing","params":{"layers":[999],"delta":1}}],"label":"Two"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 2 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"},"text":"step 2 (layer.timing): no layer 999 (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"}
-{"session":"ed.refusals","line":20,"command":"file.import","params":{"paths":["<container>/tiny.png"]},"read":false,"text":"{\"comps\":[],\"errors\":[],\"items\":[27],\"unlabeledAlpha\":[],\"warnings\":[]}"}
-{"session":"ed.refusals","line":21,"command":"comp.new","params":{"name":"Inner"},"read":false,"text":"{\"comp\":28}"}
-{"session":"ed.refusals","line":22,"command":"layer.addItem","params":{"item":27},"read":false,"text":"{\"layer\":29}"}
-{"session":"ed.refusals","line":23,"command":"essential.addMedia","params":{"layer":29,"name":"Photo"},"read":false,"text":"{\"control\":52}"}
-{"session":"ed.refusals","line":24,"command":"comp.new","params":{"name":"Outer"},"read":false,"text":"{\"comp\":53}"}
-{"session":"ed.refusals","line":25,"command":"layer.addItem","params":{"item":28},"read":false,"text":"{\"instance\":1,\"layer\":54}"}
-{"session":"ed.refusals","line":27,"command":"essential.set","params":{"layer":54,"control":"Photo","item":28},"read":false,"refused":{"kind":"CommandFailed","message":"essential.set: replacement media must be footage with video"},"text":"invalid parameters for `essential.set`: replacement media must be footage with video"}
-{"session":"ed.refusals","line":28,"command":"layer.newSolid","params":{"name":"Plain"},"read":false,"text":"{\"layer\":82}"}
-{"session":"ed.refusals","line":29,"command":"essential.set","params":{"layer":82,"control":"Photo","value":1},"read":false,"refused":{"kind":"CommandFailed","message":"essential.set: the layer is not a precomp with Essential Properties"},"text":"invalid parameters for `essential.set`: the layer is not a precomp with Essential Properties"}
-{"session":"ed.refusals","line":30,"command":"essential.instance","params":{"layer":82},"read":false,"refused":{"kind":"CommandFailed","message":"essential.instance: the layer is not a precomp with Essential Properties"},"text":"invalid parameters for `essential.instance`: the layer is not a precomp with Essential Properties"}
+{"session":"ed.refusals","line":13,"command":"layer.timing","params":{"layers":["@4"],"delta":1,"comp":99},"read":false,"refused":{"kind":"NotFound","message":"no composition 99"},"text":"no composition 99"}
+{"session":"ed.refusals","line":14,"command":"layer.timing","params":{"layers":["@28"],"delta":1},"read":false,"refused":{"kind":"NotFound","message":"no layer \"@28\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"},"text":"no layer \"@28\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"}
+{"session":"ed.refusals","line":15,"command":"layer.arrange","params":{"layers":["@4","@999"],"to":"back"},"read":false,"refused":{"kind":"NotFound","message":"no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"},"text":"no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"}
+{"session":"ed.refusals","line":16,"command":"engine.batch","params":{"steps":[{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.timing","params":{"layers":["@4","@999"],"delta":1}}],"label":"Many"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 7 (layer.timing): no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"},"text":"step 7 (layer.timing): no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"}
+{"session":"ed.refusals","line":17,"command":"edit.splitLayer","params":{"layers":["@999"]},"read":false,"refused":{"kind":"NotFound","message":"no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"},"text":"no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info)"}
+{"session":"ed.refusals","line":18,"command":"engine.batch","params":{"steps":[{"command":"layer.timing","params":{"layers":["@4"],"delta":1}},{"command":"layer.timing","params":{"layers":["@999"],"delta":1}}],"label":"Two"},"read":false,"refused":{"kind":"CommandFailed","message":"engine.batch: step 2 (layer.timing): no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"},"text":"step 2 (layer.timing): no layer \"@999\" (use a layer id, \"@id\", \"#n\" or a name from comp.info); the batch was rolled back (nothing changed)"}
+{"session":"ed.refusals","line":19,"command":"layer.select","params":{"layers":["@999"]},"read":false,"refused":{"kind":"NotFound","message":"no layer \"@999\" (an \"@n\" reference must name the id of a layer of the comp)"},"text":"no layer \"@999\" (an \"@n\" reference must name the id of a layer of the comp)"}
+{"session":"ed.refusals","line":21,"command":"file.import","params":{"paths":["<container>/tiny.png"]},"read":false,"text":"{\"comps\":[],\"errors\":[],\"items\":[27],\"unlabeledAlpha\":[],\"warnings\":[]}"}
+{"session":"ed.refusals","line":22,"command":"comp.new","params":{"name":"Inner"},"read":false,"text":"{\"comp\":28}"}
+{"session":"ed.refusals","line":23,"command":"layer.addItem","params":{"item":27},"read":false,"text":"{\"layer\":29}"}
+{"session":"ed.refusals","line":24,"command":"essential.addMedia","params":{"layer":29,"name":"Photo"},"read":false,"text":"{\"control\":52}"}
+{"session":"ed.refusals","line":25,"command":"comp.new","params":{"name":"Outer"},"read":false,"text":"{\"comp\":53}"}
+{"session":"ed.refusals","line":26,"command":"layer.addItem","params":{"item":28},"read":false,"text":"{\"instance\":1,\"layer\":54}"}
+{"session":"ed.refusals","line":28,"command":"essential.set","params":{"layer":54,"control":"Photo","item":28},"read":false,"refused":{"kind":"CommandFailed","message":"essential.set: replacement media must be footage with video"},"text":"invalid parameters for `essential.set`: replacement media must be footage with video"}
+{"session":"ed.refusals","line":29,"command":"layer.newSolid","params":{"name":"Plain"},"read":false,"text":"{\"layer\":82}"}
+{"session":"ed.refusals","line":30,"command":"essential.set","params":{"layer":82,"control":"Photo","value":1},"read":false,"refused":{"kind":"CommandFailed","message":"essential.set: the layer is not a precomp with Essential Properties"},"text":"invalid parameters for `essential.set`: the layer is not a precomp with Essential Properties"}
+{"session":"ed.refusals","line":31,"command":"essential.instance","params":{"layer":82},"read":false,"refused":{"kind":"CommandFailed","message":"essential.instance: the layer is not a precomp with Essential Properties"},"text":"invalid parameters for `essential.instance`: the layer is not a precomp with Essential Properties"}
 ''';
 
 /// The picture the folder each session was recorded in holds, which a line imports by its name.

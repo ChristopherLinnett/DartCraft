@@ -17,7 +17,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../test/support/sent_params.dart';
 import '../test/timeline_fake.dart'
-    show FakeComposition, expectSaid, refusalOf, sayState;
+    show FakeComposition, byIds, expectSaid, refusalOf, sayState;
 import 'editor_steps.dart';
 import 'engine_questions.dart';
 import 'recorded_commands.dart' show Refusal;
@@ -837,7 +837,7 @@ void main() {
       (String, SentParams) timing(SentParams by) => (
         EngineCommandIds.layerTiming,
         SentParams(<String, Object?>{
-          LayerTimingKeys.layers: <int>[middle],
+          LayerTimingKeys.layers: byIds(<int>[middle]),
           ...by,
           LayerTimingKeys.comp: composition,
         }),
@@ -893,13 +893,13 @@ void main() {
         (
           EngineCommandIds.layerSelect,
           SentParams(<String, Object?>{
-            LayerSelectKeys.layers: <int>[top, middle],
+            LayerSelectKeys.layers: byIds(<int>[top, middle]),
           }),
         ),
         (
           EngineCommandIds.editSplitLayer,
           SentParams(<String, Object?>{
-            EditSplitLayerKeys.layers: <int>[top, middle],
+            EditSplitLayerKeys.layers: byIds(<int>[top, middle]),
           }),
         ),
         undo,
@@ -907,7 +907,7 @@ void main() {
           (
             EngineCommandIds.layerArrange,
             SentParams(<String, Object?>{
-              LayerArrangeKeys.layers: <int>[top],
+              LayerArrangeKeys.layers: byIds(<int>[top]),
               LayerArrangeKeys.to: 'front',
               LayerArrangeKeys.index: place,
               EffectsEngine.compositionKey: composition,
@@ -917,26 +917,11 @@ void main() {
           EngineCommandIds.timeSet,
           SentParams(<String, Object?>{TimeSetKeys.time: 0}),
         ),
-        // A split that cuts nothing leaves nothing selected, and a selection no layer it was not
-        // given.
-        (
-          EngineCommandIds.layerSelect,
-          SentParams(<String, Object?>{
-            LayerSelectKeys.layers: <int>[top, 999],
-          }),
-        ),
+        // A split that cuts nothing leaves nothing selected.
         (
           EngineCommandIds.editSplitLayer,
           SentParams(<String, Object?>{
-            EditSplitLayerKeys.layers: <int>[top],
-          }),
-        ),
-        // A selection list carries one unreadable element away with it and keeps the rest:
-        // the engine reads a reference by its kind and drops what names nothing, no refusal.
-        (
-          EngineCommandIds.layerSelect,
-          SentParams(<String, Object?>{
-            LayerSelectKeys.layers: <Object?>[top, 4.0],
+            EditSplitLayerKeys.layers: byIds(<int>[top]),
           }),
         ),
       ]) {
@@ -968,28 +953,28 @@ void main() {
       }
 
       // What the one refuses the other does, of the kind and in the words the recordings hold the
-      // SDKs giving the model's refusal, and neither has changed. A key no timeline sends, and an
-      // id written as a real, which an app's `exec` writes whole, are no part of what the model
-      // stands in for, and are not asked of it.
+      // SDKs giving the model's refusal, and neither has changed. A key no timeline sends, a
+      // composition written as a real, which an app's `exec` writes whole, and a layer named by a
+      // number are no part of what the model stands in for, and are not asked of it.
       final Object? before = await ask(EngineTools.getComp);
       for (final (String command, SentParams params) in <(String, SentParams)>[
         timing(
           SentParams(<String, Object?>{
             LayerTimingKeys.delta: 1,
-            LayerTimingKeys.layers: <int>[middle, 999],
+            LayerTimingKeys.layers: byIds(<int>[middle, 999]),
           }),
         ),
         (
           EngineCommandIds.layerArrange,
           SentParams(<String, Object?>{
-            LayerArrangeKeys.layers: <int>[top, 999],
+            LayerArrangeKeys.layers: byIds(<int>[top, 999]),
             LayerArrangeKeys.to: 'back',
           }),
         ),
         (
           EngineCommandIds.layerTiming,
           SentParams(<String, Object?>{
-            LayerTimingKeys.layers: <int>[top],
+            LayerTimingKeys.layers: byIds(<int>[top]),
             LayerTimingKeys.delta: 1,
             LayerTimingKeys.comp: 99,
           }),
@@ -997,7 +982,14 @@ void main() {
         (
           EngineCommandIds.editSplitLayer,
           SentParams(<String, Object?>{
-            EditSplitLayerKeys.layers: <int>[top, 999],
+            EditSplitLayerKeys.layers: byIds(<int>[top, 999]),
+          }),
+        ),
+        // A selection of a layer that is none is refused whole, the layer beside it kept as it was.
+        (
+          EngineCommandIds.layerSelect,
+          SentParams(<String, Object?>{
+            LayerSelectKeys.layers: byIds(<int>[top, 999]),
           }),
         ),
         (
@@ -1008,14 +1000,14 @@ void main() {
               RunStep(
                 EngineCommandIds.layerTiming,
                 params: <String, Object?>{
-                  LayerTimingKeys.layers: <int>[top],
+                  LayerTimingKeys.layers: byIds(<int>[top]),
                   LayerTimingKeys.delta: 1,
                 },
               ),
               RunStep(
                 EngineCommandIds.layerTiming,
                 params: <String, Object?>{
-                  LayerTimingKeys.layers: <int>[999],
+                  LayerTimingKeys.layers: byIds(<int>[999]),
                   LayerTimingKeys.delta: 1,
                 },
               ),
