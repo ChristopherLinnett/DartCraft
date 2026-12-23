@@ -28,6 +28,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../generated/engine_command_ids.dart';
 import '../generated/engine_tools.dart';
+import '../generated/read_replies.dart';
 import 'property_values.dart';
 import 'reply_parsers.dart';
 import 'reply_value.dart';
@@ -84,7 +85,7 @@ final class ReadJobs extends DocumentRead<JobsAnswer> {
   };
 
   @override
-  JobsAnswer parse(ReplyValue reply) => readJobs(reply);
+  JobsAnswer parse(ReplyValue reply) => readJobs(JobsListReply(reply));
 }
 
 /// The read of the editor's state: the active composition, the selection and the playhead.
@@ -99,7 +100,7 @@ final class ReadState extends DocumentRead<StateAnswer> {
   Map<String, Object?> get arguments => const <String, Object?>{};
 
   @override
-  StateAnswer parse(ReplyValue reply) => readState(reply);
+  StateAnswer parse(ReplyValue reply) => readState(GetStateReply(reply));
 }
 
 /// The read of the undo history.
@@ -114,7 +115,7 @@ final class ReadHistory extends DocumentRead<HistoryAnswer> {
   Map<String, Object?> get arguments => const <String, Object?>{};
 
   @override
-  HistoryAnswer parse(ReplyValue reply) => readHistory(reply);
+  HistoryAnswer parse(ReplyValue reply) => readHistory(HistoryReply(reply));
 }
 
 /// The read of the project and its items, which is also what lists the ids every other slice
@@ -130,7 +131,7 @@ final class ReadProject extends DocumentRead<ProjectAnswer> {
   Map<String, Object?> get arguments => const <String, Object?>{};
 
   @override
-  ProjectAnswer parse(ReplyValue reply) => readProject(reply);
+  ProjectAnswer parse(ReplyValue reply) => readProject(GetProjectReply(reply));
 }
 
 /// The read of one composition: its id, its own figures, its layers and its work area.
@@ -148,7 +149,8 @@ final class ReadComposition extends DocumentRead<CompositionAnswer> {
   Map<String, Object?> get arguments => <String, Object?>{'comp': ?comp};
 
   @override
-  CompositionAnswer parse(ReplyValue reply) => readComposition(reply);
+  CompositionAnswer parse(ReplyValue reply) =>
+      readComposition(GetCompReply(reply));
 }
 
 /// The read of one layer's property tree, [depth] groups deep.
@@ -184,10 +186,12 @@ final class ReadLayerProperties extends DocumentRead<LayerPropertiesState> {
   };
 
   @override
-  LayerPropertiesState parse(ReplyValue reply) => readLayerProperties(reply);
+  LayerPropertiesState parse(ReplyValue reply) =>
+      readLayerProperties(GetLayerReply(reply));
 
   @override
-  bool answersAnotherLayer(ReplyValue reply) => reply['id'].integer != layer;
+  bool answersAnotherLayer(ReplyValue reply) =>
+      GetLayerReply(reply).id.integer != layer;
 }
 
 /// The read of one property, with its value at the playhead and its keyframes.
@@ -215,10 +219,12 @@ final class ReadProperty extends DocumentRead<PropertyState> {
   };
 
   @override
-  PropertyState parse(ReplyValue reply) => readProperty(reply);
+  PropertyState parse(ReplyValue reply) =>
+      readProperty(GetPropertyReply(reply));
 
   @override
-  bool answersAnotherLayer(ReplyValue reply) => reply['layer'].integer != layer;
+  bool answersAnotherLayer(ReplyValue reply) =>
+      GetPropertyReply(reply).layer.integer != layer;
 }
 
 /// One read as a round makes it: the read, and the text it was last answered with.

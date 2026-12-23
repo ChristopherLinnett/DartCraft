@@ -922,9 +922,7 @@ void main() {
         (<String, Object?>{'at': double.infinity}, '{at: Infinity}'),
       ]) {
         expect(
-          readKeyframeWarning(
-            ReplyValue('get_property', <String, Object?>{'warning': given}),
-          ),
+          readKeyframeWarning(ReplyValue('get_property', given)),
           'The engine gave a warning this package does not read: $told',
           reason: '$given',
         );

@@ -13,7 +13,7 @@ import 'dart:developer' show Timeline;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/engine_platforms.dart' show effectsNoun;
-import 'package:effects_dart/src/state/reply_parsers.dart';
+import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:effects_dart/src/state/reply_value.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
@@ -193,7 +193,9 @@ final class PreviewScene {
       EngineTools.getComp,
       <String, Object?>{'comp': comp.toJson()},
     );
-    return readComposition(ReplyValue(EngineTools.getComp, reply)).settings;
+    return const ReadComposition(null)
+        .parse(ReplyValue(EngineTools.getComp, reply))
+        .settings;
   }
 
   /// The middle of the engine's own frame of [comp] at [seconds], at the size the preview was

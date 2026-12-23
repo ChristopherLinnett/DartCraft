@@ -97,6 +97,19 @@ Set<String> memberLikeTypesOf(CompilationUnit unit, String name) {
   return memberLike(types.found);
 }
 
+/// Each getter of each extension type of the Dart [source], as the type's name, a dot and the
+/// getter's, with the type it answers and the source of what it answers.
+Map<String, String> gettersOf(String source) => <String, String>{
+  for (final ExtensionTypeDeclaration each in parseString(
+    content: source,
+  ).unit.declarations.whereType<ExtensionTypeDeclaration>())
+    for (final MethodDeclaration getter
+        in each.body.members.whereType<MethodDeclaration>())
+      '${each.namePart.typeName.lexeme}.${getter.name.lexeme}':
+          '${getter.returnType!.toSource()} '
+          '${(getter.body as ExpressionFunctionBody).expression.toSource()}',
+};
+
 /// The doc comment of the member [name] of a class of the Dart [source], line by line.
 List<String> docOf(String source, String name) {
   for (final ClassDeclaration each in parseString(
@@ -198,6 +211,42 @@ List<Map<String, Object?>> everyForm() => <Map<String, Object?>>[
     ],
   },
 ];
+
+/// The replies of the facade written from [everything]: one that holds a value of every kind Dart
+/// reads, each kind a reply may leave out or answer `null` among them, and a tree.
+Map<String, Object?> everyReply() {
+  Map<String, Object?> number({bool optional = false}) =>
+      shapeJson(<String>['number'], optional: optional);
+  return <String, Object?>{
+    'get_state': shapeJson(
+      <String>['object'],
+      fields: <String, Object?>{
+        'active_comp': shapeJson(<String>['null', 'number']),
+        'in': shapeJson(<String>['string']),
+        'dirty': shapeJson(<String>['boolean'], optional: true),
+        'path': shapeJson(<String>['null', 'string'], optional: true),
+        'any': shapeJson(<String>['array', 'number'], items: number()),
+        'matte': shapeJson(<String>['null']),
+        'keys': shapeJson(<String>['array'], items: <String, Object?>{}),
+        'sizes': shapeJson(<String>[
+          'array',
+        ], items: shapeJson(<String>['array'], items: number())),
+        'times': shapeJson(<String>['object'], entries: number()),
+        'others': shapeJson(<String>['object']),
+        'tree': shapeJson(
+          <String>['object'],
+          fields: <String, Object?>{
+            'children': shapeJson(
+              <String>['array'],
+              optional: true,
+              items: <String, Object?>{'recursive': true},
+            ),
+          },
+        ),
+      },
+    ),
+  };
+}
 
 /// The program that calls the facade written from [everything]. The workbench runs it from its
 /// `test/` folder, so it names the package's files by their paths from there.
@@ -412,6 +461,7 @@ void main() {
           scope,
           tools: <String>['get_state'],
           referenceForms: everyForm(),
+          replies: everyReply(),
         ),
         generator: 'test-facade',
         language: Version(3, 14, 0),
@@ -459,6 +509,7 @@ void main() {
             scope,
             tools: <String>['get_state'],
             referenceForms: everyForm(),
+            replies: everyReply(),
           ),
           generator: 'test-facade',
           language: Version(3, 14, 0),
@@ -524,6 +575,53 @@ void main() {
       }
     });
 
+    test('writes a view of each object of a described reply, with a getter '
+        'for each field that answers it as it is described', () {
+      expect(gettersOf(files[repliesFile]!), <String, String>{
+        'GetStateReply.activeComp':
+            "ReplyNumber? _reply['active_comp'].nullOr((ReplyValue value) => "
+            'ReplyNumber(value))',
+        'GetStateReply.in_': "String _reply['in'].text",
+        'GetStateReply.dirty':
+            "ReplyOptional<bool> ReplyOptional<bool>(_reply['dirty'], "
+            '(ReplyValue value) => value.flag)',
+        'GetStateReply.path':
+            "ReplyOptional<String?> ReplyOptional<String?>(_reply['path'], "
+            '(ReplyValue value) => value.nullOr((ReplyValue value) => '
+            'value.text))',
+        'GetStateReply.any': "ReplyValue _reply['any']",
+        'GetStateReply.matte': "ReplyValue _reply['matte']",
+        'GetStateReply.keys': "ReplyValue _reply['keys']",
+        'GetStateReply.sizes':
+            'ReplyList<ReplyList<ReplyNumber>> '
+            "ReplyList<ReplyList<ReplyNumber>>(_reply['sizes'], "
+            '(ReplyValue value) => ReplyList<ReplyNumber>(value, '
+            '(ReplyValue value) => ReplyNumber(value)))',
+        'GetStateReply.times':
+            "ReplyEntries<ReplyNumber> ReplyEntries<ReplyNumber>(_reply['times'], "
+            '(ReplyValue value) => ReplyNumber(value))',
+        'GetStateReply.others': "ReplyValue _reply['others']",
+        'GetStateReply.tree':
+            "GetStateReplyTree GetStateReplyTree(_reply['tree'])",
+        'GetStateReplyTree.children':
+            'ReplyOptional<ReplyList<GetStateReplyTree>> '
+            "ReplyOptional<ReplyList<GetStateReplyTree>>(_reply['children'], "
+            '(ReplyValue value) => ReplyList<GetStateReplyTree>(value, '
+            '(ReplyValue value) => GetStateReplyTree(value)))',
+      });
+      final String source = files[repliesFile]!;
+      for (final String doc in <String>[
+        '/// What `get_state` answers, under `tree`.',
+        '/// The field `active_comp`: a number, or `null`.',
+        '/// The field `dirty`: true or false, which a reply may leave out.',
+        '/// The field `sizes`: a list, each item a list, each item a number.',
+        '/// The field `times`: an object keyed by ids, each entry a number.',
+        '/// The field `any`: a value the surface describes no one shape of.',
+      ]) {
+        expect(source, contains('$doc\n'));
+      }
+    });
+
     test('writes a file for each namespace, the barrel, and the constants', () {
       expect(files.keys.toSet(), <String>{
         'kcommands.dart',
@@ -537,11 +635,13 @@ void main() {
         keysFile,
         methodsFile,
         referenceFile,
+        repliesFile,
       });
       expect(files[barrelFile], contains("export '$referenceFile';"));
       expect(files[barrelFile], isNot(contains(countsFile)));
       expect(files[barrelFile], isNot(contains(keysFile)));
       expect(files[barrelFile], isNot(contains(methodsFile)));
+      expect(files[barrelFile], isNot(contains(repliesFile)));
       expect(files[barrelFile], contains("export 'kcommands.dart';"));
     });
 
@@ -1030,6 +1130,19 @@ void main() {
         constantsOf(written[toolsFile]!)['EngineTools.changingNothing'],
         '<String>{getThing}',
       );
+    });
+
+    test('holds the engine\'s tick, and no view where the surface describes '
+        'no reply', () {
+      expect(
+        constantsOf(written[countsFile]!)['FacadeCounts.ticksPerSecond'],
+        '600',
+      );
+      final CompilationUnit replies = parseString(
+        content: written[repliesFile]!,
+      ).unit;
+      expect(replies.declarations, isEmpty);
+      expect(replies.directives, isEmpty);
     });
 
     test('counts the methods it names', () {

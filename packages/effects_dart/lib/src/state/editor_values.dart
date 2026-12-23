@@ -3,13 +3,15 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../generated/facade_counts.dart';
+
 /// The engine's unit of time, and how a count of it becomes seconds.
 ///
-/// The engine counts time in whole ticks of 1/254,016,000,000 of a second, and answers some times
+/// The engine counts time in whole ticks, [perSecond] of them to a second, and answers some times
 /// as that count.
 abstract final class EngineTicks {
-  /// How many ticks make one second.
-  static const int perSecond = 254016000000;
+  /// How many ticks make one second, as the engine this package is built against counts them.
+  static const int perSecond = FacadeCounts.ticksPerSecond;
 
   /// [ticks] as seconds: the count divided by [perSecond], as one division of two doubles.
   ///

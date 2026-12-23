@@ -443,7 +443,7 @@ Object? _valueSet(Object? reply) =>
 KeyframeTime _keyframeTime(ReplyValue reply) => KeyframeTime(
   layer: reply['layerTime'].number,
   composition: reply['compTime'].number,
-  warning: readKeyframeWarning(reply),
+  warning: readKeyframeWarning(reply.optional('warning')),
 );
 
 /// The one item of [list], which the engine answers one of for a call that names one layer.

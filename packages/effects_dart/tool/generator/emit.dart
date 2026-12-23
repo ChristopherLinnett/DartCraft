@@ -34,9 +34,18 @@ const String keysFile = 'command_keys.dart';
 /// imports nothing, so a program of the plain Dart VM may import it too.
 const String methodsFile = 'engine_methods.dart';
 
+/// The file of the views of the described replies, which the document's parsers
+/// read the engine's answers through.
+const String repliesFile = 'read_replies.dart';
+
 /// The files the barrel leaves out: what the package itself reads, or exports
 /// through a library of its own.
-const Set<String> unexportedFiles = <String>{countsFile, keysFile, methodsFile};
+const Set<String> unexportedFiles = <String>{
+  countsFile,
+  keysFile,
+  methodsFile,
+  repliesFile,
+};
 
 /// Every file of the facade as its text, by its name in the generated folder.
 ///
@@ -93,6 +102,14 @@ Map<String, String> writeFacade(
       <Directive>[Directive.import(coreLibrary)],
       <Spec>[_reference(plan)],
     ),
+    repliesFile: render(<Directive>[
+      if (plan.views.isNotEmpty)
+        for (final String source in <String>[
+          replyValueSource,
+          replyViewsSource,
+        ])
+          Directive.import('$fromGenerated/$source'),
+    ], plan.views.map(_view).toList()),
   };
   files[barrelFile] = render(<Directive>[
     for (final String file in <String>[...files.keys]..sort())
@@ -861,6 +878,100 @@ Field _constantSet(String name, List<String> docs, List<String> constants) =>
         }, _type('String')).code,
     );
 
+/// The view of an object of a described reply: a getter for each field, named
+/// as the field and answering it as the surface describes it, over the value
+/// the engine answered.
+ExtensionType _view(PlannedView view) => ExtensionType(
+  (ExtensionTypeBuilder t) => t
+    ..name = view.name
+    ..constant = true
+    ..representationDeclaration = RepresentationDeclaration(
+      (RepresentationDeclarationBuilder r) => r
+        ..name = '_reply'
+        ..declaredRepresentationType = _type('ReplyValue'),
+    )
+    ..implements.add(_type(viewType))
+    ..docs.addAll(docLines(view.doc))
+    ..methods.addAll(<Method>[
+      for (final PlannedReplyField field in view.fields) _field(field),
+    ]),
+);
+
+Method _field(PlannedReplyField field) {
+  final String read = "_reply['${_escapedText(field.key)}']";
+  final String type = _readAs(field.reading);
+  return Method(
+    (MethodBuilder m) => m
+      ..name = field.name
+      ..type = MethodType.getter
+      ..docs.addAll(
+        docLines(
+          'The field `${field.key}`: ${_described(field.reading)}'
+          '${field.optional ? ', which a reply may leave out' : ''}.',
+        ),
+      )
+      ..returns = _type(field.optional ? 'ReplyOptional<$type>' : type)
+      ..lambda = true
+      ..body = Code(
+        field.optional
+            ? 'ReplyOptional<$type>($read, ${_reader(field.reading)})'
+            : _readOf(field.reading, read),
+      ),
+  );
+}
+
+/// What [reading] is, in words.
+String _described(PlannedReading reading) =>
+    switch (reading.kind) {
+      ReadingKind.open => 'a value the surface describes no one shape of',
+      ReadingKind.number => 'a number',
+      ReadingKind.text => 'text',
+      ReadingKind.flag => 'true or false',
+      ReadingKind.object => 'an object',
+      ReadingKind.list => 'a list, each item ${_described(reading.each!)}',
+      ReadingKind.entries =>
+        'an object keyed by ids, each entry ${_described(reading.each!)}',
+    } +
+    (reading.nullable ? ', or `null`' : '');
+
+/// The Dart type [reading] answers.
+String _readAs(PlannedReading reading) =>
+    switch (reading.kind) {
+      ReadingKind.open => 'ReplyValue',
+      ReadingKind.number => 'ReplyNumber',
+      ReadingKind.text => 'String',
+      ReadingKind.flag => 'bool',
+      ReadingKind.object => reading.view!,
+      ReadingKind.list => 'ReplyList<${_readAs(reading.each!)}>',
+      ReadingKind.entries => 'ReplyEntries<${_readAs(reading.each!)}>',
+    } +
+    (reading.nullable ? '?' : '');
+
+/// The code that reads [value], code that answers a value of a reply, as
+/// [reading] says.
+String _readOf(PlannedReading reading, String value) {
+  if (reading.nullable) {
+    final PlannedReading held = PlannedReading(
+      reading.kind,
+      view: reading.view,
+      each: reading.each,
+    );
+    return '$value.nullOr(${_reader(held)})';
+  }
+  return switch (reading.kind) {
+    ReadingKind.open => value,
+    ReadingKind.text => '$value.text',
+    ReadingKind.flag => '$value.flag',
+    ReadingKind.number || ReadingKind.object => '${_readAs(reading)}($value)',
+    ReadingKind.list || ReadingKind.entries =>
+      '${_readAs(reading)}($value, ${_reader(reading.each!)})',
+  };
+}
+
+/// The function that reads a value of a reply as [reading] says.
+String _reader(PlannedReading reading) =>
+    '(ReplyValue value) => ${_readOf(reading, 'value')}';
+
 Class _commandIds(FacadePlan plan) => _constants(
   commandIdsClass,
   const <String>[
@@ -931,6 +1042,12 @@ Class _counts(FacadePlan plan) {
           'The engine commit the facade was generated for.',
           stringLiteral(plan.model.pin),
           'String',
+        ),
+        (
+          'ticksPerSecond',
+          "How many of the engine's units of time make one second.",
+          literalNum(plan.ticksPerSecond),
+          'int',
         ),
         (
           'schemaVersion',

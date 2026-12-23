@@ -30,6 +30,9 @@ abstract final class FacadeCounts {
   /// The engine commit the facade was generated for.
   static const String pin = 'c466af1130f08336da8545949154e0c1af0bbfb6';
 
+  /// How many of the engine's units of time make one second.
+  static const int ticksPerSecond = 254016000000;
+
   /// The schema version of the facade model it was generated from.
   static const int schemaVersion = 5;
 }

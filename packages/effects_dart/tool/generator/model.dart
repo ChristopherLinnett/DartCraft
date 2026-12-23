@@ -644,14 +644,143 @@ final class SurfaceTool {
   final bool changesDocument;
 }
 
+/// The JSON types a description of a reply names, and what each is.
+enum JsonType {
+  /// A list.
+  array,
+
+  /// True or false.
+  boolean,
+
+  /// JSON's `null`.
+  null_,
+
+  /// A number, whole or not: a description does not tell the two apart.
+  number,
+
+  /// An object.
+  object,
+
+  /// Text.
+  string;
+
+  /// The word the surface spells the type with.
+  String get word => this == null_ ? 'null' : name;
+}
+
+/// What the surface says of a reply, or of one value in it.
+final class ReplyShape {
+  /// A shape read from the surface.
+  const ReplyShape({
+    required this.types,
+    required this.optional,
+    required this.fields,
+    required this.entries,
+    required this.items,
+    required this.recursive,
+  });
+
+  /// The JSON types the value takes: none where the parent's corpus answers
+  /// no such value, and for one that is [recursive].
+  final Set<JsonType> types;
+
+  /// Whether some reply leaves the field out.
+  final bool optional;
+
+  /// The fields of an object, by the name the engine gives each.
+  final Map<String, ReplyShape> fields;
+
+  /// Each value of an object keyed by ids.
+  final ReplyShape? entries;
+
+  /// Each item of a list.
+  final ReplyShape? items;
+
+  /// Whether the value is, again, the object that holds the field it lies
+  /// under.
+  final bool recursive;
+}
+
+/// What the surface says a tool or a command answers when it is given no
+/// argument that picks another form of its reply.
+final class DescribedReply {
+  /// A description read from the surface.
+  const DescribedReply({required this.name, required this.shape});
+
+  /// The tool, or the command, as the engine names it.
+  final String name;
+
+  /// The shape of its reply.
+  final ReplyShape shape;
+}
+
+/// The keys of a description this generator reads, and `words`, which it does
+/// not: they are the words the parent's corpus came to, and no set of the
+/// engine's that a constant could be written from.
+const Set<String> _shapeKeys = <String>{
+  'types',
+  'optional',
+  'words',
+  'fields',
+  'entries',
+  'items',
+  'recursive',
+};
+
+ReplyShape _shape(_Object json) {
+  for (final String key in json.keys) {
+    if (!_shapeKeys.contains(key)) {
+      throw Refusal(
+        '${json.where}: a description holds `$key`, which this generator '
+        'does not know',
+      );
+    }
+  }
+  return ReplyShape(
+    types: <JsonType>{
+      if (json.has('types'))
+        for (final String word in json.strings('types'))
+          JsonType.values.firstWhere(
+            (JsonType type) => type.word == word,
+            orElse: () => throw Refusal(
+              '${json.where}: the JSON type `$word` is not one this generator '
+              'knows',
+            ),
+          ),
+    },
+    optional: json.has('optional') && json.boolean('optional'),
+    fields: <String, ReplyShape>{
+      if (json.has('fields'))
+        for (final String field in json.object('fields').keys)
+          field: _shape(json.object('fields').object(field)),
+    },
+    entries: json.has('entries') ? _shape(json.object('entries')) : null,
+    items: json.has('items') ? _shape(json.object('items')) : null,
+    recursive: json.has('recursive') && json.boolean('recursive'),
+  );
+}
+
+/// The replies the surface describes on [json], a tool or a command named
+/// [name]: the form of no argument, the one a caller is answered in that asks
+/// for no other.
+Iterable<DescribedReply> _repliesOf(_Object json, String name) =>
+    <DescribedReply>[
+      if (json.has('replies'))
+        for (final _Object form in json.objects('replies'))
+          if (form.object('arguments').keys.isEmpty)
+            DescribedReply(name: name, shape: _shape(form.object('shape'))),
+    ];
+
 /// The engine's own surface, as the parent writes it.
 final class Surface {
   /// A surface read from JSON.
   const Surface({
     required this.engineVersion,
     required this.pin,
+    required this.ticksPerSecond,
     required this.commands,
     required this.tools,
+    required this.replies,
   });
 
   /// Reads [json], the surface the parent writes.
@@ -660,6 +789,7 @@ final class Surface {
     return Surface(
       engineVersion: surface.string('engineVersion'),
       pin: surface.string('pin'),
+      ticksPerSecond: surface.count('ticksPerSecond'),
       commands: <SurfaceCommand>[
         for (final _Object command in surface.objects('commands'))
           SurfaceCommand(
@@ -678,6 +808,12 @@ final class Surface {
             changesDocument: tool.boolean('changesDocument'),
           ),
       ],
+      replies: <DescribedReply>[
+        for (final _Object tool in surface.objects('tools'))
+          ..._repliesOf(tool, tool.string('name')),
+        for (final _Object command in surface.objects('commands'))
+          ..._repliesOf(command, command.string('id')),
+      ],
     );
   }
 
@@ -687,11 +823,17 @@ final class Surface {
   /// The engine commit it was written for.
   final String pin;
 
+  /// How many of the engine's units of time make one second.
+  final int ticksPerSecond;
+
   /// Every command.
   final List<SurfaceCommand> commands;
 
   /// Every tool.
   final List<SurfaceTool> tools;
+
+  /// What it says of replies: those of the tools, then those of the commands.
+  final List<DescribedReply> replies;
 
   /// The commands an app can call.
   List<SurfaceCommand> get callable => <SurfaceCommand>[
@@ -703,13 +845,15 @@ final class Surface {
 /// A JSON object read by key, refusing a missing key or one of the wrong shape
 /// by naming it and where it lies.
 final class _Object {
-  _Object(Object? json, this._where)
+  _Object(Object? json, this.where)
     : _map = json is Map<String, Object?>
           ? json
-          : throw Refusal('$_where is not a JSON object');
+          : throw Refusal('$where is not a JSON object');
 
   final Map<String, Object?> _map;
-  final String _where;
+
+  /// Where it lies, as a refusal names it.
+  final String where;
 
   Iterable<String> get keys => _map.keys;
 
@@ -721,17 +865,24 @@ final class _Object {
     final Object? value = _map[key];
     return value is String
         ? value
-        : throw Refusal('$_where: `$key` is not text');
+        : throw Refusal('$where: `$key` is not text');
   }
 
   bool boolean(String key) {
     final Object? value = _map[key];
     return value is bool
         ? value
-        : throw Refusal('$_where: `$key` is not true or false');
+        : throw Refusal('$where: `$key` is not true or false');
   }
 
-  _Object object(String key) => _Object(_map[key], '$_where: `$key`');
+  int count(String key) {
+    final Object? value = _map[key];
+    return value is int && value > 0
+        ? value
+        : throw Refusal('$where: `$key` is not a whole number above zero');
+  }
+
+  _Object object(String key) => _Object(_map[key], '$where: `$key`');
 
   List<String> strings(String key) {
     final Object? value = _map[key];
@@ -739,17 +890,17 @@ final class _Object {
       final List<String> texts = value.whereType<String>().toList();
       if (texts.length == value.length) return texts;
     }
-    throw Refusal('$_where: `$key` is not a list of text');
+    throw Refusal('$where: `$key` is not a list of text');
   }
 
   List<_Object> objects(String key) {
     final Object? value = _map[key];
     if (value is! List<Object?>) {
-      throw Refusal('$_where: `$key` is not a list');
+      throw Refusal('$where: `$key` is not a list');
     }
     return <_Object>[
       for (int place = 0; place < value.length; place++)
-        _Object(value[place], '$_where: `$key`[$place]'),
+        _Object(value[place], '$where: `$key`[$place]'),
     ];
   }
 }

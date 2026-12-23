@@ -20,6 +20,7 @@ void main() {
     Iterable<String> tools = const <String>[],
     List<Map<String, Object?>>? table,
     List<Map<String, Object?>>? referenceForms,
+    Map<String, Object?> replies = const <String, Object?>{},
   }) {
     try {
       planOf(
@@ -28,6 +29,7 @@ void main() {
         tools: tools,
         table: table,
         referenceForms: referenceForms,
+        replies: replies,
       );
     } on Refusal catch (refusal) {
       return refusal.message;
@@ -1270,6 +1272,97 @@ void main() {
                 'surface is of 1.2.3 at ffffffff',
           ),
         ),
+      );
+    });
+  });
+
+  group('a described reply', () {
+    Map<String, Object?> object(Map<String, Object?> fields) =>
+        shapeJson(<String>['object'], fields: fields);
+    final Map<String, Object?> number = shapeJson(<String>['number']);
+
+    String refusedReply(Object? shape) => refusal(
+      <Map<String, Object?>>[],
+      tools: <String>['get_thing'],
+      replies: <String, Object?>{'get_thing': shape},
+    );
+
+    test('is refused where a field\'s name is no words, or is taken by '
+        'another field or by a member every view has, naming both', () {
+      for (final (List<String> fields, String words) in <(List<String>, String)>[
+        (
+          <String>['3d'],
+          'field `3d` of `GetThingReply`: its name is not words of letters '
+              'and digits, the first beginning with a lower-case letter, '
+              'joined by dots or underscores',
+        ),
+        (
+          <String>['a_b', 'aB'],
+          'field `a_b` of `GetThingReply` and field `aB` of `GetThingReply` '
+              'take the same name `aB`',
+        ),
+        (
+          <String>['hashCode'],
+          'the member `hashCode` of every object and field `hashCode` of '
+              '`GetThingReply` take the same name `hashCode`',
+        ),
+        for (final String member in <String>['json', 'undescribed'])
+          (
+            <String>[member],
+            'the member `$member` of every view and field `$member` of '
+                '`GetThingReply` take the same name `$member`',
+          ),
+        (
+          <String>['bool'],
+          'the type `bool` a described value is read as and field `bool` of '
+              '`GetThingReply` take the same name `bool`',
+        ),
+      ]) {
+        expect(
+          refusedReply(
+            object(<String, Object?>{
+              for (final String field in fields) field: number,
+            }),
+          ),
+          words,
+        );
+      }
+    });
+
+    test('is refused where it is no object of named fields, or holds itself '
+        'under no field', () {
+      for (final Object? shape in <Object?>[
+        number,
+        shapeJson(<String>['object']),
+        shapeJson(
+          <String>['null', 'object'],
+          fields: <String, Object?>{'a': number},
+        ),
+      ]) {
+        expect(
+          refusedReply(shape),
+          'the reply of `get_thing` is not described as an object of named '
+          'fields',
+        );
+      }
+      expect(
+        refusedReply(<String, Object?>{'recursive': true}),
+        'What `get_thing` answers: a recursive value lies under no field',
+      );
+    });
+
+    test('is refused where two of its views take one name, naming both', () {
+      final Map<String, Object?> inner = object(<String, Object?>{'a': number});
+      expect(
+        refusedReply(
+          object(<String, Object?>{
+            'list': shapeJson(<String>['array'], items: inner),
+            'listItem': inner,
+          }),
+        ),
+        'a view (What `get_thing` answers, under `list`, each item.) and a '
+        'view (What `get_thing` answers, under `listItem`.) take the same '
+        'name `GetThingReplyListItem`',
       );
     });
   });

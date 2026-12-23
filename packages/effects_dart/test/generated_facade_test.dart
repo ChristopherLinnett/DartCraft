@@ -20,6 +20,7 @@ import '../tool/generator/emit.dart'
         countsFile,
         keysFile,
         methodsFile,
+        repliesFile,
         toolsFile;
 import '../tool/generator/key_types.dart' show referenceFile;
 import 'support/hand_written_keys.dart' show keysDeclared;
@@ -35,6 +36,7 @@ const Set<String> constantFiles = <String>{
   keysFile,
   methodsFile,
   referenceFile,
+  repliesFile,
 };
 
 /// The classes of the commands' keys the generated folder declares, each with its constants.
