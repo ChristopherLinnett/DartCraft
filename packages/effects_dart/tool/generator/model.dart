@@ -16,11 +16,12 @@ import 'refusal.dart';
 /// A key's type is not read, since no call is typed from the table. The
 /// model's own list of its tools' marks (`tools`) is not read either: the
 /// surface lists every tool `EngineTools` names with its mark, those only the
-/// desktop's bridge answers among them, which the model leaves out. How a
-/// reference is read (`referenceForms`) and an enum's `aliases` are not read,
-/// so the facade writes neither, and nor is the mark of a command that acts in
-/// the active composition whatever `comp` names (`ignoresComp`), which no call
-/// is written from.
+/// desktop's bridge answers among them, which the model leaves out. It reads
+/// the forms a reference is written in (`referenceForms`), which the item
+/// reference is written from. An enum's `aliases` are not read, so the facade
+/// writes none, and nor is the mark of a command that acts in the active
+/// composition whatever `comp` names (`ignoresComp`), which no call is written
+/// from.
 const int knownSchemaVersion = 5;
 
 /// The type the model's `stepType` names: the step every typed step answers,
@@ -227,6 +228,81 @@ final class NamespaceModel {
   final List<EnumModel> enums;
 }
 
+/// The JSON shapes a writing of a reference takes, and what each is.
+enum WritingShape {
+  /// A JSON number.
+  number('number'),
+
+  /// A JSON string.
+  string('string');
+
+  const WritingShape(this.word);
+
+  /// The word the model spells the shape with.
+  final String word;
+}
+
+/// One way the engine reads a form of reference written: its JSON shape, and
+/// the model's words for what is written.
+final class WritingModel {
+  /// A writing read from the model.
+  const WritingModel({required this.shape, required this.text});
+
+  /// The JSON it is written as.
+  final WritingShape shape;
+
+  /// What is written, in the model's words.
+  final String text;
+}
+
+/// How one kind of item reads a form of reference.
+final class ReadingModel {
+  /// A reading read from the model.
+  const ReadingModel({
+    required this.item,
+    required this.reads,
+    required this.otherwise,
+    required this.shadowedBy,
+  });
+
+  /// The kind of item.
+  final String item;
+
+  /// What the kind reads the reference as.
+  final String reads;
+
+  /// What it reads the reference as where no item answers to [reads], or
+  /// `null` where it reads it as nothing else.
+  final String? otherwise;
+
+  /// The forms whose writing the kind reads as that form before it reads
+  /// [reads].
+  final List<String> shadowedBy;
+}
+
+/// One form a reference to an item is written in.
+final class ReferenceFormModel {
+  /// A form read from the model.
+  const ReferenceFormModel({
+    required this.form,
+    required this.doc,
+    required this.writings,
+    required this.readings,
+  });
+
+  /// Its name.
+  final String form;
+
+  /// Its documentation.
+  final String doc;
+
+  /// The ways the engine reads it written, the one the SDKs write first.
+  final List<WritingModel> writings;
+
+  /// How each kind of item reads it.
+  final List<ReadingModel> readings;
+}
+
 /// One key of a method of the engine's method table.
 final class TableKeyModel {
   /// A key read from the model.
@@ -282,6 +358,7 @@ final class FacadeModel {
     required this.runOnlyStepReturnsDoc,
     required this.namespaces,
     required this.table,
+    required this.referenceForms,
   });
 
   /// Reads [json], the facade model the parent writes, refusing by name a
@@ -331,6 +408,10 @@ final class FacadeModel {
         for (final _Object method in model.objects('methods'))
           _tableMethod(method),
       ],
+      referenceForms: <ReferenceFormModel>[
+        for (final _Object form in model.objects('referenceForms'))
+          _referenceForm(form),
+      ],
     );
   }
 
@@ -374,6 +455,9 @@ final class FacadeModel {
 
   /// The engine's method table, in the model's order.
   final List<TableMethodModel> table;
+
+  /// The forms a reference to an item is written in, in the model's order.
+  final List<ReferenceFormModel> referenceForms;
 
   /// The number of commands.
   int get methodCount =>
@@ -474,6 +558,50 @@ EnumModel _enum(_Object json) => EnumModel(
       ),
   ],
 );
+
+/// A form of reference, refusing by name one the SDKs could not write: a form
+/// with no writing has none to write first.
+ReferenceFormModel _referenceForm(_Object json) {
+  final String form = json.string('form');
+  final List<WritingModel> writings = <WritingModel>[
+    for (final _Object writing in json.objects('writings'))
+      WritingModel(
+        shape: _writingShape(form, writing.string('shape')),
+        text: writing.string('text'),
+      ),
+  ];
+  if (writings.isEmpty) {
+    throw Refusal('the reference form `$form` has no writing');
+  }
+  return ReferenceFormModel(
+    form: form,
+    doc: json.string('doc'),
+    writings: writings,
+    readings: <ReadingModel>[
+      for (final _Object reading in json.objects('readings'))
+        ReadingModel(
+          item: reading.string('item'),
+          reads: reading.string('reads'),
+          otherwise: reading.has('otherwise')
+              ? reading.string('otherwise')
+              : null,
+          shadowedBy: reading.has('shadowedBy')
+              ? reading.strings('shadowedBy')
+              : const <String>[],
+        ),
+    ],
+  );
+}
+
+WritingShape _writingShape(String form, String word) {
+  for (final WritingShape shape in WritingShape.values) {
+    if (shape.word == word) return shape;
+  }
+  throw Refusal(
+    'the reference form `$form` is written in the shape `$word`, which this '
+    'generator does not know',
+  );
+}
 
 /// One command of the engine's surface.
 final class SurfaceCommand {
@@ -604,6 +732,15 @@ final class _Object {
   }
 
   _Object object(String key) => _Object(_map[key], '$_where: `$key`');
+
+  List<String> strings(String key) {
+    final Object? value = _map[key];
+    if (value is List<Object?>) {
+      final List<String> texts = value.whereType<String>().toList();
+      if (texts.length == value.length) return texts;
+    }
+    throw Refusal('$_where: `$key` is not a list of text');
+  }
 
   List<_Object> objects(String key) {
     final Object? value = _map[key];

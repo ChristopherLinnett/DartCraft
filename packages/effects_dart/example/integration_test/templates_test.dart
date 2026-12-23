@@ -671,7 +671,7 @@ void main() {
           'the instance read',
         );
         final ItemReference source = switch (read) {
-          {'comp': final num comp} => ItemReference.id(comp.toInt()),
+          {'comp': final num comp} => ItemReference.number(comp.toInt()),
           _ => fail('the instance names no source composition: $read'),
         };
         await answered(
@@ -726,7 +726,7 @@ void main() {
           'the instance read',
         );
         final ItemReference layer = switch (read) {
-          {'layer': final num layer} => ItemReference.id(layer.toInt()),
+          {'layer': final num layer} => ItemReference.number(layer.toInt()),
           _ => fail('the instance read names no layer: $read'),
         };
         expect(

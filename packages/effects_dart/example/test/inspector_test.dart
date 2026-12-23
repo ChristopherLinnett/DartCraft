@@ -1536,7 +1536,7 @@ void main() {
       await settle(tester);
       // A call that takes no turn, made through the document as an app's own may be.
       await rig.document.engine.prop.set_(
-        layer: ItemReference.id(sceneLayer),
+        layer: ItemReference.number(sceneLayer),
         path: blurrinessPath,
         value: 5,
         extra: <String, Object?>{

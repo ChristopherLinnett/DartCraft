@@ -6,7 +6,7 @@ It is the EffectCraft plugin of [`dart_craft`](https://github.com/ChristopherLin
 
 An editor's timeline and inspector are built on two controllers over the document's state. `TimelineController` moves, trims, splits and reorders layers; `InspectorController` sets a layer's property values, adds, moves and removes keyframes, adds, reorders and removes effects, and writes expressions. Each call that changes the document is one undo step, a whole drag too: a drag is a `DocumentGesture`, which sends at most one call a frame and gives the value to show meanwhile as a listenable. `ExportController` starts an export of a composition in a format and shows it as a value, `status`: starting, running with the engine's progress, then done, failed or cancelled. How it ended is what `start` answers too, the engine's refusal in it and never thrown, and `cancel` stops it. A cancelled export leaves none of what it wrote, or its whole finished file; what stands at the output of an export that has ended, and at which moment, is told once in `EffectsEngine.export`'s docs, and the controller itself deletes nothing. A file at the output after any ending is one an app that does not want it removes. A controller is data and calls, never a widget: the package ships none, and an app builds its own.
 
-A typed call leaves out a parameter that is `null`. To send JSON `null`, where the engine takes one (a property that names a layer set to no layer), pass `jsonNull`: `engine.prop.set_(layer: const ItemReference.id(28), path: 'effects/#1/takeMatteFromLayer', value: jsonNull)`. `InspectorController.setValue` takes `null` for it.
+A typed call leaves out a parameter that is `null`. To send JSON `null`, where the engine takes one (a property that names a layer set to no layer), pass `jsonNull`: `engine.prop.set_(layer: const ItemReference.number(28), path: 'effects/#1/takeMatteFromLayer', value: jsonNull)`. `InspectorController.setValue` takes `null` for it.
 
 Each command also has a typed step, which carries the keys its call would send and makes no call: `LayerCommands.newTextStep(text: 'Hello')`. `engine.run` and the engine's batch command, `engine.engine.batch`, which makes its steps one undo step, take a list of them.
 
@@ -106,7 +106,7 @@ Every call is a future, and every failure is a `CraftException` of the kind that
 
 ```dart
 try {
-  await engine.layer.addMask(layer: const ItemReference.id(absentLayer));
+  await engine.layer.addMask(layer: const ItemReference.number(absentLayer));
 } on NotFoundException catch (refusal) {
   say('make the layer first: ${refusal.message}');
 }

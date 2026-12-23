@@ -8,6 +8,8 @@
 /// of the top-level types, which Dart has no nesting to hold.
 library;
 
+import 'dart:convert';
+
 import 'dart_words.dart';
 import 'key_types.dart';
 import 'model.dart';
@@ -423,6 +425,32 @@ final class PlannedCommandId {
   final String label;
 }
 
+/// One constructor of the item reference ([referenceType]): the form it makes,
+/// and how it writes the form, which is the form's first writing, the one the
+/// parent's SDKs write.
+final class PlannedForm {
+  /// A form.
+  const PlannedForm({
+    required this.form,
+    required this.name,
+    required this.argument,
+    required this.prefix,
+  });
+
+  /// The form, as the model gives it.
+  final ReferenceFormModel form;
+
+  /// The constructor's name, which its one parameter takes too.
+  final String name;
+
+  /// The Dart type the constructor takes.
+  final String argument;
+
+  /// The text written before the argument, or `null` where the argument is
+  /// written as it is.
+  final String? prefix;
+}
+
 /// Everything the writer needs, settled.
 final class FacadePlan {
   /// A plan.
@@ -433,6 +461,7 @@ final class FacadePlan {
     required this.commandIds,
     required this.keys,
     required this.table,
+    required this.references,
   });
 
   /// The model it was made from.
@@ -453,6 +482,10 @@ final class FacadePlan {
 
   /// The engine's method table, in the model's order.
   final List<PlannedTableMethod> table;
+
+  /// The constructors of the item reference, one for each form of the model,
+  /// in its order.
+  final List<PlannedForm> references;
 }
 
 /// Plans the facade of [model] beside [surface], within [scope], or refuses
@@ -504,7 +537,96 @@ FacadePlan planFacade(
     commandIds: commandIds,
     keys: keys,
     table: table,
+    references: _planReferences(model, scope),
   );
+}
+
+/// The member of the item reference that answers it as the engine takes it.
+const String referenceJsonMember = 'toJson';
+
+/// The constructors of the item reference, one for each form of [model], each
+/// named as its form and claimed among the members of the type.
+List<PlannedForm> _planReferences(FacadeModel model, GenerationScope scope) {
+  if (model.referenceForms.isEmpty) {
+    throw const Refusal(
+      'the facade model lists no form of reference, which every reference '
+      'key is written in',
+    );
+  }
+  final Map<String, String> members = <String, String>{
+    ..._objectMembers(scope),
+    referenceJsonMember: 'the reference as the engine takes it',
+  };
+  return <PlannedForm>[
+    for (final ReferenceFormModel form in model.referenceForms)
+      _planForm(form, members),
+  ];
+}
+
+PlannedForm _planForm(ReferenceFormModel form, Map<String, String> members) {
+  _requireMemberName(form.form, 'a reference form');
+  final String name = escapeName(form.form);
+  _claim(
+    members,
+    name,
+    'the reference form `${form.form}`',
+    where: '`$referenceType`',
+  );
+  final WritingModel first = form.writings.first;
+  final ({String argument, String? prefix})? writing = switch (first.shape) {
+    WritingShape.number when _argumentAsItIs.hasMatch(first.text) => (
+      argument: 'int',
+      prefix: null,
+    ),
+    WritingShape.string when _argumentsText.hasMatch(first.text) => (
+      argument: 'String',
+      prefix: null,
+    ),
+    WritingShape.string => switch (_prefixOf(first.text)) {
+      final String prefix => (argument: 'int', prefix: prefix),
+      null => null,
+    },
+    WritingShape.number => null,
+  };
+  if (writing == null) {
+    throw Refusal(
+      'the reference form `${form.form}` is written first as a '
+      '${first.shape.word}, "${first.text}", which this generator cannot '
+      'write',
+    );
+  }
+  return PlannedForm(
+    form: form,
+    name: name,
+    argument: writing.argument,
+    prefix: writing.prefix,
+  );
+}
+
+// The model says in words how a form is written. The words of a first writing
+// this generator can write are of three kinds: the argument as it is, a whole
+// number written as a JSON number (`the id`) or text written as a JSON string
+// (`the name's text`); or text the model quotes as a JSON string, followed by
+// a whole number, which is what the engine reads after it (`"#" followed by
+// the place`). Any other words are refused, since no Dart is written from what
+// the generator cannot read.
+final RegExp _argumentAsItIs = RegExp(r'^the [a-z]+$');
+final RegExp _argumentsText = RegExp(r"^the [a-z]+'s text$");
+final RegExp _quotedPrefix = RegExp(
+  r'^("(?:[^"\\]|\\.)*") followed by the [a-z]+$',
+);
+
+/// The text [words] quote before the argument, or `null` where they are not
+/// of that kind or quote no text.
+String? _prefixOf(String words) {
+  final String? quoted = _quotedPrefix.firstMatch(words)?[1];
+  if (quoted == null) return null;
+  try {
+    final Object? prefix = jsonDecode(quoted);
+    return prefix is String && prefix.isNotEmpty ? prefix : null;
+  } on FormatException {
+    return null;
+  }
 }
 
 /// The methods of [model] must be the surface's callable commands, no more and
@@ -948,12 +1070,20 @@ void _checkTopLevelNames(
   final Map<String, String> taken = <String, String>{
     for (final String name in scope.importedNames)
       name: 'the name `$name` the generated files import',
-    toolsClass: 'the class of the tools',
-    commandIdsClass: 'the class of the command ids',
-    countsClass: 'the class of the counts',
-    keyType: 'the type of the commands\' keys',
-    methodsClass: 'the class of the engine\'s methods',
   };
+  // Each is claimed against what the generated files import, so a type of one
+  // of these names written by hand, a reference beside the generated one among
+  // them, is refused.
+  for (final (String name, String what) in <(String, String)>[
+    (toolsClass, 'the class of the tools'),
+    (commandIdsClass, 'the class of the command ids'),
+    (countsClass, 'the class of the counts'),
+    (keyType, 'the type of the commands\' keys'),
+    (methodsClass, 'the class of the engine\'s methods'),
+    (referenceType, 'the type of a reference to an item'),
+  ]) {
+    _claim(taken, name, what);
+  }
   for (final PlannedMethod method in keys) {
     _claim(
       taken,

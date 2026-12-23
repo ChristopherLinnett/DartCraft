@@ -8,7 +8,7 @@ import 'package:dart_craft/dart_craft.dart';
 import 'package:flutter/foundation.dart';
 
 import '../composition_preview.dart';
-import '../item_reference.dart';
+import '../generated/item_reference.dart';
 import '../own_words.dart';
 import '../state/composition_values.dart';
 import '../state/document_life.dart';
@@ -147,7 +147,7 @@ final class PlaybackController extends DocumentController {
       // one is active by the time a picture is drawn.
       playback = await preview.playComp(
         found.settings,
-        comp: ItemReference.id(found.id),
+        comp: ItemReference.number(found.id),
         from: from,
         rate: rate,
         until: until,
@@ -211,7 +211,7 @@ final class PlaybackController extends DocumentController {
     // Asked before anyone is told of it: a listener's own seek is the newer one, and is to reach
     // the preview after it.
     final Future<PreviewShown?> shown = preview.showComp(
-      comp: composition == null ? null : ItemReference.id(composition),
+      comp: composition == null ? null : ItemReference.number(composition),
       seconds: seconds,
     );
     _tell(at: seconds);

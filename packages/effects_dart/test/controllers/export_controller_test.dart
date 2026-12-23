@@ -31,7 +31,7 @@ final class Rig {
     String output = 'out.mp4',
     Map<String, Object?> extra = const <String, Object?>{},
   }) => controller.start(
-    comp: const ItemReference.id(1),
+    comp: const ItemReference.number(1),
     output: output,
     format: RenderQueueAddFormat.h264,
     extra: extra,
@@ -83,7 +83,7 @@ void main() {
     await settle();
     expect(rig.job.method, 'export');
     expect(rig.job.params, <String, Object?>{
-      'comp': const ItemReference.id(1),
+      'comp': const ItemReference.number(1),
       'output': 'out.mp4',
       'format': RenderQueueAddFormat.h264,
     });

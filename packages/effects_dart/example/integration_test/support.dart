@@ -174,7 +174,7 @@ Future<void> expectFinishedMovie(
   final Map<String, Object?> probed =
       (await answered(
             engine.item.metadata(
-              item: ItemReference.id((item! as num).toInt()),
+              item: ItemReference.number((item! as num).toInt()),
             ),
             'the metadata',
           ))!
@@ -214,7 +214,7 @@ Future<ItemReference> makeComposition(
     ),
     'the made composition',
   );
-  return ItemReference.id(
+  return ItemReference.number(
     ((made! as Map<String, Object?>)['comp']! as num).toInt(),
   );
 }

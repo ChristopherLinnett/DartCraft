@@ -13,14 +13,22 @@ void main() {
     scope = await readRepositoryScope();
   });
 
-  /// The words [planOf] refuses [namespaces] with, beside [tools] and the method table [table].
+  /// The words [planOf] refuses [namespaces] with, beside [tools], the method table [table] and
+  /// the forms of reference [referenceForms].
   String refusal(
     List<Map<String, Object?>> namespaces, {
     Iterable<String> tools = const <String>[],
     List<Map<String, Object?>>? table,
+    List<Map<String, Object?>>? referenceForms,
   }) {
     try {
-      planOf(namespaces, scope, tools: tools, table: table);
+      planOf(
+        namespaces,
+        scope,
+        tools: tools,
+        table: table,
+        referenceForms: referenceForms,
+      );
     } on Refusal catch (refusal) {
       return refusal.message;
     }
@@ -406,15 +414,16 @@ void main() {
       expect(
         refusal(<Map<String, Object?>>[
           one(
-            'item',
-            <Map<String, Object?>>[methodJson('item.go')],
+            'generated',
+            <Map<String, Object?>>[methodJson('generated.go')],
             enums: <Map<String, Object?>>[
-              enumJson('Reference', 'item.go', 'mode', <String>['x']),
+              enumJson('CommandEntry', 'generated.go', 'mode', <String>['x']),
             ],
           ),
         ]),
-        'the name `ItemReference` the generated files import and an enum of '
-        'namespace `item` take the same name `ItemReference`',
+        'the name `GeneratedCommandEntry` the generated files import and an '
+        'enum of namespace `generated` take the same name '
+        '`GeneratedCommandEntry`',
       );
     });
 
@@ -610,6 +619,58 @@ void main() {
         'the type of the commands\' keys and an enum of namespace `command` '
         'take the same name `CommandKey`',
       );
+    });
+
+    test('the type of a reference to an item and an enum of the library', () {
+      expect(
+        refusal(<Map<String, Object?>>[
+          one(
+            'item',
+            <Map<String, Object?>>[
+              methodJson(
+                'item.go',
+                params: <Map<String, Object?>>[
+                  paramJson('how', 'enum', enumName: 'Reference'),
+                ],
+              ),
+            ],
+            enums: <Map<String, Object?>>[
+              enumJson('Reference', 'item.go', 'how', <String>['up']),
+            ],
+          ),
+        ]),
+        'the type of a reference to an item and an enum of namespace `item` '
+        'take the same name `ItemReference`',
+      );
+    });
+
+    test('a type the generator writes and a type of that name the generated '
+        'files import, as a reference written by hand beside the generated '
+        'one', () {
+      for (final (String name, String what) in <(String, String)>[
+        ('ItemReference', 'the type of a reference to an item'),
+        ('EngineTools', 'the class of the tools'),
+      ]) {
+        expect(
+          () => planOf(
+            <Map<String, Object?>>[],
+            GenerationScope(
+              engineMembers: scope.engineMembers,
+              objectMembers: scope.objectMembers,
+              importedNames: <String>{...scope.importedNames, name},
+              writtenCalls: scope.writtenCalls,
+            ),
+          ),
+          throwsA(
+            isA<Refusal>().having(
+              (Refusal refusal) => refusal.message,
+              'message',
+              'the name `$name` the generated files import and $what take '
+                  'the same name `$name`',
+            ),
+          ),
+        );
+      }
     });
 
     test('the class of a command\'s keys and an enum of the library', () {
@@ -1298,12 +1359,102 @@ void main() {
         'vec2': 'package:dart_craft/dart_craft.dart',
         'vec3': 'package:dart_craft/dart_craft.dart',
         'color': 'package:dart_craft/dart_craft.dart',
-        'ref': '../item_reference.dart',
-        'refList': '../item_reference.dart',
+        'ref': 'item_reference.dart',
+        'refList': 'item_reference.dart',
         'json': null,
         'mode': null,
       },
     );
+  });
+
+  group('the item reference is planned from the forms of reference', () {
+    /// The words a plan refuses [forms] with.
+    String formsRefusal(List<Map<String, Object?>> forms) =>
+        refusal(<Map<String, Object?>>[], referenceForms: forms);
+
+    test('each form is a constructor of its name, taking and writing what '
+        'its first writing says, in the model\'s order', () {
+      final FacadePlan plan = planOf(
+        <Map<String, Object?>>[],
+        scope,
+        referenceForms: <Map<String, Object?>>[
+          ...packageReferenceFormsJson(),
+          referenceFormJson('in', 'string', r'"\"$" followed by the id'),
+        ],
+      );
+      expect(
+        <(String, String, String, String?)>[
+          for (final PlannedForm form in plan.references)
+            (form.form.form, form.name, form.argument, form.prefix),
+        ],
+        <(String, String, String, String?)>[
+          ('number', 'number', 'int', null),
+          ('place', 'place', 'int', '#'),
+          ('name', 'name', 'String', null),
+          ('id', 'id', 'int', '@'),
+          ('in', 'in_', 'int', r'"$'),
+        ],
+      );
+    });
+
+    test('words of a first writing it cannot write are refused, naming the '
+        'form and the words', () {
+      for (final (String shape, String words) in <(String, String)>[
+        ('number', 'the place alone, which the number form reads as an id'),
+        ('number', '"@" followed by the id'),
+        ('string', 'the id'),
+        ('string', '"@" and then the id'),
+        ('string', '"" followed by the id'),
+        ('string', r'"\q" followed by the id'),
+        ('string', '"@" followed by the id with leading zeros'),
+      ]) {
+        expect(
+          formsRefusal(<Map<String, Object?>>[
+            referenceFormJson('id', shape, words),
+          ]),
+          'the reference form `id` is written first as a $shape, "$words", '
+          'which this generator cannot write',
+        );
+      }
+    });
+
+    test('a form named as a member the type has, two forms of one name, a '
+        'form that is no member\'s name and no form at all are refused', () {
+      expect(
+        formsRefusal(<Map<String, Object?>>[
+          referenceFormJson('toJson', 'number', 'the id'),
+        ]),
+        'the reference as the engine takes it and the reference form `toJson` '
+        'take the same name `toJson` in `ItemReference`',
+      );
+      expect(
+        formsRefusal(<Map<String, Object?>>[
+          referenceFormJson('hashCode', 'number', 'the id'),
+        ]),
+        'the member `hashCode` of every object and the reference form '
+        '`hashCode` take the same name `hashCode` in `ItemReference`',
+      );
+      expect(
+        formsRefusal(<Map<String, Object?>>[
+          referenceFormJson('id', 'number', 'the id'),
+          referenceFormJson('id', 'string', '"@" followed by the id'),
+        ]),
+        'the reference form `id` and the reference form `id` take the same '
+        'name `id` in `ItemReference`',
+      );
+      expect(
+        formsRefusal(<Map<String, Object?>>[
+          referenceFormJson('Id', 'number', 'the id'),
+        ]),
+        "a reference form, `Id`, is not a member's name as the model writes "
+        'one: letters and digits, the first a lower-case letter',
+      );
+      expect(
+        formsRefusal(<Map<String, Object?>>[]),
+        'the facade model lists no form of reference, which every reference '
+        'key is written in',
+      );
+    });
   });
 
   test('every command has a step, of the call\'s keys, and the plan keeps '

@@ -3,7 +3,7 @@
 // method table does not hold, so the surface the facade is generated from names none of them; the
 // tests hold them to the parent's two SDKs and to the engine's refusal of a key it does not take.
 
-import 'item_reference.dart';
+import 'generated/item_reference.dart';
 import 'request_fields.dart';
 
 /// The six arguments of every typed frame call, each under the key the engine reads it by.

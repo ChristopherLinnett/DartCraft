@@ -100,7 +100,7 @@ void main() {
           <String, Future<Object?> Function(EffectsEngine)>{
             'exec': (EffectsEngine e) => e.exec('a.command'),
             'get': (EffectsEngine e) =>
-                e.get(path: 'p', layer: const ItemReference.id(1)),
+                e.get(path: 'p', layer: const ItemReference.number(1)),
             'mcp': (EffectsEngine e) => e.mcp(setOpacityLine),
             'mcpJson': (EffectsEngine e) => e.mcpJson(<String, Object?>{}),
           };

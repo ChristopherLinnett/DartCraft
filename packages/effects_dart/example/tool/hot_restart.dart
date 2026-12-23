@@ -152,12 +152,12 @@ Future<void> beforeTheRestart() async {
   for (int layer = 1; layer <= blurredLayers; layer++) {
     await document.engine.effect.apply(
       effect: const ItemReference.name('Gaussian Blur'),
-      layers: ItemReference.index(layer),
+      layers: ItemReference.place(layer),
     );
   }
   // The scene's composition is the active one again, as it is at every checkpoint of
   // `state_engine_test.dart`, so the slices compared after the restart are of the same scene.
-  await document.engine.comp.open(comp: ItemReference.id(scene.alpha));
+  await document.engine.comp.open(comp: ItemReference.number(scene.alpha));
   await document.refresh();
   // The engine's history is capped, so the export's step is told by its label and not by a count.
   expect(<String>[
@@ -177,7 +177,7 @@ Future<void> beforeTheRestart() async {
   // and both are found running because the first is the long one that has begun.
   final EngineJob? queued = flavor == succeedFlavor
       ? await document.engine.export(
-          comp: ItemReference.id(scene.beta),
+          comp: ItemReference.number(scene.beta),
           output: '${outputFolder().path}/$queuedBase.png',
           format: RenderQueueAddFormat.png,
         )

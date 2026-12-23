@@ -152,14 +152,47 @@ List<Map<String, Object?>> packageTableJson() => <Map<String, Object?>>[
     ),
 ];
 
+/// The JSON of a form of reference named [form], written first in [shape] as [text] and then as
+/// each of [more], and read by a layer as [reads].
+Map<String, Object?> referenceFormJson(
+  String form,
+  String shape,
+  String text, {
+  List<Map<String, Object?>> more = const <Map<String, Object?>>[],
+  String reads = 'id',
+}) => <String, Object?>{
+  'form': form,
+  'doc': 'The form `$form`.',
+  'writings': <Map<String, Object?>>[
+    <String, Object?>{'shape': shape, 'text': text},
+    ...more,
+  ],
+  'readings': <Map<String, Object?>>[
+    <String, Object?>{'item': 'layer', 'reads': reads},
+  ],
+};
+
+/// The JSON of the forms of reference the package's own sources make, each first written in the
+/// words the pinned model writes it in: a facade written from a model of them holds the reference
+/// those sources compile against.
+List<Map<String, Object?>> packageReferenceFormsJson() =>
+    <Map<String, Object?>>[
+      referenceFormJson('number', 'number', 'the id'),
+      referenceFormJson('place', 'string', '"#" followed by the place'),
+      referenceFormJson('name', 'string', "the name's text"),
+      referenceFormJson('id', 'string', '"@" followed by the id'),
+    ];
+
 /// The JSON of a model of [namespaces], whose method table is [table], or the package's own
-/// ([packageTableJson]) when none is given.
+/// ([packageTableJson]) when none is given, and whose forms of reference are [referenceForms], or
+/// the package's own ([packageReferenceFormsJson]).
 Map<String, Object?> modelJson(
   List<Map<String, Object?>> namespaces, {
   Object? schemaVersion = knownSchemaVersion,
   Map<String, Object?>? sdkTypes,
   Object? stepType = knownStepType,
   List<Map<String, Object?>>? table,
+  List<Map<String, Object?>>? referenceForms,
 }) => <String, Object?>{
   'schemaVersion': schemaVersion,
   'app': 'effectcraft',
@@ -187,6 +220,7 @@ Map<String, Object?> modelJson(
       },
   'namespaces': namespaces,
   'methods': table ?? packageTableJson(),
+  'referenceForms': referenceForms ?? packageReferenceFormsJson(),
 };
 
 /// The JSON of a surface whose callable commands are [callable], and whose tools are [tools], each
@@ -244,16 +278,19 @@ List<String> idsOf(List<Map<String, Object?>> namespaces) => <String>[
 
 /// What [planFacade] makes of [namespaces], with a surface of just their
 /// methods and of [tools], those [reading] names marked as changing nothing,
-/// and the method table [table] or the package's own, within the real
-/// package's scope.
+/// the method table [table] or the package's own, and the forms of reference
+/// [referenceForms] or the package's own, within the real package's scope.
 FacadePlan planOf(
   List<Map<String, Object?>> namespaces,
   GenerationScope scope, {
   Iterable<String> tools = const <String>[],
   Iterable<String> reading = const <String>[],
   List<Map<String, Object?>>? table,
+  List<Map<String, Object?>>? referenceForms,
 }) => planFacade(
-  FacadeModel.fromJson(modelJson(namespaces, table: table)),
+  FacadeModel.fromJson(
+    modelJson(namespaces, table: table, referenceForms: referenceForms),
+  ),
   Surface.fromJson(
     surfaceJson(idsOf(namespaces), tools: tools, reading: reading),
   ),

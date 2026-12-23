@@ -315,6 +315,173 @@ void main() {
     );
   });
 
+  group('reading the forms of reference', () {
+    Map<String, Object?> withForms(List<Map<String, Object?>> forms) =>
+        modelJson(<Map<String, Object?>>[], referenceForms: forms);
+
+    test('reads each form in its order: its name, its doc, its writings with '
+        'their shapes in theirs, and how each kind of item reads it', () {
+      final FacadeModel model = FacadeModel.fromJson(
+        withForms(<Map<String, Object?>>[
+          referenceFormJson('number', 'number', 'the id'),
+          <String, Object?>{
+            ...referenceFormJson(
+              'place',
+              'string',
+              '"#" followed by the place',
+              more: <Map<String, Object?>>[
+                <String, Object?>{'shape': 'number', 'text': 'the place alone'},
+              ],
+            ),
+            'readings': <Map<String, Object?>>[
+              <String, Object?>{
+                'item': 'layer',
+                'reads': 'name',
+                'otherwise': 'number',
+                'shadowedBy': <String>['place', 'id'],
+              },
+              <String, Object?>{'item': 'mask', 'reads': 'name'},
+            ],
+          },
+        ]),
+      );
+      // A record compares a list it holds by identity, so each form is a list of its parts.
+      expect(
+        <List<Object?>>[
+          for (final ReferenceFormModel form in model.referenceForms)
+            <Object?>[
+              form.form,
+              form.doc,
+              <(WritingShape, String)>[
+                for (final WritingModel writing in form.writings)
+                  (writing.shape, writing.text),
+              ],
+              <List<Object?>>[
+                for (final ReadingModel reading in form.readings)
+                  <Object?>[
+                    reading.item,
+                    reading.reads,
+                    reading.otherwise,
+                    reading.shadowedBy,
+                  ],
+              ],
+            ],
+        ],
+        <List<Object?>>[
+          <Object?>[
+            'number',
+            'The form `number`.',
+            <(WritingShape, String)>[(WritingShape.number, 'the id')],
+            <List<Object?>>[
+              <Object?>['layer', 'id', null, <String>[]],
+            ],
+          ],
+          <Object?>[
+            'place',
+            'The form `place`.',
+            <(WritingShape, String)>[
+              (WritingShape.string, '"#" followed by the place'),
+              (WritingShape.number, 'the place alone'),
+            ],
+            <List<Object?>>[
+              <Object?>[
+                'layer',
+                'name',
+                'number',
+                <String>['place', 'id'],
+              ],
+              <Object?>['mask', 'name', null, <String>[]],
+            ],
+          ],
+        ],
+      );
+    });
+
+    test('refuses a writing of a shape it does not know, naming the form', () {
+      expect(
+        refusal(
+          withForms(<Map<String, Object?>>[
+            referenceFormJson('id', 'object', '"@" followed by the id'),
+          ]),
+        ),
+        'the reference form `id` is written in the shape `object`, which this '
+        'generator does not know',
+      );
+    });
+
+    test('refuses a form with no writing, which has none to write first', () {
+      expect(
+        refusal(
+          withForms(<Map<String, Object?>>[
+            <String, Object?>{
+              ...referenceFormJson('id', 'string', '"@" followed by the id'),
+              'writings': <Object?>[],
+            },
+          ]),
+        ),
+        'the reference form `id` has no writing',
+      );
+    });
+
+    test('refuses forms of a shape it cannot rely on, naming where', () {
+      expect(
+        refusal(<String, Object?>{
+          ...modelJson(<Map<String, Object?>>[]),
+          'referenceForms': null,
+        }),
+        'the facade model: `referenceForms` is not a list',
+      );
+      Map<String, Object?> withReading(Map<String, Object?> reading) =>
+          withForms(<Map<String, Object?>>[
+            <String, Object?>{
+              ...referenceFormJson('name', 'string', "the name's text"),
+              'readings': <Object?>[reading],
+            },
+          ]);
+      expect(
+        refusal(
+          withReading(<String, Object?>{
+            'item': 'layer',
+            'reads': 'name',
+            'shadowedBy': <Object?>['place', 2],
+          }),
+        ),
+        'the facade model: `referenceForms`[0]: `readings`[0]: `shadowedBy` '
+        'is not a list of text',
+      );
+      expect(
+        refusal(
+          withReading(<String, Object?>{
+            'item': 'layer',
+            'reads': 'name',
+            'otherwise': null,
+          }),
+        ),
+        'the facade model: `referenceForms`[0]: `readings`[0]: `otherwise` '
+        'is not text',
+      );
+      expect(
+        refusal(withReading(<String, Object?>{'item': 'layer'})),
+        'the facade model: `referenceForms`[0]: `readings`[0]: `reads` is not '
+        'text',
+      );
+      expect(
+        refusal(
+          withForms(<Map<String, Object?>>[
+            <String, Object?>{
+              ...referenceFormJson('id', 'string', '"@" followed by the id'),
+              'writings': <Object?>[
+                <String, Object?>{'shape': 'string'},
+              ],
+            },
+          ]),
+        ),
+        'the facade model: `referenceForms`[0]: `writings`[0]: `text` is not '
+        'text',
+      );
+    });
+  });
+
   group('reading the surface', () {
     String surfaceRefusal(Map<String, Object?> json) {
       try {
