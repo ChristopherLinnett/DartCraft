@@ -15,12 +15,13 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'dart:ui' show Size;
 
-import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/core_transport.dart';
 import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/engine_platforms.dart';
+import 'package:effects_dart/src/generated/read_replies.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
+import 'package:effects_dart/src/state/reply_parsers.dart';
 import 'package:effects_dart/src/state/round_line.dart';
 import 'package:effects_dart/src/state/reply_value.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -80,36 +81,17 @@ final class Scene {
 
   /// What the engine's project and compositions call the scene's parts, by their names.
   static Future<Scene> read(CraftEngine core) async {
-    final EffectsEngine engine = pastTheDoor(core);
-    final List<Object?> items = asList(
-      asMap(
-        await answered(
-          engine.project.summary(),
-          'the project, asked of the engine',
-        ),
-      )['items'],
-    );
-    int item(String name) => asInt(
-      asMap(items.singleWhere((Object? i) => asMap(i)['name'] == name))['id'],
-    );
-    Future<int> layer(int comp, String name) async {
-      final List<Object?> layers = asList(
-        asMap(
-          await answered(
-            engine.comp.info(comp: ItemReference.number(comp)),
-            'composition $comp, asked of the engine',
-          ),
-        )['layers'],
-      );
-      return asInt(
-        asMap(
-          layers.singleWhere((Object? l) => asMap(l)['name'] == name),
-        )['id'],
-      );
-    }
+    final ProjectAnswer project = await askRead(core.mcp, const ReadProject());
+    int composition(String name) => project.compositions.compositions
+        .singleWhere((CompositionSummary each) => each.name == name)
+        .id;
+    Future<int> layer(int comp, String name) async => (await askRead(
+      core.mcp,
+      ReadComposition(comp),
+    )).layers.layers.singleWhere((LayerState each) => each.name == name).id;
 
-    final int alpha = item('Alpha');
-    final int beta = item('Beta');
+    final int alpha = composition('Alpha');
+    final int beta = composition('Beta');
     return Scene(
       alpha: alpha,
       beta: beta,
@@ -119,46 +101,21 @@ final class Scene {
   }
 }
 
-/// The reply of the command [id], asked of the core's engine: past the document's door, so that
-/// asking is followed by no round.
-Future<Object?> command(
-  CraftEngine core,
-  String id, [
-  Map<String, Object?> params = const <String, Object?>{},
-]) => answered(
-  core.request(EngineMethods.exec, RunStep(id, params: params).toJson()),
-  'command $id, asked of the engine',
+/// Adds a layer to the active composition of the core's engine, past the document's door: an edit
+/// no round of a document reads.
+Future<void> editPastTheDocument(CraftEngine core) => answered(
+  pastTheDoor(core).layer.newSolid(name: 'Past the document'),
+  'the edit made past the document',
 );
 
-/// The engine's history as the test reads its listing, [reply], an answer of
-/// `edit.history.list`: the id of each state in its order, the one the document is in, and the one
-/// that was made from, `null` for the first.
-({List<String> ids, String current, String? previous}) historyOf(
-  Object? reply,
-) {
-  final Map<String, Object?> listing = asMap(reply);
-  final List<Object?> states = asList(listing['states']);
-  final List<String> ids = <String>[
-    for (final Object? state in states) asMap(state)['id']! as String,
-  ];
-  final Map<String, Object?> current = asMap(states[asInt(listing['current'])]);
-  final Object? parent = current['parent'];
-  return (
-    ids: ids,
-    current: current['id']! as String,
-    previous: parent == null ? null : ids[asInt(parent)],
-  );
-}
-
 /// The engine's transport, which hands on everything as it is but the first undo it is sent:
-/// before that it makes [_another] past the document, as another holder of the engine whose call
+/// before that it makes an edit past the document, as another holder of the engine whose call
 /// lands between a read of the history and the undo does.
 final class _MovesBeforeUndo implements EngineTransport {
-  _MovesBeforeUndo(this._core, this._another) : _engine = CoreTransport(_core);
+  _MovesBeforeUndo(this._core) : _engine = CoreTransport(_core);
 
   final CraftEngine _core;
   final CoreTransport _engine;
-  final RunStep _another;
   bool _moved = false;
 
   @override
@@ -167,7 +124,7 @@ final class _MovesBeforeUndo implements EngineTransport {
         method == EngineMethods.exec &&
         params[ExecMethodKeys.command] == EngineCommandIds.editUndo) {
       _moved = true;
-      await command(_core, _another.command, _another.params);
+      await editPastTheDocument(_core);
     }
     return _engine.request(method, params);
   }
@@ -213,6 +170,10 @@ Future<void> makeScene(EffectsEngine engine) async {
   }
 }
 
+/// The id of the one layer of the composition [comp], asked of the core's engine.
+Future<int> onlyLayerOf(CraftEngine core, int comp) async =>
+    (await askRead(core.mcp, ReadComposition(comp))).layers.layers.single.id;
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -244,12 +205,7 @@ void main() {
       'the imported file',
     );
     await eventually(() async {
-      expect(
-        asList(
-          asMap(await command(core, EngineCommandIds.jobsList))['finished'],
-        ),
-        isNotEmpty,
-      );
+      expect((await askRead(core.mcp, const ReadJobs())).finished, isNotEmpty);
     });
 
     final Scene scene = await Scene.read(core);
@@ -299,12 +255,12 @@ void main() {
     }
 
     Future<void> slicesEqualTheEngine(Slices slices, String moment) async {
-      final EngineAnswers answers = await agreeing(slices, core, moment);
+      await agreeing(slices, core, moment);
       // The comparison ties the project's time to whichever composition is active, so the
-      // scene's own checkpoint, Alpha active at 3 s, is held here, on the answers the slices were
-      // just found to equal.
+      // scene's own checkpoint, Alpha active at 3 s, is held here, on the slices just found to
+      // equal the engine's answers.
       expect(
-        answers.state['active_comp'],
+        slices.document.activeComposition.value!.active,
         scene.alpha,
         reason: '$moment: the active composition is Alpha',
       );
@@ -336,19 +292,17 @@ void main() {
     // After an edit: the whole scene, every selection and a keyframe, a mask and expressions.
     Slices slices = Slices(document, scene.held);
     await slicesEqualTheEngine(slices, 'after an edit');
+    // The tree is the slice's, which was just found to equal the engine's, its uids among it.
+    final HeldTree front = (
+      comp: scene.alpha,
+      layer: scene.front,
+      depth: deepTree,
+    );
     expect(
       slices.document.selection.value!.active.vertices.single.mask,
-      asInt(
-        _maskUid(
-          asMap(
-            (await EngineAnswers.ask(core, scene.held)).trees[(
-              comp: scene.alpha,
-              layer: scene.front,
-              depth: deepTree,
-            )],
-          ),
-        ),
-      ),
+      nodesUnder(slices.trees[front]!.value!.root)
+          .singleWhere((PropertyNode node) => node.mask != null)
+          .uid,
       reason: 'the recipe names the mask by a uid this engine gave another',
     );
 
@@ -406,21 +360,9 @@ void main() {
         end: (held) => held.dispose(),
       );
       final EffectsEngine engine = document.engine;
-      Future<int> makeComposition(String what) async => asInt(
-        asMap(
-          await answered(
-            engine.comp.new_(
-              name: 'Held',
-              width: 640,
-              height: 360,
-              frameRate: 30,
-              duration: 2,
-            ),
-            what,
-          ),
-        )['comp'],
-      );
-      int comp = await makeComposition('the made composition');
+      Future<int> madeAnew() async =>
+          (await makeComposition(engine, 2, name: 'Held')).toJson() as int;
+      int comp = await madeAnew();
 
       /// The slice of the composition's figures, listened to and read once.
       Future<DocumentSlice<CompositionState>> held() async {
@@ -465,9 +407,7 @@ void main() {
           'the round after new project $starting',
         );
         expect(slice.isClosed, isTrue, reason: 'new project $starting');
-        comp = await makeComposition(
-          'the composition of new project $starting',
-        );
+        comp = await madeAnew();
         slice = await held();
       }
 
@@ -477,9 +417,8 @@ void main() {
         CraftEngine.running(noun: effectsNoun),
         'the running engines',
       )).single;
-      Future<int> epoch() async => asInt(
-        asMap(await askTool(core.mcp, EngineTools.getState))['projectEpoch'],
-      );
+      Future<int> epoch() async =>
+          (await askRead(core.mcp, const ReadState())).projectEpoch;
       final List<int> epochs = <int>[await epoch()];
       for (int starting = 1; starting <= 2; starting++) {
         await answered(engine.file.newProject(), 'the empty project $starting');
@@ -516,34 +455,22 @@ void main() {
         width: 1080,
         height: 1920,
       );
-      final int comp = asInt(
-        asMap(
-          await answered(
-            engine.comp.new_(
-              name: 'Read',
-              width: 640,
-              height: 360,
-              frameRate: 30,
-              duration: 2,
-            ),
-            'the made composition',
-          ),
-        )['comp'],
+      final ItemReference read = await makeSolidComposition(
+        engine,
+        2,
+        name: 'Read',
       );
-      final int layer = asInt(
-        asMap(
-          await answered(
-            engine.layer.newSolid(name: 'Fill'),
-            'the added solid layer',
-          ),
-        )['layer'],
-      );
+      final int comp = read.toJson() as int;
+      // The core's own engine, the one the document started, and the same engine past the
+      // document's door, for the reads that are none of the document's.
+      final CraftEngine core = (await answered(
+        CraftEngine.running(noun: effectsNoun),
+        'the running engines',
+      )).single;
+      final EffectsEngine past = pastTheDoor(core);
+      final int layer = await onlyLayerOf(core, comp);
       await answered(
-        engine.set(
-          path: opacity,
-          layer: ItemReference.number(layer),
-          value: 50,
-        ),
+        engine.set(path: opacity, layer: ItemReference.id(layer), value: 50),
         'the value set',
       );
       await answered(engine.time.set_(time: 1), 'the time set');
@@ -556,13 +483,6 @@ void main() {
       addTearDown(() => figures.removeListener(listener));
       await answered(document.refresh(), 'the refreshed document');
 
-      // The core's own engine, the one the document started: the reads below that the effects
-      // engine has no call for are the core's.
-      final CraftEngine core = (await answered(
-        CraftEngine.running(noun: effectsNoun),
-        'the running engines',
-      )).single;
-
       PreviewController? preview;
       final disposePreview = endsOnce(
         (PreviewController late) => late.dispose(),
@@ -574,48 +494,52 @@ void main() {
       });
       await expectReadsChangeNothing(
         reads: <String, Future<void> Function()>{
-          'props': () async {
+          EngineMethods.props: () async {
             final Map<String, Object?> tree = await answered(
-              engine.props(
-                layer: ItemReference.number(layer),
-                comp: ItemReference.number(comp),
-              ),
+              past.props(layer: ItemReference.id(layer), comp: read),
               'the layer tree',
             );
-            expect(tree['properties'], isA<Map<String, Object?>>());
-          },
-          'get': () async {
-            final Map<String, Object?> property = await answered(
-              engine.get(
-                path: opacity,
-                layer: ItemReference.number(layer),
-                comp: ItemReference.number(comp),
-              ),
-              'the property read',
-            );
-            expect(property['value'], 50);
-          },
-          'timings': () async {
             expect(
-              await answered(
-                engine.timings(comp: ItemReference.number(comp), runs: 1),
-                'the timings',
-              ),
+              readLayerProperties(
+                GetLayerReply(ReplyValue(EngineMethods.props, tree)),
+              ).root.children,
               isNotEmpty,
             );
           },
-          'commands': () async {
+          EngineMethods.get_: () async {
+            final Map<String, Object?> property = await answered(
+              past.get(
+                path: opacity,
+                layer: ItemReference.id(layer),
+                comp: read,
+              ),
+              'the property read',
+            );
+            expect(
+              readProperty(
+                GetPropertyReply(ReplyValue(EngineMethods.get_, property)),
+              ).value,
+              50,
+            );
+          },
+          EngineMethods.timings: () async {
+            expect(
+              await answered(past.timings(comp: read, runs: 1), 'the timings'),
+              isNotEmpty,
+            );
+          },
+          EngineMethods.commands: () async {
             expect(
               await answered(
-                core.request(EngineMethods.commands, <String, Object?>{}),
+                past.request(EngineMethods.commands),
                 'the command list',
               ),
               isNotEmpty,
             );
           },
-          'frame': () async {
+          'a frame': () async {
             final FrameData frame = await answered(
-              core.frameBytes(<String, Object?>{'comp': comp, 'maxSide': 64}),
+              past.frameBytes(comp: read, maxSide: 64),
               'the rendered frame',
             );
             expect(frame.width, greaterThan(0));
@@ -741,68 +665,52 @@ void main() {
     timeout: testLimit,
   );
 
-  /// A started document, which ends its engine as the test ends, the core's own engine, the one
-  /// the document started, and the made composition's id with its one layer's.
-  Future<({EffectsDocument document, CraftEngine core, int comp, int layer})>
+  /// A document at rest over an engine of its own ([documentAtRest]), the core's own engine, the
+  /// same engine past the document's door, and the made composition's id with its one layer's.
+  Future<
+    ({
+      EffectsDocument document,
+      CraftEngine core,
+      EffectsEngine past,
+      int comp,
+      int layer,
+    })
+  >
   started() async {
     final Directory scratch = Directory.systemTemp.createTempSync('moved-');
     addTearDown(() => scratch.deleteSync(recursive: true));
-    final EffectsDocument document = await made(
-      EffectsDocument.start(folders: foldersIn('${scratch.path}/container')),
-      'the started document',
-      end: (held) => held.dispose(),
+    final (:EffectsDocument document, :CraftEngine core) = await documentAtRest(
+      foldersIn('${scratch.path}/container'),
     );
-    final CraftEngine core = (await answered(
-      CraftEngine.running(noun: effectsNoun),
-      'the running engines',
-    )).single;
-    final int comp = asInt(
-      asMap(
-        await command(core, EngineCommandIds.compNew, <String, Object?>{
-          CompNewKeys.name: 'Moved',
-          CompNewKeys.width: 640,
-          CompNewKeys.height: 360,
-          CompNewKeys.frameRate: 30,
-          CompNewKeys.duration: 4,
-        }),
-      )['comp'],
+    final EffectsEngine past = pastTheDoor(core);
+    final int comp =
+        (await makeSolidComposition(past, 4, name: 'Moved')).toJson() as int;
+    return (
+      document: document,
+      core: core,
+      past: past,
+      comp: comp,
+      layer: await onlyLayerOf(core, comp),
     );
-    final int layer = asInt(
-      asMap(
-        await command(core, EngineCommandIds.layerNewSolid, <String, Object?>{
-          LayerNewSolidKeys.name: 'Fill',
-        }),
-      )['layer'],
-    );
-    return (document: document, core: core, comp: comp, layer: layer);
   }
 
   group('the engine refuses, changing nothing, a call that names a state its '
       'history has moved on from', () {
-    /// An edit made past the document, which no round of it reads.
-    const RunStep another = RunStep(
-      EngineCommandIds.layerNewSolid,
-      params: <String, Object?>{LayerNewSolidKeys.name: 'Past the document'},
-    );
-
     boundedTest('a jump to a step of the history slice\'s value, after an edit '
         'no round read', () async {
-      final (:document, :core, comp: _, layer: _) = await started();
+      final (:document, :core, :past, comp: _, layer: _) = await started();
       final DocumentSlice<HistoryState> history = document.history;
       void listener() {}
       history.addListener(listener);
       addTearDown(() => history.removeListener(listener));
       await answered(document.refresh(), 'the refreshed document');
       final HistoryState shown = history.value!;
-      final ({List<String> ids, String current, String? previous}) read =
-          historyOf(await command(core, EngineCommandIds.editHistoryList));
-      expect(read.ids, hasLength(shown.steps.length));
+      final HistoryAnswer read = await askRead(core.mcp, const ReadHistory());
+      expect(read.state, shown);
 
-      await command(core, another.command, another.params);
-      final Object? moved = await command(
-        core,
-        EngineCommandIds.editHistoryList,
-      );
+      await editPastTheDocument(core);
+      Future<Object?> listing() => askTool(core.mcp, EngineTools.history);
+      final Object? moved = await listing();
       expect(history.value, same(shown), reason: 'no round read the edit');
 
       final CommandFailedException refusal =
@@ -815,15 +723,12 @@ void main() {
       expect(
         refusal.message,
         (await refusalOf<CommandFailedException>(
-          command(core, EngineCommandIds.editHistoryGoto, <String, Object?>{
-            EditHistoryGotoKeys.id: read.ids.first,
-            EditHistoryGotoKeys.expect: read.current,
-          }),
+          past.edit.history.goto(id: read.ids.first, expect: read.current),
           'the same jump, asked of the engine',
         )).message,
       );
       expect(
-        await command(core, EngineCommandIds.editHistoryList),
+        await listing(),
         moved,
         reason: 'the refused jump changed nothing',
       );
@@ -832,10 +737,8 @@ void main() {
     boundedTestWidgets('a cancel\'s undo of a drag\'s step, after an edit '
         'that reached the engine between the cancel\'s read of the history '
         'and its undo', (WidgetTester tester) async {
-      final (document: _, :core, :comp, :layer) = await started();
-      final EffectsDocument moving = EffectsDocument(
-        _MovesBeforeUndo(core, another),
-      );
+      final (document: _, :core, :past, :comp, :layer) = await started();
+      final EffectsDocument moving = EffectsDocument(_MovesBeforeUndo(core));
       addTearDown(
         () => answered(moving.dispose(), 'the document over the hook, ended'),
       );
@@ -851,8 +754,10 @@ void main() {
         () => drag.answered == 1,
         'the drag\'s call, answered',
       );
-      final ({List<String> ids, String current, String? previous}) dragged =
-          historyOf(await command(core, EngineCommandIds.editHistoryList));
+      final HistoryAnswer dragged = await askRead(
+        core.mcp,
+        const ReadHistory(),
+      );
 
       final CommandFailedException refusal =
           await refusalOf<CommandFailedException>(
@@ -865,15 +770,12 @@ void main() {
       expect(
         refusal.message,
         (await refusalOf<CommandFailedException>(
-          command(core, EngineCommandIds.editUndo, <String, Object?>{
-            EditUndoKeys.expect: dragged.current,
-          }),
+          past.edit.undo(expect: dragged.current),
           'the same undo, asked of the engine',
         )).message,
       );
       // The drag's step stands, and the edit made past the document on it: nothing was undone.
-      final ({List<String> ids, String current, String? previous}) after =
-          historyOf(await command(core, EngineCommandIds.editHistoryList));
+      final HistoryAnswer after = await askRead(core.mcp, const ReadHistory());
       expect(after.previous, dragged.current);
       expect(after.ids, hasLength(dragged.ids.length + 1));
     }, timeout: testLimit);
@@ -883,63 +785,51 @@ void main() {
       'that is gone, by its id, are each the engine\'s refusal in its own '
       'words, though the id is the place of a layer that stands, and change '
       'nothing', () async {
-    final (:document, :core, :comp, layer: gone) = await started();
+    final (:document, :core, :past, :comp, layer: gone) = await started();
     // Layers above the first, until one stands at the place its id would be read as.
     expect(gone, lessThan(32), reason: 'a fresh project gives small ids');
-    final List<int> standing = <int>[
-      for (int made = 0; made < gone; made++)
-        asInt(
-          asMap(
-            await command(
-              core,
-              EngineCommandIds.layerNewSolid,
-              <String, Object?>{LayerNewSolidKeys.name: 'Stands $made'},
-            ),
-          )['layer'],
-        ),
-    ];
-    await command(core, EngineCommandIds.editClear, <String, Object?>{
-      EditClearKeys.layers: <ItemReference>[ItemReference.id(gone)],
-    });
-    Future<Object?> composition() =>
-        askTool(core.mcp, EngineTools.getComp, ReadComposition(comp).arguments);
-    final List<Map<String, Object?>> rows = <Map<String, Object?>>[
-      for (final Object? row in asList(asMap(await composition())['layers']))
-        asMap(row),
-    ];
-    expect(
-      rows.map((Map<String, Object?> row) => row['id']),
-      unorderedEquals(standing),
+    for (int made = 0; made < gone; made++) {
+      await answered(
+        past.layer.newSolid(name: 'Stands $made'),
+        'the solid layer that stands, $made',
+      );
+    }
+    await answered(
+      past.edit.clear(layers: <ItemReference>[ItemReference.id(gone)]),
+      'the layer cleared',
     );
+    final List<LayerState> standing = (await askRead(
+      core.mcp,
+      ReadComposition(comp),
+    )).layers.layers;
+    expect(standing, hasLength(gone));
+    expect(standing.map((LayerState layer) => layer.id), isNot(contains(gone)));
     // So the id written as a number, which the engine reads as a place where no layer has the
     // id, names another layer, and this test cannot pass by finding none.
-    final Object? atItsPlace = rows.singleWhere(
-      (Map<String, Object?> row) => row['index'] == gone,
-    )['id'];
+    final int atItsPlace = standing
+        .singleWhere((LayerState layer) => layer.index == gone)
+        .id;
+    Future<Object?> named(ItemReference layer) => answered(
+      past.props(layer: layer, comp: ItemReference.number(comp), depth: 0),
+      'the layer $layer names',
+    );
     expect(
-      asMap(
-        await askTool(core.mcp, EngineTools.getLayer, <String, Object?>{
-          'comp': comp,
-          'layer': gone,
-          'depth': 0,
-        }),
-      )['id'],
-      atItsPlace,
+      await named(ItemReference.number(gone)),
+      await named(ItemReference.id(atItsPlace)),
       reason: 'the engine reads the number as a place',
     );
 
     // What the engine holds, asked past the document, which every refusal below must leave.
-    Future<Object?> held() async => <String, Object?>{
-      'comp': await composition(),
-      'history': await askTool(core.mcp, EngineTools.history),
-      for (final int layer in standing)
-        '$layer': await askTool(
-          core.mcp,
-          EngineTools.getLayer,
-          ReadLayerProperties(comp, layer, deepTree).arguments,
-        ),
-    };
-    final Object? before = await held();
+    Future<List<Object?>> held() async => <Object?>[
+      for (final DocumentRead<Object> read in <DocumentRead<Object>>[
+        ReadComposition(comp),
+        const ReadHistory(),
+        for (final LayerState layer in standing)
+          ReadLayerProperties(comp, layer.id, deepTree),
+      ])
+        await askTool(core.mcp, read.tool, read.arguments),
+    ];
+    final List<Object?> before = await held();
 
     // The document's own reads of the layer, as a round's line sends and reads them.
     for (final DocumentRead<Object> read in <DocumentRead<Object>>[
@@ -955,22 +845,11 @@ void main() {
         'the round\'s read ${read.tool}',
       );
       // The engine's words, asked past the round's reader.
-      final Object? asked = jsonDecode(
-        (await answered(
-          core.mcp(jsonEncode(roundMessage(line).single)),
-          'the same read, asked of the engine',
-        ))!,
+      final String words = await wordsRefusing(
+        core.mcp,
+        read.tool,
+        read.arguments,
       );
-      final String words = switch (asked) {
-        {
-          'result': {
-            'isError': true,
-            'content': [{'text': final String text}, ...],
-          },
-        } =>
-          text,
-        _ => fail('the engine did not refuse ${read.tool}: $asked'),
-      };
       expect(words, contains(jsonEncode(ItemReference.id(gone))));
       expect(outcomes, <Matcher>[
         isA<ReadFailed>()
@@ -981,7 +860,7 @@ void main() {
               isA<CommandFailedException>()
                   .having(
                     (CommandFailedException e) => e.command,
-                    'command',
+                    'the call refused',
                     read.tool,
                   )
                   .having(
@@ -998,79 +877,54 @@ void main() {
     addTearDown(inspector.dispose);
     final TimelineController timeline = TimelineController(document);
     addTearDown(timeline.dispose);
-    final CraftException valueRefused = await refusalOf<CraftException>(
-      inspector.setValue(
-        composition: comp,
-        layer: gone,
-        path: opacity,
-        value: 50,
-      ),
-      'a value set',
-    );
-    final CraftException moveRefused = await refusalOf<CraftException>(
-      timeline.move(composition: comp, layers: <int>[gone], by: 1),
-      'a move',
-    );
-    for (final (
-          String what,
-          CraftException refusal,
-          String id,
-          Map<String, Object?> params,
-        )
-        in <(String, CraftException, String, Map<String, Object?>)>[
-          (
-            'a value set',
-            valueRefused,
-            EngineCommandIds.propSet,
-            <String, Object?>{
-              PropSetKeys.layer: ItemReference.id(gone),
-              PropSetKeys.path: opacity,
-              PropSetKeys.value: 50,
-              PropSetKeys.comp: comp,
-            },
-          ),
-          (
-            'a move',
-            moveRefused,
-            EngineCommandIds.layerTiming,
-            <String, Object?>{
-              LayerTimingKeys.layers: <ItemReference>[ItemReference.id(gone)],
-              LayerTimingKeys.delta: 1,
-              LayerTimingKeys.comp: comp,
-            },
-          ),
-        ]) {
-      expect(refusal.message, contains(jsonEncode(ItemReference.id(gone))));
-      expect(
-        asRefusal(refusal).toJson(),
-        asRefusal(
-          await refusalOf<CraftException>(
-            command(core, id, params),
-            'the same $id, asked of the engine',
-          ),
-        ).toJson(),
-        reason: what,
-      );
+    void sameRefusal(String what, CraftException edit, CraftException asked) {
+      expect(edit.message, contains(jsonEncode(ItemReference.id(gone))));
+      expect(asRefusal(edit).toJson(), asRefusal(asked).toJson(), reason: what);
     }
+
+    sameRefusal(
+      'a value set',
+      await refusalOf<CraftException>(
+        inspector.setValue(
+          composition: comp,
+          layer: gone,
+          path: opacity,
+          value: 50,
+        ),
+        'a value set',
+      ),
+      await refusalOf<CraftException>(
+        past.prop.set_(
+          layer: ItemReference.id(gone),
+          path: opacity,
+          value: 50,
+          comp: ItemReference.number(comp),
+        ),
+        'the same value set, asked of the engine',
+      ),
+    );
+    sameRefusal(
+      'a move',
+      await refusalOf<CraftException>(
+        timeline.move(composition: comp, layers: <int>[gone], by: 1),
+        'a move',
+      ),
+      await refusalOf<CraftException>(
+        past.layer.timing(
+          layers: <ItemReference>[ItemReference.id(gone)],
+          delta: 1,
+          comp: ItemReference.number(comp),
+        ),
+        'the same move, asked of the engine',
+      ),
+    );
     expect(await held(), before, reason: 'nothing changed');
   }, timeout: testLimit);
 }
 
-/// The uid of the mask in the property tree of [answer]: the one group the engine marks as a mask.
-Object? _maskUid(Map<String, Object?> answer) {
-  Object? found(Map<String, Object?> node) {
-    if (node['mask'] != null) {
-      return node['uid'];
-    }
-    for (final Object? child
-        in (node['children'] as List<Object?>?) ?? const <Object?>[]) {
-      final Object? uid = found(asMap(child));
-      if (uid != null) {
-        return uid;
-      }
-    }
-    return null;
-  }
-
-  return found(asMap(answer['properties']));
-}
+/// [node] and everything under it, in the tree's order.
+Iterable<PropertyNode> nodesUnder(PropertyNode node) => <PropertyNode>[
+  node,
+  for (final PropertyNode child in node.children ?? const <PropertyNode>[])
+    ...nodesUnder(child),
+];

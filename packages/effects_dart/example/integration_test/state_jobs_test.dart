@@ -11,7 +11,6 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/engine_platforms.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -779,15 +778,8 @@ void main() {
       final Directory scratch = Directory.systemTemp.createTempSync('landed-');
       addTearDown(() => scratch.deleteSync(recursive: true));
       final String container = '${scratch.path}/container';
-      final EffectsDocument document = await made(
-        EffectsDocument.start(folders: foldersIn(container)),
-        'the started document',
-        end: (held) => held.dispose(),
-      );
-      final CraftEngine core = (await answered(
-        CraftEngine.running(noun: effectsNoun),
-        'the running engines',
-      )).single;
+      final (:EffectsDocument document, :CraftEngine core) =
+          await documentAtRest(foldersIn(container));
       final DocumentSlice<ProjectState> project = document.project;
       final DocumentSlice<JobsState> jobs = document.jobs;
       void heard() {}
@@ -816,9 +808,8 @@ void main() {
 
       final File picture = File('$container/picture.png')
         ..writeAsBytesSync(await pngOf(const ui.Color(0xFF3366CC)));
-      // Every round a word told so far asked for has ended, the one the native side's first
-      // `TasksMissed` asks for among them however late it came: from here on the document reads
-      // only for a word told after this.
+      // Every round asked for so far has ended, and no word of the start is still to come: from
+      // here on the document reads only for a word told after this.
       await answered(
         document.refresh(),
         'the document, read before the import',
@@ -833,27 +824,28 @@ void main() {
         'the import started',
       );
       await waitUntil(
-        () =>
-            listsThePicture() &&
-            told.any(((TaskEvent, bool) heard) => heard.$1 is TaskLanded),
-        'the imported picture, in the document\'s project, and its landing told',
+        listsThePicture,
+        'the imported picture, in the document\'s project',
         standsAt: () => told,
       );
 
-      // The document shows nothing of the import before the first word told after it began: the
-      // landing, or a `TasksMissed` of the native side's, which a document reads again on too.
+      // The landing is the one word told since, and until it was told the document showed nothing
+      // of the import.
       final List<(TaskEvent, bool)> toldAfter = told.sublist(toldBefore);
-      expect(
-        toldAfter.first.$2,
-        isFalse,
-        reason:
-            'the document showed the import before the engine told anything: '
-            'told $told, from $toldBefore on after the import began',
-      );
-      final (TaskEvent word, bool _) = toldAfter
-          .where(((TaskEvent, bool) heard) => heard.$1 is TaskLanded)
-          .single;
-      final Object? record = (word as TaskLanded).record;
+      expect(toldAfter, <Matcher>[
+        isA<(TaskEvent, bool)>()
+            .having(
+              ((TaskEvent, bool) heard) => heard.$1,
+              'the word',
+              isA<TaskLanded>(),
+            )
+            .having(
+              ((TaskEvent, bool) heard) => heard.$2,
+              'the picture shown as it was told',
+              isFalse,
+            ),
+      ], reason: 'told $told, from $toldBefore on after the import began');
+      final Object? record = (toldAfter.single.$1 as TaskLanded).record;
       expect(record, isA<Map<String, Object?>>());
       final Map<String, Object?> landed = record! as Map<String, Object?>;
       expect(landed['status'], 'done');
