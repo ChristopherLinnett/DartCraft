@@ -216,13 +216,15 @@ void main() {
 
       await expectReadsChangeNothing(
         reads: <String, Future<void> Function()>{
-          'props': () =>
-              read('props', () => effects.props(layer: ItemReference.id(1))),
+          'props': () => read(
+            'props',
+            () => effects.props(layer: ItemReference.number(1)),
+          ),
           'get': () => read(
             'get',
             () => effects.get(
               path: 'transform/opacity',
-              layer: ItemReference.id(1),
+              layer: ItemReference.number(1),
             ),
           ),
           'timings': () => read('timings', () => effects.timings()),

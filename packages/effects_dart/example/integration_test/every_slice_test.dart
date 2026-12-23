@@ -92,7 +92,7 @@ void main() {
 
     await answered(
       document.engine.edit.clear(
-        layers: <ItemReference>[ItemReference.id(layer)],
+        layers: <ItemReference>[ItemReference.number(layer)],
       ),
       'the layer, deleted',
     );
@@ -138,7 +138,7 @@ void main() {
 
     await answered(
       document.engine.effect.remove(
-        layer: ItemReference.id(layer),
+        layer: ItemReference.number(layer),
         effect: gaussianBlur,
       ),
       'the first blur, removed',
@@ -161,7 +161,7 @@ void main() {
 
     await answered(
       document.engine.effect.remove(
-        layer: ItemReference.id(layer),
+        layer: ItemReference.number(layer),
         effect: secondBlur,
       ),
       'the second blur, removed',
@@ -205,7 +205,7 @@ void main() {
     // slice's first read is of the second blur's.
     await answered(
       document.engine.effect.remove(
-        layer: ItemReference.id(layer),
+        layer: ItemReference.number(layer),
         effect: gaussianBlur,
       ),
       'the first blur, removed',

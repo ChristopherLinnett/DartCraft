@@ -5,10 +5,10 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
-import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 import 'file_scripts_commands.dart';
+import 'item_reference.dart';
 
 /// The `file` commands.
 final class FileCommands {

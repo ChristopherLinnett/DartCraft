@@ -5,7 +5,7 @@ import '../generated/comp_commands.dart';
 import '../generated/edit_commands.dart';
 import '../generated/engine_commands.dart';
 import '../generated/layer_commands.dart';
-import '../item_reference.dart';
+import '../generated/item_reference.dart';
 import '../own_words.dart';
 import '../run_step.dart';
 import '../state/composition_values.dart';
@@ -70,7 +70,7 @@ final class TimelineController extends DocumentController {
       layers: _byId(layers),
       delta: by,
       start: to,
-      comp: ItemReference.id(composition),
+      comp: ItemReference.number(composition),
     );
   }
 
@@ -104,7 +104,7 @@ final class TimelineController extends DocumentController {
       out: outPoint,
       inDelta: inBy,
       outDelta: outBy,
-      comp: ItemReference.id(composition),
+      comp: ItemReference.number(composition),
     );
   }
 
@@ -128,7 +128,7 @@ final class TimelineController extends DocumentController {
   }) async {
     final Object? reply = await engine.engine.batch(
       steps: <RunStep>[
-        CompCommands.openStep(comp: ItemReference.id(composition)),
+        CompCommands.openStep(comp: ItemReference.number(composition)),
         EditCommands.splitLayerStep(layers: _byId(layers)),
       ],
       label: splitStepName,
@@ -202,7 +202,7 @@ final class TimelineController extends DocumentController {
         layers: _byId(layers),
         delta: (frames - taken) / frameRate,
         merge: undoStep,
-        comp: ItemReference.id(composition),
+        comp: ItemReference.number(composition),
       );
       taken = frames;
     });
@@ -344,7 +344,7 @@ final class TimelineController extends DocumentController {
           inDelta: inPoints ? seconds : null,
           outDelta: inPoints ? null : seconds,
           merge: undoStep,
-          comp: ItemReference.id(composition),
+          comp: ItemReference.number(composition),
         );
         // The layers with as far still to go are sent it together.
         final Map<int, List<int>> toGo = <int, List<int>>{};
@@ -388,5 +388,5 @@ final class TimelineController extends DocumentController {
 
   /// The layers of [ids], each named by its id, as the engine's keys of layers take them.
   static List<ItemReference> _byId(List<int> ids) =>
-      ids.map(ItemReference.id).toList();
+      ids.map(ItemReference.number).toList();
 }

@@ -13,7 +13,7 @@ import 'engine_transport.dart';
 import 'frame_request.dart';
 import 'generated/engine_methods.dart';
 import 'request_fields.dart';
-import 'item_reference.dart';
+import 'generated/item_reference.dart';
 import 'preview_transport.dart';
 import 'reply_shape.dart';
 import 'run_step.dart';

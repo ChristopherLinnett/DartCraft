@@ -351,7 +351,7 @@ void main() {
       EffectsEngine engine, {
       String output = 'out.png',
     }) => engine.export(
-      comp: const ItemReference.id(1),
+      comp: const ItemReference.number(1),
       output: output,
       format: RenderQueueAddFormat.png,
     );

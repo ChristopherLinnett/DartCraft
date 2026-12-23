@@ -133,7 +133,7 @@ void main() {
       expect(jsonDecode(transport.requests.first.json), <String, Object?>{
         'template': templatePath,
       });
-      expect(card.comp, const ItemReference.id(3));
+      expect(card.comp, const ItemReference.number(3));
       expect(card.instance, 7);
       expect(card.warnings, openAnswer['warnings']);
     });
@@ -159,7 +159,7 @@ void main() {
       );
       final TemplateInstance card = await opened(transport);
       await card.set('Name', 'Sam');
-      expect(card.comp, const ItemReference.id(3));
+      expect(card.comp, const ItemReference.number(3));
       expect(card.instance, 7);
       expect(card.warnings, isEmpty);
       expect(

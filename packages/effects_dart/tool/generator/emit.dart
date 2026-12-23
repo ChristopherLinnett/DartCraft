@@ -89,6 +89,10 @@ Map<String, String> writeFacade(
       for (final PlannedTableMethod method in plan.table)
         if (method.keys.isNotEmpty) _tableKeys(method),
     ]),
+    referenceFile: render(
+      <Directive>[Directive.import(coreLibrary)],
+      <Spec>[_reference(plan)],
+    ),
   };
   files[barrelFile] = render(<Directive>[
     for (final String file in <String>[...files.keys]..sort())
@@ -102,11 +106,13 @@ Map<String, String> writeFacade(
 /// character below a space or the delete character. (`code_builder`'s own
 /// `literalString` leaves a backslash and a dollar sign as they are, so a
 /// command id holding either would not read back.)
-Expression stringLiteral(String value) => CodeExpression(
-  Code(
-    "'${value.replaceAllMapped(_escaped, (Match match) => _escape(match[0]!))}'",
-  ),
-);
+Expression stringLiteral(String value) =>
+    CodeExpression(Code("'${_escapedText(value)}'"));
+
+/// [value] as the text of a single-quoted Dart string literal, which reads
+/// back as exactly [value].
+String _escapedText(String value) =>
+    value.replaceAllMapped(_escaped, (Match match) => _escape(match[0]!));
 
 final RegExp _escaped = RegExp(r"[\\'$\x00-\x1F\x7F]");
 
@@ -599,6 +605,137 @@ Class _tools(FacadePlan plan) => _constants(
     ]),
   ],
 );
+
+/// The item reference: a constructor for each form of the model, each writing
+/// its argument as the form's first writing says, and the members a value the
+/// engine is sent has. It holds the JSON it is written as, and nothing else,
+/// so two references the engine is sent alike are equal.
+Class _reference(FacadePlan plan) => Class(
+  (ClassBuilder c) => c
+    ..name = referenceType
+    ..modifier = ClassModifier.final$
+    ..implements.add(_type('JsonRepresentable'))
+    ..docs.addAll(
+      docLines(
+        "A reference to an item, as the engine's reference keys take one: in "
+        "one of the forms the facade model's `referenceForms` lists, each made "
+        'by the constructor of its name and written as its first writing, as '
+        "the parent's SDKs write it. Two references are equal when they are "
+        'written alike, which is when the engine is sent the same.\n\n'
+        'Each constructor says how each kind of item reads its form, in the '
+        "model's words: what the kind reads the reference as; what it reads "
+        'it as otherwise, where no item answers to that; and the forms it is '
+        'shadowed by, whose writings the kind reads as those forms first.',
+      ),
+    )
+    ..constructors.addAll(<Constructor>[
+      for (final PlannedForm form in plan.references)
+        Constructor(
+          (ConstructorBuilder k) => k
+            ..name = form.name
+            ..constant = true
+            ..docs.addAll(docLines(_formDoc(form.form)))
+            ..requiredParameters.add(
+              Parameter(
+                (ParameterBuilder p) => p
+                  ..name = form.name
+                  ..type = _type(form.argument),
+              ),
+            )
+            ..initializers.add(Code('$_referenceJson = ${_written(form)}')),
+        ),
+    ])
+    ..fields.add(
+      Field(
+        (FieldBuilder f) => f
+          ..name = _referenceJson
+          ..modifier = FieldModifier.final$
+          ..type = _type('Object'),
+      ),
+    )
+    ..methods.addAll(<Method>[
+      Method(
+        (MethodBuilder m) => m
+          ..name = referenceJsonMember
+          ..annotations.add(refer('override'))
+          ..returns = _type('Object')
+          ..lambda = true
+          ..body = const Code(_referenceJson),
+      ),
+      Method(
+        (MethodBuilder m) => m
+          ..name = 'operator =='
+          ..annotations.add(refer('override'))
+          ..returns = _type('bool')
+          ..requiredParameters.add(
+            Parameter(
+              (ParameterBuilder p) => p
+                ..name = 'other'
+                ..type = _type('Object'),
+            ),
+          )
+          ..lambda = true
+          ..body = const Code(
+            'other is $referenceType && '
+            'other.$_referenceJson == $_referenceJson',
+          ),
+      ),
+      Method(
+        (MethodBuilder m) => m
+          ..name = 'hashCode'
+          ..type = MethodType.getter
+          ..annotations.add(refer('override'))
+          ..returns = _type('int')
+          ..lambda = true
+          ..body = const Code('$_referenceJson.hashCode'),
+      ),
+      Method(
+        (MethodBuilder m) => m
+          ..name = 'toString'
+          ..annotations.add(refer('override'))
+          ..returns = _type('String')
+          ..lambda = true
+          ..body = const Code("'$referenceType(\$$_referenceJson)'"),
+      ),
+    ]),
+);
+
+/// The private field of the item reference that holds the JSON it is written
+/// as.
+const String _referenceJson = '_json';
+
+/// What [form]'s constructor writes: its argument as it is, or the text the
+/// form writes before it and the argument after it.
+String _written(PlannedForm form) => switch (form.prefix) {
+  final String prefix => "'${_escapedText(prefix)}\$${form.name}'",
+  null => form.name,
+};
+
+/// What a form's constructor says of it: the model's doc of the form, how it
+/// is written and how else the engine reads it, and how each kind of item
+/// reads it, in the model's words.
+String _formDoc(ReferenceFormModel form) => <String>[
+  form.doc,
+  'Written as ${form.writings.first.text}.',
+  if (form.writings.length > 1)
+    <String>[
+      'The engine also reads it written as:',
+      for (final WritingModel writing in form.writings.skip(1))
+        '- ${writing.text}',
+    ].join('\n'),
+  <String>[
+    'How each kind of item reads it:',
+    for (final ReadingModel reading in form.readings) _readingLine(reading),
+  ].join('\n'),
+].join('\n\n');
+
+/// How one kind of item reads a form, as one item of a list.
+String _readingLine(ReadingModel reading) => <String>[
+  '- ${reading.item}: reads `${reading.reads}`',
+  if (reading.otherwise case final String otherwise) 'otherwise `$otherwise`',
+  if (reading.shadowedBy.isNotEmpty)
+    'shadowed by ${reading.shadowedBy.map((String form) => '`$form`').join(' and ')}',
+].join(', ');
 
 /// The class of the engine's method table: a constant for each method, then
 /// the list of them all, the keys each takes, and the two sets of its marks.
