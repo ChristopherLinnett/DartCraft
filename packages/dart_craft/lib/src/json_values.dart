@@ -42,8 +42,8 @@ void checkJson(Object? value, {String path = 'params'}) =>
 ///
 /// **A whole number is written whole**, with no decimal point and no exponent, whether an [int] or
 /// a [double] holds it: `3.0` is written `3`, and `[1.0, 2.0, 2.5]` as `[1,2,2.5]`. An engine
-/// reads an id, a count or an index as an integer, and `3.0` is none of them to it, while a number
-/// written whole still answers every call that reads its parameter as a real one. This is the
+/// may read an id, a count or an index only as an integer, and `3.0` is none to it then, while a
+/// number written whole answers every call that reads its parameter as a real one too. This is the
 /// rule the parent's own Kotlin and Swift writers hold, so a value reaches the engine as the same
 /// text from every platform. In full:
 ///

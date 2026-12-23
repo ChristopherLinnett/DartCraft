@@ -130,8 +130,7 @@ final class DocumentGesture<T extends Object> {
   /// The engine makes one undo step of consecutive changes that carry the same key, so one undo
   /// takes back a whole gesture. What it keeps to, as the engine at the pinned commit answers:
   ///
-  /// - the key is text; a key that is not, `true` for one, is taken with no refusal and folds
-  ///   nothing;
+  /// - the key is text, and a call whose key is not is refused;
   /// - a read between two calls leaves the step open, a round of the document's among them;
   /// - any other change between two calls closes it, an undo too: the calls after it are a step
   ///   of their own;

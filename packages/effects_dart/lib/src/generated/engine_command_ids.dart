@@ -655,6 +655,9 @@ abstract final class EngineCommandIds {
   /// Clear In and Out.
   static const String footageClearInOut = 'footage.clearInOut';
 
+  /// Footage Folder Reads.
+  static const String footageFolderReads = 'footage.folderReads';
+
   /// Footage Panel State.
   static const String footageInfo = 'footage.info';
 
@@ -1123,6 +1126,9 @@ abstract final class EngineCommandIds {
   /// Update Markers From Source.
   static const String layerUpdateMarkersFromSource =
       'layer.updateMarkersFromSource';
+
+  /// Mask Bounds.
+  static const String layerMaskBounds = 'layer.mask.bounds';
 
   /// Feather Falloff.
   static const String layerMaskFeatherFalloff = 'layer.mask.featherFalloff';
@@ -2438,6 +2444,7 @@ abstract final class EngineCommandIds {
     fileScriptsList,
     footageCheck,
     footageClearInOut,
+    footageFolderReads,
     footageInfo,
     footageMissing,
     footageOpen,
@@ -2593,6 +2600,7 @@ abstract final class EngineCommandIds {
     layerUnlockAll,
     layerUnprecompose,
     layerUpdateMarkersFromSource,
+    layerMaskBounds,
     layerMaskFeatherFalloff,
     layerMaskHideLocked,
     layerMaskInvert,

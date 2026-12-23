@@ -924,6 +924,9 @@ abstract final class EditPasteTextMatchFormattingKeys {
 abstract final class EditPurgeKeys {
   /// The key `what`: what?: all|memoryAndDisk|memory|disk|3d|image|snapshot
   static const CommandKey what = CommandKey._('what');
+
+  /// The key `wait`: wait?: bool (until deleted)
+  static const CommandKey wait = CommandKey._('wait');
 }
 
 /// Redo. The keys its typed call and its typed step write, each as the engine spells it.
@@ -1811,7 +1814,7 @@ abstract final class FileInterpretFootageKeys {
   /// The key `fields`: fields?: off|upper|lower
   static const CommandKey fields = CommandKey._('fields');
 
-  /// The key `colorProfile`: colorProfile?: srgb|rec709|rec2020|p3|auto
+  /// The key `colorProfile`: colorProfile?: srgb|rec709|rec2020|p3|acescg|aces2065|rec2100pq|rec2100hlg|auto
   static const CommandKey colorProfile = CommandKey._('colorProfile');
 
   /// The key `linearLight`: linearLight?
@@ -1819,6 +1822,9 @@ abstract final class FileInterpretFootageKeys {
 
   /// The key `preserveRgb`: preserveRgb? (the file's values unconverted)
   static const CommandKey preserveRgb = CommandKey._('preserveRgb');
+
+  /// The key `toneMapHdr`: toneMapHdr? (Tone Map HDR to SDR: Rec. 2100 HLG footage shown as on an SDR display, unless the working space or, with one, the output space is HDR; on for HLG imports, and when colorProfile moves other footage to rec2100hlg)
+  static const CommandKey toneMapHdr = CommandKey._('toneMapHdr');
 
   /// The key `overrideStart`: overrideStart?: bool (false: Use Source File Timecode)
   static const CommandKey overrideStart = CommandKey._('overrideStart');
@@ -1897,6 +1903,9 @@ abstract final class FileInterpretProxyKeys {
 
   /// The key `preserveRgb`: preserveRgb?
   static const CommandKey preserveRgb = CommandKey._('preserveRgb');
+
+  /// The key `toneMapHdr`: toneMapHdr?
+  static const CommandKey toneMapHdr = CommandKey._('toneMapHdr');
 
   /// The key `overrideStart`: overrideStart?
   static const CommandKey overrideStart = CommandKey._('overrideStart');
@@ -2161,6 +2170,15 @@ abstract final class FootageCheckKeys {
 
   /// The key `wait`: wait?
   static const CommandKey wait = CommandKey._('wait');
+}
+
+/// Footage Folder Reads. The keys its typed call and its typed step write, each as the engine spells it.
+abstract final class FootageFolderReadsKeys {
+  /// The key `command`: command
+  static const CommandKey command = CommandKey._('command');
+
+  /// The key `params`: params?
+  static const CommandKey params = CommandKey._('params');
 }
 
 /// Open in Footage Panel. The keys its typed call and its typed step write, each as the engine spells it.
@@ -2942,11 +2960,14 @@ abstract final class LayerChannelsKeys {
 
 /// Create. The keys its typed call and its typed step write, each as the engine spells it.
 abstract final class LayerCreateKeys {
-  /// The key `op`: op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d
+  /// The key `op`: op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d|nullsPathPoints|nullsFollowing|nullTracing
   static const CommandKey op = CommandKey._('op');
 
   /// The key `layers`: layers?
   static const CommandKey layers = CommandKey._('layers');
+
+  /// The key `loop`: loop?
+  static const CommandKey loop = CommandKey._('loop');
 }
 
 /// Delete All Markers. The keys its typed call and its typed step write, each as the engine spells it.
@@ -3753,6 +3774,9 @@ abstract final class LayerSelectKeys {
 
   /// The key `toggle`: toggle?
   static const CommandKey toggle = CommandKey._('toggle');
+
+  /// The key `keepProperties`: keepProperties? (selected property rows stay, except on a layer toggled off)
+  static const CommandKey keepProperties = CommandKey._('keepProperties');
 }
 
 /// Select Next Layer. The keys its typed call and its typed step write, each as the engine spells it.
@@ -4333,6 +4357,18 @@ abstract final class LayerUpdateMarkersFromSourceKeys {
   static const CommandKey layers = CommandKey._('layers');
 }
 
+/// Mask Bounds. The keys its typed call and its typed step write, each as the engine spells it.
+abstract final class LayerMaskBoundsKeys {
+  /// The key `comp`: comp?
+  static const CommandKey comp = CommandKey._('comp');
+
+  /// The key `layer`: layer?
+  static const CommandKey layer = CommandKey._('layer');
+
+  /// The key `mask`: mask?
+  static const CommandKey mask = CommandKey._('mask');
+}
+
 /// Feather Falloff. The keys its typed call and its typed step write, each as the engine spells it.
 abstract final class LayerMaskFeatherFalloffKeys {
   /// The key `layer`: layer?
@@ -4461,16 +4497,22 @@ abstract final class LayerMaskSetKeys {
 
 /// Mask Shape. The keys its typed call and its typed step write, each as the engine spells it.
 abstract final class LayerMaskShapeKeys {
+  /// The key `comp`: comp?
+  static const CommandKey comp = CommandKey._('comp');
+
   /// The key `layer`: layer?
   static const CommandKey layer = CommandKey._('layer');
 
   /// The key `mask`: mask?
   static const CommandKey mask = CommandKey._('mask');
 
-  /// The key `rect`: rect: \[x, y, w, h\]
+  /// The key `bounds`: bounds?: \[left, top, right, bottom\]
+  static const CommandKey bounds = CommandKey._('bounds');
+
+  /// The key `rect`: rect?: \[x, y, w, h\]
   static const CommandKey rect = CommandKey._('rect');
 
-  /// The key `shape`: shape?: rect|ellipse
+  /// The key `shape`: shape?: rect|ellipse|keep (default rect; keep fits the path into the box)
   static const CommandKey shape = CommandKey._('shape');
 }
 
@@ -5964,6 +6006,9 @@ abstract final class PropAddKeyKeys {
   /// The key `timeBase`: timeBase?: layer|comp
   static const CommandKey timeBase = CommandKey._('timeBase');
 
+  /// The key `snapToFrame`: snapToFrame?: bool (default true)
+  static const CommandKey snapToFrame = CommandKey._('snapToFrame');
+
   /// The key `value`: value?
   static const CommandKey value = CommandKey._('value');
 
@@ -6176,6 +6221,9 @@ abstract final class PropSetKeys {
 
   /// The key `offset`: offset? (them by the same change)
   static const CommandKey offset = CommandKey._('offset');
+
+  /// The key `editAllSelected`: editAllSelected? (with the CTI on a selected key: offset the other selected keys too)
+  static const CommandKey editAllSelected = CommandKey._('editAllSelected');
 
   /// The key `proportional`: proportional? (with offset: Proportional Scrubbing, each layer by its share in selection order, the first none, the last all)
   static const CommandKey proportional = CommandKey._('proportional');
@@ -8373,6 +8421,9 @@ abstract final class ViewSet3DViewKeys {
   /// The key `view`: view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3
   static const CommandKey view = CommandKey._('view');
 
+  /// The key `layer`: layer? (camera layer for activeCamera)
+  static const CommandKey layer = CommandKey._('layer');
+
   /// The key `comp`: comp?
   static const CommandKey comp = CommandKey._('comp');
 }
@@ -8402,6 +8453,9 @@ abstract final class ViewSetPaneViewKeys {
 
   /// The key `view`: view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3
   static const CommandKey view = CommandKey._('view');
+
+  /// The key `layer`: layer? (camera layer for activeCamera)
+  static const CommandKey layer = CommandKey._('layer');
 
   /// The key `comp`: comp?
   static const CommandKey comp = CommandKey._('comp');

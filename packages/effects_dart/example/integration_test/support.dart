@@ -127,6 +127,25 @@ Future<bool> endsDone(
   }
 }
 
+/// Whether [file] holds exactly [bytes] still: how a test tells a file that stands as it stood
+/// before an export from one the export wrote. A file that is not there does not stand untouched:
+/// a cancelled export that had begun to write over it took it away with what it wrote.
+bool standsUntouched(File file, List<int> bytes) {
+  if (!file.existsSync()) {
+    return false;
+  }
+  final Uint8List read = file.readAsBytesSync();
+  if (read.length != bytes.length) {
+    return false;
+  }
+  for (final (int at, int byte) in read.indexed) {
+    if (byte != bytes[at]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Everything a test may hold of the end of an export it asked to end, which every test that ends
 /// an export holds the same way. Which of its two endings an ask meets is no moment a report
 /// before the ask could tell: the export answers done, or cancelled, and [endedDone] says which
@@ -144,13 +163,32 @@ Future<bool> endsDone(
 ///   and the figures of the whole file, given as `width`, `height` and `frames` — every file
 ///   standing at the output is read back by expectFinishedMovie, so a part of a movie, or another
 ///   file at that name, fails by name.
+///
+/// Where a file stood at the output before the export, [stood] is what it held: an export that
+/// ended before it began to write over that file leaves it as it was, with nothing beside it.
 Future<void> expectEndedExport({
   required Directory out,
   required String name,
   required bool endedDone,
   int? pngFrames,
   ({EffectsEngine engine, int width, int height, int frames})? movie,
+  List<int>? stood,
 }) async {
+  if (stood != null && standsUntouched(File('${out.path}/$name'), stood)) {
+    expect(
+      endedDone,
+      isFalse,
+      reason:
+          'the file stands as it was: the export never wrote over it, so it '
+          'cannot have ended done',
+    );
+    expect(
+      filesStarting(out, name.substring(0, name.lastIndexOf('.'))),
+      <String>[name],
+      reason: 'the export left nothing beside the file that stood there',
+    );
+    return;
+  }
   if (pngFrames case final int frames) {
     final String base = name.substring(0, name.length - '.png'.length);
     final String lastFrame = '${base}_${frames.toString().padLeft(5, '0')}.png';
@@ -217,12 +255,17 @@ Future<void> expectFinishedMovie(
     engine.file.import_(paths: <String>[path]),
     'the imported file',
   );
-  final Object? item =
-      ((imported! as Map<String, Object?>)['items']! as List<Object?>).single;
+  final List<Object?> items =
+      (imported! as Map<String, Object?>)['items']! as List<Object?>;
+  expect(
+    items,
+    hasLength(1),
+    reason: '$path is no movie the engine imports: $imported',
+  );
   final Map<String, Object?> probed =
       (await answered(
             engine.item.metadata(
-              item: ItemReference.number((item! as num).toInt()),
+              item: ItemReference.number((items.single! as num).toInt()),
             ),
             'the metadata',
           ))!
