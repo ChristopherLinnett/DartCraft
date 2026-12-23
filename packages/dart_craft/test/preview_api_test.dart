@@ -71,6 +71,7 @@ const _recorded = {
     'PreviewFeed feed',
     'ValueListenable<Size> get pixelSize',
     'ValueListenable<PreviewStatus> get status',
+    'ValueListenable<PreviewPlayback?> get playback',
     'ValueListenable<PreviewShown?> get shown',
     'ValueListenable<PreviewStats> get stats',
   ],

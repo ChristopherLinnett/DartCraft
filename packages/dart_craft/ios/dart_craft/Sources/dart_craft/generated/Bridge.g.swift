@@ -1711,6 +1711,11 @@ protocol CraftBridgeApi {
   /// first frame, shown or not. A play that ends before then is refused, but for one whose first frame is being drawn
   /// as it ends: that frame starts it where it lands.
   func playPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, play: PreviewPlayMessage) async throws -> PreviewStartMessage
+  /// Answers once the play of [token] has ended, whatever ended it, and at once where it has by then. Dart asks it of
+  /// each play whose start was answered. A play's end is an answer of its own and no part of a [PreviewStatusMessage]:
+  /// a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
+  /// it can say neither that a play has ended nor which.
+  func awaitPlayEnd(preview: Int64, token: Int64) async throws
   /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
   /// higher than that of every request made before the stop and lower than that of every request made after it, so
   /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
@@ -2147,6 +2152,30 @@ class CraftBridgeApiSetup {
       }
     } else {
       playPreviewChannel.setMessageHandler(nil)
+    }
+    /// Answers once the play of [token] has ended, whatever ended it, and at once where it has by then. Dart asks it of
+    /// each play whose start was answered. A play's end is an answer of its own and no part of a [PreviewStatusMessage]:
+    /// a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
+    /// it can say neither that a play has ended nor which.
+    let awaitPlayEndChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitPlayEnd\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitPlayEnd\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      awaitPlayEndChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        let tokenArg = args[1] as! Int64
+        Task {
+          do {
+            try await api.awaitPlayEnd(preview: previewArg, token: tokenArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      awaitPlayEndChannel.setMessageHandler(nil)
     }
     /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
     /// higher than that of every request made before the stop and lower than that of every request made after it, so

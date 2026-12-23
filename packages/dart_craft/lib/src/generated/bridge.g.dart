@@ -2046,6 +2046,29 @@ class CraftBridgeApi {
     return pigeonVar_replyValue! as PreviewStartMessage;
   }
 
+  /// Answers once the play of [token] has ended, whatever ended it, and at once where it has by then. Dart asks it of
+  /// each play whose start was answered. A play's end is an answer of its own and no part of a [PreviewStatusMessage]:
+  /// a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
+  /// it can say neither that a play has ended nor which.
+  Future<void> awaitPlayEnd(int preview, int token) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitPlayEnd$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview, token],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
   /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
   /// higher than that of every request made before the stop and lower than that of every request made after it, so
   /// a play that reaches the native side after the stop that followed it does not start, and one asked after the

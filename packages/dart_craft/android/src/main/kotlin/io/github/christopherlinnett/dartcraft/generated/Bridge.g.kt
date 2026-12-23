@@ -1889,6 +1889,13 @@ interface CraftBridgeApi {
    */
   suspend fun playPreview(preview: Long, token: Long, source: ByteArray, play: PreviewPlayMessage): PreviewStartMessage
   /**
+   * Answers once the play of [token] has ended, whatever ended it, and at once where it has by then. Dart asks it of
+   * each play whose start was answered. A play's end is an answer of its own and no part of a [PreviewStatusMessage]:
+   * a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
+   * it can say neither that a play has ended nor which.
+   */
+  suspend fun awaitPlayEnd(preview: Long, token: Long)
+  /**
    * Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
    * higher than that of every request made before the stop and lower than that of every request made after it, so
    * a play that reaches the native side after the stop that followed it does not start, and one asked after the
@@ -2281,6 +2288,27 @@ interface CraftBridgeApi {
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.playPreview(previewArg, tokenArg, sourceArg, playArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitPlayEnd$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            val tokenArg = args[1] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                api.awaitPlayEnd(previewArg, tokenArg)
+                listOf(null)
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }

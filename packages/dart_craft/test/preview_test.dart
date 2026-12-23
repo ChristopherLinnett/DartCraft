@@ -1231,6 +1231,200 @@ void main() {
     });
   });
 
+  group('the play under way', () {
+    /// Everything `handle.playback` of [controller] comes to hold from now on.
+    List<PreviewPlayback?> heardOf(PreviewController controller) {
+      final heard = <PreviewPlayback?>[];
+      controller.handle.playback.addListener(
+        () => heard.add(controller.handle.playback.value),
+      );
+      return heard;
+    }
+
+    Future<PreviewPlayback> plays(PreviewController controller) =>
+        controller.play(source, from: 0, framesPerSecond: 30);
+
+    const refusal = NotFoundException('1', message: 'no composition 1');
+    const gone = GpuException('gone', message: 'gpu: gone');
+    for (final (why, status) in [
+      (
+        'a frame of it is refused',
+        PreviewStatus(PreviewState.ready, error: refusal),
+      ),
+      (
+        'a frame of it is refused before one was shown',
+        PreviewStatus(PreviewState.starting, error: refusal),
+      ),
+      (
+        'the preview loses its device',
+        PreviewStatus(PreviewState.lost, error: gone),
+      ),
+      ('the app leaves the screen', PreviewStatus(PreviewState.lost)),
+      ('the engine ends', PreviewStatus(PreviewState.unavailable)),
+    ]) {
+      test('is the one play answered until $why, and is told so each time, '
+          'with the status told before it and told once', () async {
+        final controller = await created();
+        host.onPreviewPlay((_) => (startMicros: 1));
+        expect(controller.handle.playback.value, isNull);
+        // What is told of either, in one order.
+        final handle = controller.handle;
+        final heard = <Object?>[];
+        handle.playback.addListener(() => heard.add(handle.playback.value));
+        handle.status.addListener(() => heard.add(handle.status.value.state));
+        final first = await plays(controller);
+        expect(handle.playback.value, same(first));
+        final report = PreviewReport(preview: 1, status: status);
+        await host.reportPreview(report);
+        await pumpEventQueue();
+        expect(heard, [same(first), status.state, null]);
+        // The second play ends as the first did: the preview stands where it stood, and tells that no more.
+        heard.clear();
+        final second = await plays(controller);
+        await host.reportPreview(report);
+        await pumpEventQueue();
+        expect(heard, [same(second), null]);
+      });
+    }
+
+    test('is none from where a newer play takes its place until that has '
+        'started, and none after a stop and after a dispose', () async {
+      final controller = await created();
+      host
+        ..onPreviewPlay((_) => (startMicros: 1))
+        ..onPreviewStop((_) {})
+        ..onPreviewEnd((_) {});
+      final heard = heardOf(controller);
+      final first = await plays(controller);
+      final second = await plays(controller);
+      await pumpEventQueue();
+      expect(heard, [same(first), null, same(second)]);
+      await controller.stop();
+      expect(heard, [same(first), null, same(second), null]);
+      final third = await plays(controller);
+      heard.clear();
+      final ending = controller.dispose();
+      expect(heard, [null]);
+      await ending;
+      await pumpEventQueue();
+      expect(heard, [null]);
+      // The end of each was asked for by its own number, once.
+      expect(
+        [for (final call in host.callsOf('awaitPlayEnd')) call[1]],
+        [for (final call in host.callsOf('playPreview')) call[1]],
+      );
+      expect(third, isNot(same(second)));
+    });
+
+    test('goes on where a play stands at its end, and where the preview says '
+        'that it is ready', () async {
+      final controller = await created();
+      host.onPreviewPlay((_) => (startMicros: 1));
+      final playback = await controller.play(
+        source,
+        from: 0,
+        framesPerSecond: 30,
+        until: 0,
+      );
+      await host.reportPreview(
+        const PreviewReport(
+          preview: 1,
+          status: PreviewStatus(PreviewState.ready),
+        ),
+      );
+      await pumpEventQueue();
+      expect(controller.handle.playback.value, same(playback));
+    });
+
+    /// Answers the calls of a play and a stop in the order a test completes them in, as the native side's threads can.
+    ({
+      List<Completer<Object?>> starts,
+      List<Completer<Object?>> ends,
+      Completer<Object?> stop,
+    })
+    byHand() {
+      final starts = <Completer<Object?>>[];
+      final ends = <Completer<Object?>>[];
+      final stop = Completer<Object?>();
+      Future<Object?> held(List<Completer<Object?>> answers) {
+        final answer = Completer<Object?>();
+        answers.add(answer);
+        return answer.future;
+      }
+
+      host.handlers['playPreview'] = (_) => held(starts);
+      host.handlers['awaitPlayEnd'] = (_) => held(ends);
+      host.handlers['stopPreview'] = (_) => stop.future;
+      return (starts: starts, ends: ends, stop: stop);
+    }
+
+    List<Object?> started() => [
+      PreviewStartMessage(startMicros: 1, released: const []),
+    ];
+
+    test('is the newer of two whose starts are answered the other way round, '
+        'and the older one\'s end takes nothing from it', () async {
+      final controller = await created();
+      final answers = byHand();
+      final older = plays(controller);
+      final newer = plays(controller);
+      await pumpEventQueue();
+      answers.starts[1].complete(started());
+      final playing = await newer;
+      answers.starts[0].complete(started());
+      await older;
+      expect(controller.handle.playback.value, same(playing));
+      // Only the newer is followed: the older ended as the newer took its place.
+      expect(answers.ends, hasLength(1));
+
+      final next = plays(controller);
+      await pumpEventQueue();
+      answers.starts[2].complete(started());
+      final latest = await next;
+      answers.ends[0].complete([null]);
+      await pumpEventQueue();
+      expect(controller.handle.playback.value, same(latest));
+    });
+
+    test('is none once a stop has answered, though its end is not told yet, '
+        'and though a play the stop ended is answered after it', () async {
+      final controller = await created();
+      final answers = byHand();
+      final playing = plays(controller);
+      await pumpEventQueue();
+      answers.starts[0].complete(started());
+      await playing;
+      final late = plays(controller);
+      final stopping = controller.stop();
+      await pumpEventQueue();
+      answers.stop.complete([
+        PreviewAnswerMessage(shown: null, released: const []),
+      ]);
+      await stopping;
+      expect(answers.ends.single.isCompleted, isFalse);
+      expect(controller.handle.playback.value, isNull);
+      answers.starts[1].complete(started());
+      await late;
+      expect(controller.handle.playback.value, isNull);
+    });
+
+    test('is none where the native side holds the preview no more as the end '
+        'is asked for', () async {
+      final controller = await created();
+      host
+        ..onPreviewPlay((_) => (startMicros: 1))
+        ..handlers['awaitPlayEnd'] = (_) => <Object?>[
+          'unknown-preview',
+          'no preview is held under id 1',
+          null,
+        ];
+      final heard = heardOf(controller);
+      final playback = await plays(controller);
+      await pumpEventQueue();
+      expect(heard, [same(playback), null]);
+    });
+  });
+
   group('stop and the newest report', () {
     test('stop answers the last frame drawn, which becomes the report', () async {
       final controller = await created();
@@ -1309,7 +1503,9 @@ void main() {
       await controller.show(source, seconds: 2);
       final tokens = [
         for (final (method, arguments) in host.calls)
-          if (method != 'createPreview') arguments[1]! as int,
+          // A play's end is asked for by the number the play has.
+          if (method != 'createPreview' && method != 'awaitPlayEnd')
+            arguments[1]! as int,
       ];
       expect(tokens, hasLength(4));
       expect(tokens, orderedEquals([...tokens]..sort()));

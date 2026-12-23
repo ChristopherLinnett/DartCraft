@@ -125,8 +125,14 @@ void main() {
       after: const Duration(milliseconds: 300),
     );
     expect(playback.startMicros, greaterThan(0));
+    expect(handle.playback.value, same(playback));
 
     await leave(handle);
+    await waitUntil(
+      () => handle.playback.value == null,
+      'the end of the play the trip ended, told as the play under way',
+      standsAt: () => handle.playback.value,
+    );
     final atLost = handle.shown.value!;
     await comeBack(handle, atLost);
     final drawn = handle.shown.value!;

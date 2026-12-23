@@ -255,6 +255,11 @@ class CraftBridgeHost(
         play: PreviewPlayMessage,
     ): PreviewStartMessage = onIo { previews.answered(preview) { it.play(token, source, play) } }
 
+    override suspend fun awaitPlayEnd(
+        preview: Long,
+        token: Long,
+    ) = onIo { previews.answered(preview) { it.playEnd(token) } }
+
     override suspend fun stopPreview(
         preview: Long,
         token: Long,

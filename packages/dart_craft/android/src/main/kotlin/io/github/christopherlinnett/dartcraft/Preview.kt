@@ -76,6 +76,9 @@ internal class Preview(
          */
         val started = CompletableDeferred<Replied<PreviewStartMessage>>()
 
+        /** Completed as the play ends, whatever ends it, with the ticket of the last report the preview had posted. */
+        val ended = CompletableDeferred<Replied<Unit>>()
+
         /** What the play is refused with, set when it ends before its first frame is taken. */
         var refusal: FlutterError? = null
         var pacer: Pacer? = null
@@ -149,6 +152,12 @@ internal class Preview(
     private var shown: PreviewShownMessage? = null
     private var play: Play? = null
 
+    /** The newest play taken, over or not: Dart asks for its end once its start is answered, by when it may be over. */
+    private var newest: Play? = null
+
+    /** The ticket of the last report posted, for whatever; null while none has been. */
+    private var posted: Long? = null
+
     /**
      * The highest token a request came with, the highest a play came with, and the one the last stop came with:
      * Dart numbers what it asks of a preview in the order it asks.
@@ -204,11 +213,22 @@ internal class Preview(
             newestToken = maxOf(newestToken, token)
             play?.let { end(it, "a newer play replaced it") }
             play = starting
+            newest = starting
             starting.drawnBefore = counts.drawn
             // Started under the lock, so that whatever ends the play finds the pacer it has to stop.
             starting.pacer = pacers.start { micros -> onVsync(starting, micros) }
         }
         return starting.started.await()
+    }
+
+    /** Answers once the play of [token] has ended. One that is not the newest ended as a newer took its place. */
+    suspend fun playEnd(token: Long): Replied<Unit> {
+        val asked =
+            synchronized(state) {
+                refuseEnded()
+                newest?.takeIf { it.token == token }
+            }
+        return asked?.ended?.await() ?: Replied(Result.success(Unit), null)
     }
 
     /**
@@ -272,9 +292,9 @@ internal class Preview(
             generation.incrementAndGet()
             if (ended) return
             surfaceGone = true
-            play?.let { end(it, "the platform took the surface") }
             // An engine that has ended is what the preview is told of, and the surface has nothing to add to it.
             if (!engineGone) tell(PreviewStateMessage.LOST, null)
+            play?.let { end(it, "the platform took the surface") }
         }
         // A write under way finishes, and every later one finds the generation moved. This is the main thread, so the
         // wait is cut short whatever holds the surface, and whatever the engine is doing.
@@ -305,10 +325,10 @@ internal class Preview(
         synchronized(state) {
             if (ended || engineGone) return
             engineGone = true
+            tell(PreviewStateMessage.UNAVAILABLE, null)
             play?.let { end(it, "the engine has ended") }
             waiting?.let { leave(it, notStarted(engineHandle)) }
             waiting = null
-            tell(PreviewStateMessage.UNAVAILABLE, null)
         }
     }
 
@@ -557,8 +577,8 @@ internal class Preview(
         if (failure is SurfaceLost && !ended && !engineGone) tell(PreviewStateMessage.LOST, error, ask)
         ask.play?.let {
             val ongoing = it.started.isCompleted && !it.over
-            end(it, "a frame of it could not be drawn: ${error.message}", error)
             if (ongoing && failure !is SurfaceLost && !ended && !engineGone && !surfaceGone) told(error, ask)
+            end(it, "a frame of it could not be drawn: ${error.message}", error)
         }
         if (ask.answer == null && ask.play == null) {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
@@ -649,7 +669,10 @@ internal class Preview(
         return more
     }
 
-    /** Ends [playing] for [why]: its pacer stops, and the frame of it that waits is dropped. Called under [state]. */
+    /**
+     * Ends [playing] for [why]: its pacer stops, the frame of it that waits is dropped, and Dart is answered that it has
+     * ended, after what the preview was told of it, which comes before this. Called under [state].
+     */
     private fun end(
         playing: Play,
         why: String,
@@ -668,6 +691,7 @@ internal class Preview(
             // A frame of it that is being drawn may still land, and start it: it is refused once that frame has left.
             if (inFlight?.play !== playing) refuse(playing)
         }
+        playing.ended.complete(Replied(Result.success(Unit), posted))
         trace.note(
             id,
             "a play ended ($why): it put ${counts.drawn - playing.drawnBefore} frames into the texture, and the longest gap " +
@@ -701,6 +725,7 @@ internal class Preview(
         serving: Ask?,
     ) {
         val ticket = events.post(event)
+        posted = ticket
         serving?.let {
             it.told = ticket
             it.play?.told = ticket

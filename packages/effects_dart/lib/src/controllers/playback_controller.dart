@@ -46,8 +46,9 @@ import 'document_controller.dart';
 /// - where its clock comes to stand, at its `until` when it does not loop: the playhead stands there,
 ///   and the preview shows the frame there. A play backwards that names none stands at 0, and one at
 ///   a rate of 0 where it begins;
-/// - when the preview's status leaves [PreviewState.ready] or carries an error, which is how a frame
-///   the engine refuses ends a play;
+/// - when the preview plays it no more, for any reason [PreviewHandle.playback] gives: a frame of it
+///   that could not be drawn, a trip off the screen, the end of the engine or of the preview, or a
+///   stop or another play asked of the preview itself;
 /// - when the composition's frame rate or duration changes, or its `settings` slice closes, as it
 ///   does once the composition is gone or another project is open ([DocumentSlice] says when).
 ///
@@ -55,7 +56,8 @@ import 'document_controller.dart';
 /// the play had brought it.
 ///
 /// **The preview is the app's.** The controller plays and stops it and leaves its end to the app. A
-/// play the app or another controller starts on the same preview is not seen here.
+/// play the app or another controller starts on the same preview ends the one here, and is not
+/// followed here itself.
 final class PlaybackController extends DocumentController {
   /// A playback controller over [document], drawing into [preview], a preview of that document's
   /// engine, whose playhead moves on [frames].
@@ -71,7 +73,7 @@ final class PlaybackController extends DocumentController {
     super.frames,
     int Function()? micros,
   }) : _micros = micros ?? _timelineNow {
-    preview.handle.status.addListener(_onStatus);
+    preview.handle.playback.addListener(_onPlayback);
   }
 
   static int _timelineNow() => Timeline.now;
@@ -112,13 +114,14 @@ final class PlaybackController extends DocumentController {
   /// read from the engine as the play is asked, with no round of the document's. While the play runs
   /// the document reads the composition's `settings` in each round, as it does for any listener.
   ///
-  /// Throws a [CancelledException] when the play was called off, by a later call or by what else ends a play,
-  /// before it was answered; an [InvalidParamsException] after [dispose], and a refusal of the caller's own
+  /// Throws a [CancelledException] when the play was called off before it was answered, by a later call or by a change
+  /// of the composition; an [InvalidParamsException] after [dispose], and a refusal of the caller's own
   /// numbers that [CompositionPreviews.playComp] shares — refused here, before the call takes anything up, so a
   /// play refused for them
   /// leaves the play before it running; and the [CraftException] the composition's read or the preview refuses it
-  /// with. A refusal that comes after this one hands anything over leaves nothing playing, the play before it
-  /// included.
+  /// with, as [PreviewController.play] does: a [GpuException] with its reason where the GPU refused the first frame,
+  /// and an [InternalErrorException] where the preview or the engine went before that frame was drawn. A refusal that
+  /// comes after this one hands anything over leaves nothing playing, the play before it included.
   Future<PreviewPlayback> play({
     double from = 0,
     double rate = 1,
@@ -160,7 +163,10 @@ final class PlaybackController extends DocumentController {
       rethrow;
     }
     _requireCurrent(play);
+    play.playback = playback;
     _advance(play, playback);
+    // The preview can play another by the time this start is read, and that is no change to hear of any more.
+    _onPlayback();
     return playback;
   }
 
@@ -227,7 +233,7 @@ final class PlaybackController extends DocumentController {
   /// is, and a later call is refused.
   @override
   void dispose() {
-    preview.handle.status.removeListener(_onStatus);
+    preview.handle.playback.removeListener(_onPlayback);
     super.dispose();
     _turnTo(_Rest());
     _tell();
@@ -259,7 +265,9 @@ final class PlaybackController extends DocumentController {
       return null;
     }
     before.letGo();
-    return before.handedOverMicros == null ? null : preview.stop();
+    return before.handedOverMicros == null || before.isOver
+        ? null
+        : preview.stop();
   }
 
   /// As [_replace], for whoever waits for no answer of the stop.
@@ -279,9 +287,15 @@ final class PlaybackController extends DocumentController {
     _tell();
   }
 
-  void _onStatus() {
+  /// Ends the play once the preview plays it no more. There is nothing of it left to stop, and what the preview may
+  /// play in its place is not this controller's. The preview's status is not read for it: that says where the preview
+  /// stands, which another request's refusal changes too. A play whose start is on its way is ended by its answer.
+  void _onPlayback() {
     final _Doing doing = _doing;
-    if (doing is _Play && doing.isEndedBy(preview.handle.status.value)) {
+    if (doing is _Play &&
+        doing.playback != null &&
+        !identical(preview.handle.playback.value, doing.playback)) {
+      doing.isOver = true;
       _end();
     }
   }
@@ -333,22 +347,23 @@ final class _Play extends _Doing {
   /// What follows the composition, from the hand over on.
   _Following? following;
 
-  bool _isAnswered = false;
+  /// The clock the preview answered the play's start with, or `null` before, and the play as the preview holds it.
+  PreviewPlayback? playback;
+
+  /// Whether the preview plays it no more.
+  bool isOver = false;
+
   void Function()? _takeBackFrame;
 
-  /// Whether the clock runs: it was answered, and has not come to stand.
+  /// Whether the clock runs: its start was answered, and it has not come to stand.
   bool get isRunning => _takeBackFrame != null;
 
-  /// The clock was answered, if it was not before, and moves on at the frame [takeBack] takes back.
-  void runTo(void Function() takeBack) {
-    _isAnswered = true;
-    _takeBackFrame = takeBack;
-  }
+  /// The clock runs, and moves on at the frame [takeBack] takes back.
+  void runTo(void Function() takeBack) => _takeBackFrame = takeBack;
 
   /// The clock has come to stand: the play has ended, and is followed no more. The preview may be
   /// drawing its last frame still, so the play keeps its place, and is stopped by what takes it.
   void stand() {
-    _isAnswered = true;
     _takeBackFrame = null;
     following?.close();
   }
@@ -365,18 +380,6 @@ final class _Play extends _Doing {
     final int? handedOver = handedOverMicros;
     return handedOver != null && shown.presentedMicros >= handedOver;
   }
-
-  /// Whether a preview that says [status] plays this no more.
-  bool isEndedBy(PreviewStatus status) =>
-      handedOverMicros != null &&
-      switch (status.state) {
-        PreviewState.ready => status.error != null,
-        // A preview that has drawn nothing, until the first frame of the play.
-        PreviewState.starting => _isAnswered,
-        PreviewState.lost ||
-        PreviewState.unavailable ||
-        PreviewState.disposed => true,
-      };
 }
 
 /// A moment later than any play lasts, in microseconds after its start: 142 years.

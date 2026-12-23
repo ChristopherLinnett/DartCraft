@@ -68,6 +68,7 @@ const hostMethods = [
   'createPreview',
   'showPreview',
   'playPreview',
+  'awaitPlayEnd',
   'stopPreview',
   'shownPreview',
   'sizePreview',
@@ -155,6 +156,7 @@ final class PreviewReport {
   const PreviewReport({
     required this.preview,
     this.status,
+    this.endsPlay = true,
     this.shown,
     this.stats,
     this.size,
@@ -165,6 +167,12 @@ final class PreviewReport {
 
   /// Where the preview stands, and why, as [PreviewHandle.status] comes to hold it.
   final PreviewStatus? status;
+
+  /// Whether the refusal [status] carries is of a frame of the play under way, which ends it.
+  ///
+  /// `false` is for the refusal of another request, after which a real preview plays on: the picture drawn again at a
+  /// new size, which the engine refused, or a show whose frame lost the preview its surface or device.
+  final bool endsPlay;
 
   /// A frame the preview draws, as [PreviewHandle.shown] comes to hold it.
   final PreviewDrawn? shown;
@@ -197,6 +205,9 @@ final class _HeldPlay {
 
   /// Completed with what it is answered with once its first frame is drawn, or with what it failed with before that.
   final started = Completer<PreviewStartMessage>();
+
+  /// Completed as it is over, whatever ended it.
+  final ended = Completer<void>();
 }
 
 /// One preview as the host holds it: the part of a real one that decides what a call answers. The tokens, by which Dart
@@ -216,6 +227,14 @@ final class _HeldPreview {
   Completer<bool>? _waiting;
 
   _HeldPlay? _play;
+
+  /// The newest play asked for, over or not: Dart asks for its end once its start is answered, by when it may be over.
+  _HeldPlay? _newest;
+
+  /// Where the preview was last told to stand: a real one tells its status only as it changes.
+  PreviewStatusMessage _stands = PreviewStatusMessage(
+    state: PreviewStateMessage.starting,
+  );
 
   /// The frame last drawn, as it was told then: what asks for it draws nothing, so it keeps its own token and count.
   PreviewShownMessage? get last => _last;
@@ -300,7 +319,7 @@ final class _HeldPreview {
     required bool firstShown,
   }) {
     endPlay('a newer play replaced it');
-    final starting = _play = _HeldPlay(
+    final starting = _newest = _play = _HeldPlay(
       token,
       reportShown: play.reportShown,
       firstShown: firstShown,
@@ -344,14 +363,25 @@ final class _HeldPreview {
       );
     } on Object catch (failure, trace) {
       if (identical(_play, starting)) {
-        _play = null;
         starting.started.completeError(failure, trace);
+        endPlay('it was refused');
       }
     }
   }
 
+  /// Completes once the play of [token] is over: one that is not the newest is, since a newer took its place.
+  Future<void> playEnd(int token) async {
+    final asked = _newest;
+    if (asked != null && asked.token == token) {
+      await asked.ended.future;
+    }
+  }
+
   /// Ends the play under way, for [why]: one that has not started never does.
-  void endPlay(String why) {
+  void endPlay(String why) => _takePlay(why)?.ended.complete();
+
+  /// Takes the play under way away, for [why], and answers it: its end is told by whoever took it.
+  _HeldPlay? _takePlay(String why) {
     final ending = _play;
     _play = null;
     if (ending != null && !ending.started.isCompleted) {
@@ -362,6 +392,7 @@ final class _HeldPreview {
         ),
       );
     }
+    return ending;
   }
 
   /// Draws [frame], which no call asked for: the play's under way, or else the texture's own picture drawn again.
@@ -380,21 +411,33 @@ final class _HeldPreview {
     };
   }
 
-  /// Takes in that the preview comes to stand where [status] says, which ends a play under way unless it can go on.
-  void stands(PreviewStatus status) {
-    switch (status.state) {
-      case PreviewState.lost:
-        endPlay('the platform took the surface');
-      case PreviewState.unavailable:
-        endPlay('the engine has ended');
-      case PreviewState.ready || PreviewState.starting:
-        // A play that has not started is refused by its own call, so a refusal told is not its. One that has started
-        // may have shown no frame yet, so its preview can still be starting as a frame of it is refused.
-        if (status.error != null && (_play?.started.isCompleted ?? false)) {
-          _play = null;
-        }
-      case PreviewState.disposed:
+  /// Takes in that the preview comes to stand where [status] says, which ends a play under way unless it can go on: a
+  /// refusal ends it where [endsPlay] says that it is of the play's own frame. Answers the play it ended, whose end is
+  /// told once the status has been, as a real one tells the two.
+  _HeldPlay? stands(
+    PreviewStatus status, {
+    required bool endsPlay,
+  }) => switch (status) {
+    PreviewStatus(state: PreviewState.unavailable) => _takePlay(
+      'the engine has ended',
+    ),
+    PreviewStatus(state: PreviewState.lost, error: null) => _takePlay(
+      'the platform took the surface',
+    ),
+    // A refusal, whatever state it is told with: a play that has shown no frame yet leaves its preview starting, or
+    // lost. A play that has not started is refused by its own call, so a refusal told is not its.
+    PreviewStatus(error: _?)
+        when endsPlay && (_play?.started.isCompleted ?? false) =>
+      _takePlay('a frame of it was refused'),
+    _ => null,
+  };
+
+  /// [status] as it is told, or `null` where the preview stands there already.
+  PreviewStatusMessage? tells(PreviewStatusMessage status) {
+    if (status == _stands) {
+      return null;
     }
+    return _stands = status;
   }
 
   /// Ends the preview: nothing is drawn from here on.
@@ -476,6 +519,11 @@ final class StandInHost {
   StandInHost() {
     // What Dart asks of its own accord is no call of a test's, and no test scripts it.
     _on('beginSession', (_) => begun);
+    _on(
+      'awaitPlayEnd',
+      (arguments) =>
+          _preview(arguments[0]! as int).playEnd(arguments[1]! as int),
+    );
     _on('boundTaskWords', (arguments) {
       _taskBound = (words: arguments[0]! as int, bytes: arguments[1]! as int);
       return null;
@@ -898,7 +946,8 @@ final class StandInHost {
   ///
   /// - A status reporting [PreviewState.disposed] throws an [ArgumentError] before anything else is read, whether or
   ///   not the preview is held or heard: a preview is disposed by its Dart side alone, [PreviewController.dispose],
-  ///   and never reported one.
+  ///   and never reported one. So does [PreviewReport.endsPlay] `false` beside a status no play goes on after: one that
+  ///   is [PreviewState.lost] with no error, or [PreviewState.unavailable].
   /// - Dropped, completing as if it had told, drawing nothing and throwing nothing: when the host holds no preview
   ///   under its number, because none was made under it or it has ended, and when it holds one while nothing hears
   ///   the preview events, which is so before anything has listened and again after [uninstall], which stops the
@@ -908,40 +957,55 @@ final class StandInHost {
   /// - A report nothing that runs now can hear throws a [StateError]: the host's first preview was made in an
   ///   earlier test ([install]), or in a `runAsync` this call is outside of.
   /// - Told: the preview's listenables hear its status, its frame, its counts and its size, and the call completes
-  ///   once they have heard. A status that is [PreviewState.lost] or [PreviewState.unavailable], or that carries an
-  ///   error, ends the play under way, as what a real one tells it for does. A frame is drawn as it is reported, and
-  ///   counted: it is the play's under way, and else the texture's own picture drawn again; one of a play that
-  ///   asked for no reports is drawn and told to nobody.
+  ///   once they have heard. A status that is [PreviewState.lost] with no error or [PreviewState.unavailable] ends the
+  ///   play under way, and so does one that carries an error, unless [PreviewReport.endsPlay] says that it is another
+  ///   request's: [PreviewHandle.playback] hears that a moment after the status. One the preview stands at already ends
+  ///   it all the same and is not told again, as a real one tells its status only as it changes. A frame is drawn as it
+  ///   is reported, and counted: it is the play's under way, and else the texture's own picture drawn again; one of a
+  ///   play that asked for no reports is drawn and told to nobody.
   Future<void> reportPreview(PreviewReport report) async {
     final status = report.status;
-    final told = status == null ? null : _statusMessage(status);
+    final message = status == null ? null : _statusMessage(status);
+    if (!report.endsPlay &&
+        (status?.state == PreviewState.unavailable ||
+            status?.state == PreviewState.lost && status?.error == null)) {
+      throw ArgumentError(
+        'a play goes on after the refusal of another request alone, and never '
+        'once the platform has taken the surface or the engine has ended',
+      );
+    }
     final preview = _previews[report.preview];
     if (preview == null || !_previewsHeard) {
       return;
     }
-    if (status != null) {
-      preview.stands(status);
-    }
+    final told = message == null ? null : preview.tells(message);
+    final ended = status == null
+        ? null
+        : preview.stands(status, endsPlay: report.endsPlay);
     final frame = report.shown;
     final shown = frame == null ? null : preview.drawUnasked(frame);
     final stats = report.stats;
     final size = report.size;
-    await rawPreviewReport(
-      event: PreviewEventMessage(
-        preview: report.preview,
-        status: told,
-        shown: shown,
-        stats: stats == null
-            ? null
-            : PreviewStatsMessage(
-                drawn: preview.drawn,
-                replaced: stats.replaced,
-                late: stats.late,
-                renderMillis: stats.renderMillis,
-              ),
-        size: size == null ? null : _sizeMessage(size),
-      ),
-    );
+    try {
+      await rawPreviewReport(
+        event: PreviewEventMessage(
+          preview: report.preview,
+          status: told,
+          shown: shown,
+          stats: stats == null
+              ? null
+              : PreviewStatsMessage(
+                  drawn: preview.drawn,
+                  replaced: stats.replaced,
+                  late: stats.late,
+                  renderMillis: stats.renderMillis,
+                ),
+          size: size == null ? null : _sizeMessage(size),
+        ),
+      );
+    } finally {
+      ended?.ended.complete();
+    }
   }
 
   /// The preview the host holds under [id], or a real host's refusal of a call of one it does not.

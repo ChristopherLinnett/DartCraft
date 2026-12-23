@@ -11,6 +11,7 @@ import 'package:dart_craft/testing.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/core_transport.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MessageHandler;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/manual_frames.dart';
@@ -252,7 +253,8 @@ void main() {
         error: GpuException('no device', message: 'gpu: no device'),
       ),
       const PreviewStatus(PreviewState.unavailable),
-      const PreviewStatus(PreviewState.starting),
+      // A play that showed none of its frames leaves its preview starting.
+      PreviewStatus(PreviewState.starting, error: refused.error),
       refused,
     ]) {
       test('when the preview\'s status is $status, and is not taken up again '
@@ -261,7 +263,8 @@ void main() {
         await playFor(1);
         await rig.reports(status);
         expect((c.playhead.value, c.isPlaying.value), (1, false));
-        expect(rig.asked, <String>['play 0.0', 'stop']);
+        // The preview ended it, so nothing is left to be stopped.
+        expect(rig.asked, <String>['play 0.0']);
         await rig.reports(const PreviewStatus(PreviewState.ready));
         await expectEnded(1);
         await c.play(from: 4);
@@ -277,7 +280,7 @@ void main() {
       // thread was busy to send: the lost first, and the ready after it, both heard.
       await rig.reports(const PreviewStatus(PreviewState.lost));
       await rig.reports(const PreviewStatus(PreviewState.ready));
-      expect(rig.asked, <String>['play 0.0', 'stop']);
+      expect(rig.asked, <String>['play 0.0']);
       // The play stood where the surface went: the return to ready does not take it
       // up again, and running the clock on moves nothing.
       rig.runFor(3);
@@ -291,11 +294,127 @@ void main() {
       await expectEnded(1);
     });
 
-    test('never by a status that is ready', () async {
+    test('never by a status that ends no play', () async {
       await playFor(1);
       await rig.reports(const PreviewStatus(PreviewState.ready));
+      await rig.reports(const PreviewStatus(PreviewState.starting));
       rig.runFor(1);
       expect((c.playhead.value, c.isPlaying.value), (2, true));
+    });
+
+    test('never by the refusal of another request, after which the preview '
+        'plays on, lost by it or not', () async {
+      await playFor(1);
+      for (final PreviewState state in <PreviewState>[
+        PreviewState.ready,
+        PreviewState.lost,
+      ]) {
+        await rig.reports(
+          PreviewStatus(state, error: refused.error),
+          endsPlay: false,
+        );
+        expect(rig.preview.handle.status.value.state, state);
+        rig.runFor(1);
+        expect(c.isPlaying.value, isTrue, reason: '$state');
+      }
+      expect(c.playhead.value, 3);
+      expect(rig.asked, <String>['play 0.0']);
+    });
+
+    // A status is told only as it changes, and says nothing of which play it is about.
+    for (final (String what, PreviewStatus status) in <(String, PreviewStatus)>[
+      ('refusal', refused),
+      (
+        'loss',
+        const PreviewStatus(
+          PreviewState.lost,
+          error: GpuException('gone', message: 'gpu: gone'),
+        ),
+      ),
+      ('trip off the screen', const PreviewStatus(PreviewState.lost)),
+    ]) {
+      test('by the same $what as the play before it, which the preview\'s '
+          'status does not tell again', () async {
+        await playFor(1);
+        await rig.reports(status);
+        final List<PreviewStatus> told = <PreviewStatus>[];
+        void hears() => told.add(rig.preview.handle.status.value);
+        rig.preview.handle.status.addListener(hears);
+        await c.play(from: 4);
+        rig.runFor(1);
+        expect((c.playhead.value, c.isPlaying.value), (5, true));
+        await rig.reports(status);
+        await expectEnded(5);
+        expect(told, isEmpty);
+      });
+    }
+
+    test('that ended on the preview before its start was answered, whichever '
+        'of the two is told first', () async {
+      rig.starting = Completer<void>();
+      final Future<PreviewPlayback> playing = c.play(from: 2);
+      await pumpEventQueue();
+      // The start is given, and on its way as the next frame is refused.
+      rig.crossing = Completer<void>();
+      rig.starting!.complete();
+      await pumpEventQueue();
+      await rig.reports(
+        PreviewStatus(PreviewState.starting, error: refused.error),
+      );
+      expect(rig.preview.handle.status.value.error, isNotNull);
+      rig.crossing!.complete();
+      rig.crossing = null;
+      expect((await playing).from, 2);
+      await expectEnded(2);
+      // The one after it is its own, and the refusal that stands is not of it.
+      await c.play(from: 6);
+      rig.runFor(1);
+      expect((c.playhead.value, c.isPlaying.value), (7, true));
+    });
+
+    test('that is over as soon as it is told to have begun, by a listener that '
+        'disposes of the preview', () async {
+      rig.preview.handle.playback.addListener(
+        () => unawaited(rig.preview.dispose()),
+      );
+      expect((await c.play(from: 2)).from, 2);
+      await expectEnded(2);
+      expect(rig.asked, <String>['play 2.0']);
+    });
+
+    test('by a play the app starts on the same preview before the start of the '
+        'one here is read', () async {
+      rig.starting = Completer<void>();
+      final Future<PreviewPlayback> playing = c.play(from: 2);
+      await pumpEventQueue();
+      rig.crossing = Completer<void>();
+      rig.starting!.complete();
+      await pumpEventQueue();
+      final Future<PreviewPlayback> apps = rig.preview.play(
+        compositionSource(),
+        from: 0,
+        framesPerSecond: 30,
+      );
+      await pumpEventQueue();
+      rig.crossing!.complete();
+      rig.crossing = null;
+      await playing;
+      await expectEnded(2);
+      expect(rig.preview.handle.playback.value, same(await apps));
+      expect(rig.asked, <String>['play 2.0', 'play 0.0']);
+    });
+
+    test('by a play the app starts on the same preview, which is left to '
+        'play', () async {
+      await playFor(1);
+      final PreviewPlayback apps = await rig.preview.play(
+        compositionSource(),
+        from: 0,
+        framesPerSecond: 30,
+      );
+      await expectEnded(1);
+      expect(rig.preview.handle.playback.value, same(apps));
+      expect(rig.asked, <String>['play 0.0', 'play 0.0']);
     });
 
     for (final (String what, Object? Function(Rig) change)
@@ -441,120 +560,122 @@ void main() {
 
     // What is asked of the preview, and where the controller stands, for each thing that can happen in
     // each state.
-    final Map<String, (Future<void> Function(), Map<Doing, Outcome>)> table =
-        <String, (Future<void> Function(), Map<Doing, Outcome>)>{
-          'a play is asked': (
-            () async => unawaited(outcomeOf(c.play(from: 6))),
-            <Doing, Outcome>{
-              Doing.nothing: plays(6),
-              Doing.reading: plays(6),
-              Doing.starting: plays(6, stop),
-              Doing.running: plays(6, stop),
-              Doing.standing: plays(6, stop),
-              // The pause had asked for the stop, and its answer is of a play that is over.
-              Doing.pausing: plays(6),
-            },
-          ),
-          'a pause is asked': (
-            () async => unawaited(outcomeOf(c.pause())),
-            <Doing, Outcome>{
-              Doing.nothing: stands(4, shown),
-              Doing.reading: stands(4, shown),
-              // Nothing of the play was drawn: the preview's last frame is of what was shown before it.
-              Doing.starting: stands(4, stop),
-              Doing.running: stands(2.9, stop),
-              Doing.standing: stands(2.9, stop),
-              // The second pause changes nothing, so the first one's answer still says where.
-              Doing.pausing: stands(2.9, shown),
-            },
-          ),
-          for (final (String call, Future<void> Function() ask)
-              in <(String, Future<void> Function())>[
-                ('a seek', () async => unawaited(outcomeOf(c.seek(8)))),
-                ('a scrub', () async => unawaited(outcomeOf(c.scrub(8)))),
-              ])
-            '$call is asked': (
-              ask,
-              <Doing, Outcome>{
-                Doing.nothing: stands(8, <String>['show 8.0']),
-                Doing.reading: stands(8, <String>['show 8.0']),
-                Doing.starting: stands(8, <String>['stop', 'show 8.0']),
-                Doing.running: stands(8, <String>['stop', 'show 8.0']),
-                Doing.standing: stands(8, <String>['stop', 'show 8.0']),
-                Doing.pausing: stands(8, <String>['show 8.0']),
-              },
-            ),
-          'the controller is disposed of': (
-            () async => c.dispose(),
-            <Doing, Outcome>{
-              Doing.nothing: stands(4),
-              Doing.reading: stands(4),
-              Doing.starting: stands(4, stop),
-              Doing.running: stands(3, stop),
-              Doing.standing: stands(3, stop),
-              Doing.pausing: stands(3),
-            },
-          ),
-          for (final PreviewStatus status in <PreviewStatus>[
-            const PreviewStatus(PreviewState.lost),
-            const PreviewStatus(PreviewState.unavailable),
-            refused,
+    final Map<String, (Future<void> Function(), Map<Doing, Outcome>)>
+    table = <String, (Future<void> Function(), Map<Doing, Outcome>)>{
+      'a play is asked': (
+        () async => unawaited(outcomeOf(c.play(from: 6))),
+        <Doing, Outcome>{
+          Doing.nothing: plays(6),
+          Doing.reading: plays(6),
+          Doing.starting: plays(6, stop),
+          Doing.running: plays(6, stop),
+          Doing.standing: plays(6, stop),
+          // The pause had asked for the stop, and its answer is of a play that is over.
+          Doing.pausing: plays(6),
+        },
+      ),
+      'a pause is asked': (
+        () async => unawaited(outcomeOf(c.pause())),
+        <Doing, Outcome>{
+          Doing.nothing: stands(4, shown),
+          Doing.reading: stands(4, shown),
+          // Nothing of the play was drawn: the preview's last frame is of what was shown before it.
+          Doing.starting: stands(4, stop),
+          Doing.running: stands(2.9, stop),
+          Doing.standing: stands(2.9, stop),
+          // The second pause changes nothing, so the first one's answer still says where.
+          Doing.pausing: stands(2.9, shown),
+        },
+      ),
+      for (final (String call, Future<void> Function() ask)
+          in <(String, Future<void> Function())>[
+            ('a seek', () async => unawaited(outcomeOf(c.seek(8)))),
+            ('a scrub', () async => unawaited(outcomeOf(c.scrub(8)))),
           ])
-            'the preview\'s status is $status': (
-              () => rig.reports(status),
-              <Doing, Outcome>{
-                Doing.nothing: stands(4),
-                // Nothing of the play is the preview's yet, which answers for itself when it is.
-                Doing.reading: plays(2),
-                Doing.starting: stands(4, stop),
-                Doing.running: stands(3, stop),
-                Doing.standing: stands(3, stop),
-                Doing.pausing: stands(2.9),
-              },
-            ),
-          'the preview says ready': (
-            () => rig.reports(const PreviewStatus(PreviewState.ready)),
-            <Doing, Outcome>{
-              Doing.nothing: stands(4),
-              Doing.reading: plays(2),
-              Doing.starting: runsOn(2),
-              Doing.running: runsOn(3),
-              Doing.standing: stands(3),
-              Doing.pausing: stands(2.9),
-            },
-          ),
-          for (final (String what, void Function() change)
-              in <(String, void Function())>[
-                ('changes', () => rig.changes(<Object>['frameRate'], 24.0)),
-                ('closes', () => rig.deletes(active)),
-              ])
-            'its composition $what': (
-              () async {
-                change();
-                await rig.document.refresh();
-              },
-              <Doing, Outcome>{
-                Doing.nothing: stands(4),
-                // It is read with the new figures, and one that is gone is refused, as a test below holds.
-                if (what == 'changes') Doing.reading: plays(2),
-                Doing.starting: stands(4, stop),
-                Doing.running: stands(3, stop),
-                Doing.standing: stands(3),
-                Doing.pausing: stands(2.9),
-              },
-            ),
-          'a frame begins': (
-            () async => rig.frames.frame(),
-            <Doing, Outcome>{
-              Doing.nothing: stands(4),
-              Doing.reading: plays(2),
-              Doing.starting: runsOn(2),
-              Doing.running: runsOn(3),
-              Doing.standing: stands(3),
-              Doing.pausing: stands(2.9),
-            },
-          ),
-        };
+        '$call is asked': (
+          ask,
+          <Doing, Outcome>{
+            Doing.nothing: stands(8, <String>['show 8.0']),
+            Doing.reading: stands(8, <String>['show 8.0']),
+            Doing.starting: stands(8, <String>['stop', 'show 8.0']),
+            Doing.running: stands(8, <String>['stop', 'show 8.0']),
+            Doing.standing: stands(8, <String>['stop', 'show 8.0']),
+            Doing.pausing: stands(8, <String>['show 8.0']),
+          },
+        ),
+      'the controller is disposed of': (
+        () async => c.dispose(),
+        <Doing, Outcome>{
+          Doing.nothing: stands(4),
+          Doing.reading: stands(4),
+          Doing.starting: stands(4, stop),
+          Doing.running: stands(3, stop),
+          Doing.standing: stands(3, stop),
+          Doing.pausing: stands(3),
+        },
+      ),
+      for (final (PreviewStatus status, Outcome starting)
+          in <(PreviewStatus, Outcome)>[
+            (const PreviewStatus(PreviewState.lost), stands(4, stop)),
+            (const PreviewStatus(PreviewState.unavailable), stands(4, stop)),
+            // It is of a request before the play, whose own answer is on its way.
+            (refused, runsOn(2)),
+          ])
+        'the preview\'s status is $status': (
+          () => rig.reports(status),
+          <Doing, Outcome>{
+            Doing.nothing: stands(4),
+            // Nothing of the play is the preview's yet, which answers for itself when it is.
+            Doing.reading: plays(2),
+            Doing.starting: starting,
+            Doing.running: stands(3),
+            Doing.standing: stands(3),
+            Doing.pausing: stands(2.9),
+          },
+        ),
+      'the preview says ready': (
+        () => rig.reports(const PreviewStatus(PreviewState.ready)),
+        <Doing, Outcome>{
+          Doing.nothing: stands(4),
+          Doing.reading: plays(2),
+          Doing.starting: runsOn(2),
+          Doing.running: runsOn(3),
+          Doing.standing: stands(3),
+          Doing.pausing: stands(2.9),
+        },
+      ),
+      for (final (String what, void Function() change)
+          in <(String, void Function())>[
+            ('changes', () => rig.changes(<Object>['frameRate'], 24.0)),
+            ('closes', () => rig.deletes(active)),
+          ])
+        'its composition $what': (
+          () async {
+            change();
+            await rig.document.refresh();
+          },
+          <Doing, Outcome>{
+            Doing.nothing: stands(4),
+            // It is read with the new figures, and one that is gone is refused, as a test below holds.
+            if (what == 'changes') Doing.reading: plays(2),
+            Doing.starting: stands(4, stop),
+            Doing.running: stands(3, stop),
+            Doing.standing: stands(3),
+            Doing.pausing: stands(2.9),
+          },
+        ),
+      'a frame begins': (
+        () async => rig.frames.frame(),
+        <Doing, Outcome>{
+          Doing.nothing: stands(4),
+          Doing.reading: plays(2),
+          Doing.starting: runsOn(2),
+          Doing.running: runsOn(3),
+          Doing.standing: stands(3),
+          Doing.pausing: stands(2.9),
+        },
+      ),
+    };
 
     for (final MapEntry<String, (Future<void> Function(), Map<Doing, Outcome>)>
         row
@@ -596,13 +717,14 @@ void main() {
             rig.runFor(5);
             expect(c.playhead.value, cell.value.playhead);
           }
-          expect(
-            rig.host.previewPlays.length - rig.host.previewStops.length,
-            lessThanOrEqualTo(
-              cell.value.isPlaying || cell.key == Doing.standing ? 1 : 0,
-            ),
-            reason: 'the preview plays what the controller does not',
-          );
+          // A play that stands at its end is the preview's still, which holds its last frame.
+          if (!cell.value.isPlaying && cell.key != Doing.standing) {
+            expect(
+              rig.preview.handle.playback.value,
+              isNull,
+              reason: 'the preview plays what the controller does not',
+            );
+          }
         });
       }
     }
@@ -686,6 +808,33 @@ void main() {
       await again;
       expect((c.playhead.value, c.isPlaying.value), (2, true));
       expect(rig.asked, <String>['play 2.0']);
+    });
+
+    test('a play whose first frame the GPU refuses is answered with its '
+        'refusal and the reason, though the preview\'s status says it '
+        'first', () async {
+      const GpuException refusal = GpuException(
+        'no device',
+        reason: GpuRefusal.noDevice,
+        message: 'gpu: no device',
+      );
+      rig.host.onPreviewPlay((_) async {
+        await rig.reports(
+          const PreviewStatus(PreviewState.lost, error: refusal),
+        );
+        throw refusal;
+      });
+      await expectLater(
+        c.play(from: 5),
+        throwsA(
+          isA<GpuException>().having(
+            (GpuException e) => e.reason,
+            'reason',
+            GpuRefusal.noDevice,
+          ),
+        ),
+      );
+      expect((c.playhead.value, c.isPlaying.value), (0, false));
     });
 
     test('a play the preview refuses has ended the one before it', () async {
@@ -832,13 +981,14 @@ void main() {
     });
 
     test(
-      'a dispose leaves nobody listening to the preview\'s status',
+      'a dispose leaves nobody listening to what the preview plays',
       () async {
-        final ValueListenable<PreviewStatus> status = rig.preview.handle.status;
+        final ValueListenable<PreviewPlayback?> playback =
+            rig.preview.handle.playback;
         bool isListenedTo() =>
             // A listener that does nothing any more shows in no other way.
             // ignore: invalid_use_of_protected_member
-            (status as ValueNotifier<PreviewStatus>).hasListeners;
+            (playback as ValueNotifier<PreviewPlayback?>).hasListeners;
         expect(isListenedTo(), isTrue);
         c.dispose();
         expect(isListenedTo(), isFalse);
@@ -1211,6 +1361,10 @@ final class Rig {
   Completer<void>? stopping;
   Completer<void>? round;
 
+  /// What a test holds every answer of the host back by, each already given, on its way to Dart: what the preview
+  /// reports meanwhile overtakes them, as a real one's reports can.
+  Completer<void>? crossing;
+
   late final CraftEngine craft;
   late final EffectsDocument document;
   late final PreviewController preview;
@@ -1233,7 +1387,18 @@ final class Rig {
       ..project(recorded(_project));
     _answerCompositions();
     host
-      ..install(setMock)
+      ..install(
+        (String channel, MessageHandler? handler) => setMock(
+          channel,
+          handler == null
+              ? null
+              : (ByteData? message) async {
+                  final ByteData? answer = await handler(message);
+                  await crossing?.future;
+                  return answer;
+                },
+        ),
+      )
       ..onStart((_) => 7)
       ..onMcp((McpCall call) async {
         final bool alone = (jsonDecode(call.line) as List<Object?>).length == 1;
@@ -1315,9 +1480,15 @@ final class Rig {
     PreviewReport(preview: 1, shown: (seconds: seconds, presentedMicros: now)),
   );
 
-  /// Has the preview say that it stands at [status].
-  Future<void> reports(PreviewStatus status) =>
-      host.reportPreview(PreviewReport(preview: 1, status: status));
+  /// Has the preview say that it stands at [status], and waits for the end of the play it ended, which is told a
+  /// moment after.
+  /// A refusal is of the play's own frame unless [endsPlay] is `false`.
+  Future<void> reports(PreviewStatus status, {bool endsPlay = true}) async {
+    await host.reportPreview(
+      PreviewReport(preview: 1, status: status, endsPlay: endsPlay),
+    );
+    await pumpEventQueue();
+  }
 
   /// Gives the composition [of] another [value] at [path].
   void changes(List<Object> path, Object value, {int of = active}) {

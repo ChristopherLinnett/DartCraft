@@ -143,7 +143,7 @@ A preview is data: a texture id, sizes and listenables. The app builds its own w
 
 ```dart
 final preview = await PreviewController.create(engine, pixelSize: boxSize * devicePixelRatio);
-final handle = preview.handle; // textureId, feed, pixelSize, status, shown, stats
+final handle = preview.handle; // textureId, feed, pixelSize, status, playback, shown, stats
 
 // The app's own widget: the texture, at the handle's size in use, over the app's own background.
 Texture(textureId: handle.textureId);
@@ -214,15 +214,19 @@ await preview.dispose();
   refused, and one a `gpu` present showed nothing of, leave the state as it was: `starting` before the first frame
   shown, and `lost` after a loss. A trip off the screen, and the engine's end, put a status of their own, with no error,
   in the error's place.
+- **The play under way is `handle.playback`,** the object `play` answered, and `null` once it has ended, whatever ended
+  it. An app that draws a playhead stops it there, and reads why in `handle.status`. The status alone does not say that
+  a play has ended: it is told only as it changes, so a play refused as the one before it was changes nothing in it.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
   `handle.status` carries the typed error the engine refused with, keeping its state; a listener of the status hears it,
-  and the frame that clears it, however close together they come. `PreviewPlayback` is the play's clock and says
-  nothing of its end: the status does. A `show` the engine refuses fails by itself and leaves the status as it was.
+  and the frame that clears it, however close together they come. A `show` the engine refuses fails by itself and leaves
+  the status as it was.
   Neither holds for a loss of the feed: a GPU or buffer failure (on iOS a GPU preview's `CraftError.Gpu`, after its
   first present) makes the status `lost` with that error, a show's or a play's frame alike.
   The picture drawn again at a new size or on the app's return has no call either: when the engine refuses it and
   the surface is not what failed, the refusal is the status's error in the same way, and the picture is not asked
-  for again until the size or the surface changes again.
+  for again until the size or the surface changes again. A play under way goes on after a refusal of either, whether it
+  lost the preview or not: of refusals, only that of its own frame ends it.
 - **After a hot restart** the first preview the new Dart isolate makes ends every preview of the isolate before.
 
 A Craft plugin writes its native side as a registration and nothing else: under its app's noun it registers a starter that

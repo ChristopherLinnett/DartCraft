@@ -391,6 +391,7 @@ void main() {
         controller.stop(),
         'the play\'s last frame, held by the stop after two seconds',
       );
+      expect(controller.handle.playback.value, isNull);
       final drawnAtStop = await answered(
         controller.currentShown(),
         'the frame shown when the stop answered',
@@ -552,7 +553,11 @@ void main() {
     (tester) async {
       final controller = await preview(270, 480);
       final status = controller.handle.status;
-      await answered(
+      final heard = <PreviewPlayback?>[];
+      controller.handle.playback.addListener(
+        () => heard.add(controller.handle.playback.value),
+      );
+      final playback = await answered(
         controller.play(
           standInSource(
             fail: {'kind': 'notFound', 'detail': 'the layer is gone'},
@@ -580,6 +585,14 @@ void main() {
           'the layer is gone',
         ),
       );
+      await pumpUntil(
+        tester,
+        () => controller.handle.playback.value == null,
+        'the end of the refused play, told as the play under way',
+        standsAt: () => controller.handle.playback.value,
+        every: const Duration(milliseconds: 50),
+      );
+      expect(heard, [same(playback), null]);
       final lastDrawn = controller.handle.stats.value.drawn;
       await pumpFrame(
         tester,

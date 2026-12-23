@@ -5,7 +5,7 @@
 
 import 'dart:developer' show Timeline;
 import 'dart:io';
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/widgets.dart';
@@ -27,8 +27,8 @@ const double length = 4;
 /// and the read back's.
 const double readTolerance = 4 * length / 255;
 
-/// How long after the vsync a frame was chosen at it may be put into the texture: the render and the
-/// write, on a machine that has other work.
+/// How long a frame may be in drawing, the render and the write, on a machine that has other work: what
+/// a test waits before it says that nothing more is drawn. How long one did take is held to nothing.
 const Duration longestDraw = Duration(milliseconds: 700);
 
 /// How long a test lets a play run: long enough that one at another speed than it was asked for is
@@ -142,22 +142,28 @@ void main() {
     return clock.timeAt(from) == seconds;
   }
 
-  /// That each of [frames] is one [clock] showed at some moment of the [longestDraw] before the frame
-  /// was put into the texture.
+  /// That each of [frames] is one [clock] showed between the frame before it and its own moment, the
+  /// two put into the texture in that order: the preview draws one frame at a time, and then the
+  /// newest the clock has come to. So however long a machine takes over a frame, the first of a play
+  /// among them, only the span it is looked for in is longer. A pacer that is told of a vsync late can
+  /// have chosen a frame as much before the one that was being drawn landed, which [longestDraw]
+  /// allows it; the first is chosen at the play's start and allowed nothing.
   void expectOnTheClock(PreviewPlayback clock, List<PreviewShown> frames) {
     expect(frames, isNot(isEmpty));
+    int since = clock.startMicros;
     for (final PreviewShown frame in frames) {
       expect(
-        isOn(
-          clock,
-          frame.seconds,
-          from: frame.presentedMicros - longestDraw.inMicroseconds,
-          to: frame.presentedMicros,
-        ),
+        isOn(clock, frame.seconds, from: since, to: frame.presentedMicros),
         isTrue,
         reason:
-            '$frame is no frame of the $longestDraw before it, at whose end '
-            'the clock shows ${clock.timeAt(frame.presentedMicros)} s: $clock',
+            '$frame is no frame of the clock from $since on, which shows '
+            '${clock.timeAt(since)} s there and '
+            '${clock.timeAt(frame.presentedMicros)} s where it was put into '
+            'the texture: $clock',
+      );
+      since = max(
+        clock.startMicros,
+        frame.presentedMicros - longestDraw.inMicroseconds,
       );
     }
   }
@@ -192,13 +198,14 @@ void main() {
     }
   }
 
-  /// The frames reported of the play of [clock], and [last], which was drawn and may not have been.
+  /// The frames reported of the play of [clock], each once, and [last], which was drawn and may not
+  /// have been.
   List<PreviewShown> framesOf(PreviewPlayback clock, PreviewShown last) =>
-      <PreviewShown>[
+      <PreviewShown>{
         for (final PreviewShown shown in reported)
           if (identical(shown.source, clock.source)) shown,
         last,
-      ];
+      }.toList();
 
   /// Pauses, and holds what it answers to the playhead, to the texture and to the play of [clock],
   /// whose frames it answers.

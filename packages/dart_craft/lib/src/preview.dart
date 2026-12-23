@@ -60,9 +60,10 @@ enum PreviewState {
   /// [InvalidParamsException], after which the next frame drawn attaches the surface the texture has by then. A surface
   /// the platform would not let the frame feed write, or a buffer iOS could not make for either feed, is no refusal of
   /// the engine's but an [InternalErrorException]. The last request is drawn again by itself when the platform hands
-  /// the surface back, with no call from Dart; a new request draws when it can. A play ends here and is the app's to
-  /// start again. Nothing is told while the app is suspended, so an app may hear `lost` and `ready` together on its
-  /// return.
+  /// the surface back, with no call from Dart; a new request draws when it can. A play ends where the platform took the
+  /// app off the screen, or where the frame that could not be drawn was its own, and is the app's to start again; it
+  /// goes on where the frame was another request's ([PreviewHandle.playback]). Nothing is told while the app is
+  /// suspended, so an app may hear `lost` and `ready` together on its return.
   lost,
 
   /// The engine this preview draws from has ended.
@@ -295,14 +296,23 @@ final class PreviewHandle {
   final ValueNotifier<PreviewStats> _stats = ValueNotifier(
     const PreviewStats(),
   );
+  final ValueNotifier<PreviewPlayback?> _playback = ValueNotifier(null);
 
   /// The texture's size in use, in physical pixels: the size last asked for, scaled down (aspect kept) to the
   /// largest size at which the fitted composition is at its own pixels when the asked size is larger, since more
   /// pixels carry no detail. Changes when the app asks a new size or the composition's size changes.
   ValueListenable<Size> get pixelSize => _pixelSize;
 
-  /// Where the preview stands, and the typed error that put it there when one did.
+  /// Where the preview stands, and the typed error that put it there when one did. It is told as it changes, so a
+  /// refusal the same as the one it holds is not told again: whether a play goes on, [playback] says.
   ValueListenable<PreviewStatus> get status => _status;
+
+  /// The play under way, the same object its [PreviewController.play] answered, or `null` when none is: how an app
+  /// knows that a play has ended, whatever ended it. It is held here from the answer of its start until one of these:
+  /// it was stopped, a newer play was asked, a frame of it could not be drawn, the app left the screen, the engine
+  /// ended, or the preview was disposed of. Where that changed [status], the status has been told first. A play that
+  /// stands at its `until` holds its last frame and is under way still.
+  ValueListenable<PreviewPlayback?> get playback => _playback;
 
   /// The newest report, delivered latest-wins: at most one in flight, a newer one replacing one not yet
   /// delivered.
@@ -348,6 +358,10 @@ final class PreviewController {
   int _answeringAny = 0;
   int _nextToken = 0;
 
+  /// The least token a play under way can have: every play asked before the newest that started, or before the newest
+  /// stop that answered, is over. Two answers can reach Dart the other way round, and an older one changes nothing.
+  int _playsFrom = 0;
+
   /// How many frames the preview had shown by the frame `handle.shown` holds: an older frame never replaces it.
   int _drawn = 0;
   Future<void>? _sizing;
@@ -379,9 +393,8 @@ final class PreviewController {
   /// Plays on the native side's own clock; completes, with the clock a playhead follows, when the frame at [from] is
   /// taken, shown or not: a `gpu` present may show none of it, and a surface that never shows would otherwise leave
   /// this waiting for ever. Such a frame is told to nobody, and `handle.shown` keeps the picture before it: what the
-  /// texture shows, `handle.status` and [PreviewStats.drawn] say. Ends when the status leaves ready, at `stop`, or
-  /// when drawing stops for any reason (a failed draw, a new session, `dispose`); never resumes by itself. The playback
-  /// answered does not say when the play ends: `handle.status` does, and a play that ended because the engine
+  /// texture shows, `handle.status` and [PreviewStats.drawn] say. The play answered is `handle.playback` until it ends,
+  /// as [PreviewHandle.playback] says when that is, and never resumes by itself. One that ended because the engine
   /// refused a frame of it leaves that refusal as the status's error ([PreviewStatus.error]), which a listener of the
   /// status hears however soon a newer frame clears it. [reportShown] false stops pushing `handle.shown` during
   /// the play. Rates of 0.5 and 2, [until] and [loop] have been measured on the iPhone only, and a negative rate
@@ -443,7 +456,7 @@ final class PreviewController {
           token: token,
         ),
       );
-      return PreviewPlayback(
+      final playback = PreviewPlayback(
         source: source,
         startMicros: started.startMicros,
         from: from,
@@ -452,8 +465,33 @@ final class PreviewController {
         rate: rate,
         loop: loop,
       );
+      _follow(token, playback);
+      return playback;
     } finally {
       _answered(token);
+    }
+  }
+
+  /// Holds [playback], the play of [token] whose start was just answered, as the one under way until the native side
+  /// answers that it has ended. Its end is asked for only now, so nothing that ended it can be heard before its start
+  /// was, and a play that is over by now is answered at once.
+  void _follow(int token, PreviewPlayback playback) {
+    if (_disposal != null || token < _playsFrom) {
+      return;
+    }
+    _playsFrom = token;
+    handle._playback.value = playback;
+    unawaited(_letGoAtItsEnd(token, playback));
+  }
+
+  Future<void> _letGoAtItsEnd(int token, PreviewPlayback playback) async {
+    try {
+      await _previews._crossing(() => _previews._api.awaitPlayEnd(_id, token));
+    } on CraftException {
+      // A preview the native side does not hold any more plays nothing.
+    }
+    if (identical(handle._playback.value, playback)) {
+      handle._playback.value = null;
     }
   }
 
@@ -464,10 +502,16 @@ final class PreviewController {
     _refuseDisposed();
     // A token of its own: every request made before the stop has a lower one, and every one made after a higher.
     final token = _nextToken++;
-    return _answer(
+    final last = await _answer(
       () => _previews._api.stopPreview(_id, token),
       anyFrame: true,
     );
+    // Every play asked before the stop is over once it has answered, whichever of the two answers comes first.
+    if (token > _playsFrom) {
+      _playsFrom = token;
+      handle._playback.value = null;
+    }
+    return last;
   }
 
   /// The newest report, on the app's own schedule.
@@ -534,6 +578,7 @@ final class PreviewController {
       PreviewState.disposed,
       feed: handle._status.value.feed,
     );
+    handle._playback.value = null;
     // From here on nothing the native side tells or answers names this preview or a source of its.
     _previews._controllers.remove(_id);
     _sources.clear();

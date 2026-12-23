@@ -349,6 +349,7 @@ import UIKit
         let calls: [() async throws -> Void] = [
             { _ = try await host.showPreview(preview: 999, token: 1, source: source(), seconds: 0) },
             { _ = try await host.playPreview(preview: 999, token: 1, source: source(), play: play()) },
+            { try await host.awaitPlayEnd(preview: 999, token: 1) },
             { _ = try await host.stopPreview(preview: 999, token: 1) },
             { _ = try await host.shownPreview(preview: 999) },
             { _ = try await host.sizePreview(preview: 999, size: PreviewSizeMessage(width: 1, height: 1)) },
@@ -1236,6 +1237,175 @@ import UIKit
         }
     }
 
+    /// Asks for the end of the play of `token` in a task of its own, as Dart does once its start is answered, and says
+    /// when it has been answered.
+    private func endOf(_ preview: PreviewMessage, _ token: Int64) -> (
+        answer: Task<Void, any Error>, given: Shared<Bool>
+    ) {
+        let given = Shared(false)
+        let answer = Task {
+            try await host.awaitPlayEnd(preview: preview.preview, token: token)
+            given.value = true
+        }
+        return (answer, given)
+    }
+
+    @Test func aPlaysEndIsAnsweredOnceItIsOverWhateverEndedItAndAtOnceToWhoAsksForItLater() async throws {
+        let ends: [(String, (PreviewMessage, Int64) async throws -> Void)] = [
+            ("a stop", { preview, _ in _ = try await host.stopPreview(preview: preview.preview, token: nextToken()) }),
+            ("a newer play", { preview, _ in _ = try await played(preview) }),
+            ("a trip off the screen", { _, _ in await MainActor.run { previews.leftScreen() } }),
+            ("the engine's end", { _, engine in try await host.shutDown(handle: engine) }),
+            ("its preview's end", { preview, _ in try await host.endPreview(preview: preview.preview) }),
+        ]
+        for (why, end) in ends {
+            let engine = try await Self.started(WatchedEngine(), on: host)
+            let preview = try await created(of: engine)
+            let token = nextToken()
+            let started = try await played(preview, token: token)
+            try await vsync(Self.t0)
+            _ = try await started.value
+            let ended = endOf(preview, token)
+            // The play goes on, and its end with it: the frame after the one it was asked at is drawn.
+            try await vsync(Self.t0 + 33_334)
+            #expect(!ended.given.value, "\(why)")
+            try await end(preview, engine)
+            try await ended.answer.value
+            if why != "its preview's end" { try await endOf(preview, token).answer.value }
+            await MainActor.run { previews.backOnScreen() }
+        }
+    }
+
+    @Test func aPlaysEndIsAnsweredToEveryoneWhoAsksForItHoweverTheAskingAndTheEndMeet() async throws {
+        let ends: [(String, (PreviewMessage) async throws -> Void)] = [
+            ("a stop", { _ = try await host.stopPreview(preview: $0.preview, token: nextToken()) }),
+            ("a newer play", { _ = try await played($0) }),
+            ("a refused frame", { _ in _ = pacers.vsync(Self.t0 + 66_668) }),
+            ("a trip off the screen", { _ in await MainActor.run { previews.leftScreen() } }),
+            ("its preview's end", { try await host.endPreview(preview: $0.preview) }),
+        ]
+        for cycle in 0..<100 {
+            let (why, end) = ends[cycle % ends.count]
+            let preview = try await created(of: try await Self.started(WatchedEngine(), on: host))
+            let token = nextToken()
+            let small = source(64, 64, fail: "notFound", failAfter: 2)
+            let started = try await played(preview, token: token, source: small)
+            try await vsync(Self.t0)
+            _ = try await started.value
+            // No play has this number, so none of it is under way.
+            try await host.awaitPlayEnd(preview: preview.preview, token: 1_000_000_000)
+            let (host, ending) = (host, Shared(false))
+            let ask = { @Sendable () -> Task<PigeonError?, Never> in
+                Task {
+                    defer { #expect(ending.value, "\(why): answered while the play went on") }
+                    do { try await host.awaitPlayEnd(preview: preview.preview, token: token) } catch {
+                        return error as? PigeonError
+                    }
+                    return nil
+                }
+            }
+            let before = [ask(), ask()]
+            // The play goes on for a frame, in which an answer that waits for nothing comes.
+            try await vsync(Self.t0 + 33_334)
+            ending.value = true
+            let meanwhile = [ask(), ask()]
+            try await end(preview)
+            for ask in before + meanwhile {
+                // Only one asked once its preview was gone is told that, which says as much.
+                let refused = await ask.value
+                #expect(
+                    refused == nil || why == "its preview's end" && refused?.code == "unknown-preview",
+                    "\(why): \(String(describing: refused))")
+            }
+            if why != "its preview's end" { try await host.endPreview(preview: preview.preview) }
+            await MainActor.run { previews.backOnScreen() }
+        }
+    }
+
+    @Test func aRefusalOfAnotherRequestLeavesThePlayUnderWayWhetherItLosesThePreviewOrNot() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
+        let token = nextToken()
+        let started = try await played(made, token: token)
+        try await vsync(Self.t0)
+        _ = try await started.value
+        let ended = endOf(made, token)
+        // A show the GPU refuses loses the preview, and the play's next frame finds it again.
+        standIn.answers.value = [.failure(.Gpu(detail: "the device is gone"))]
+        #expect(await failure { _ = try await show(made, 2) }?.code == "gpu")
+        #expect(await states().last == .lost)
+        try await vsync(Self.t0 + 33_334)
+        #expect(await states().last == .ready)
+        // Nor does the play end where the picture drawn again at a new size is refused.
+        standIn.answers.value = [.failure(.NotFound(detail: "no comp"))]
+        _ = try await host.sizePreview(preview: made.preview, size: PreviewSizeMessage(width: 960, height: 540))
+        try await eventually("the refusal is told") { self.told.value.compactMap(\.status).last?.failure != nil }
+        try await vsync(Self.t0 + 66_668)
+        #expect(await events().compactMap(\.status).last?.failure == nil)
+        #expect(pacers.started.value.last?.stopped.value == false && !ended.given.value)
+        _ = try await host.stopPreview(preview: made.preview, token: nextToken())
+        try await ended.answer.value
+    }
+
+    @Test func aPlayThatStandsAtItsEndHasNotEndedUntilItIsStoppedAndAnOlderPlayHas() async throws {
+        let preview = try await created()
+        let older = nextToken()
+        let first = try await played(preview, token: older)
+        try await vsync(Self.t0)
+        _ = try await first.value
+        let token = nextToken()
+        let started = try await played(preview, play(until: 0), token: token)
+        #expect(try await vsync(Self.t0) == false)
+        _ = try await started.value
+        let ended = endOf(preview, token)
+        try await endOf(preview, older).answer.value
+        #expect(try await host.stopPreview(preview: preview.preview, token: token).shown != nil)
+        #expect(!ended.given.value, "a stop older than the play ends nothing of it")
+        _ = try await host.stopPreview(preview: preview.preview, token: nextToken())
+        try await ended.answer.value
+    }
+
+    @Test func aPlaysEndIsAnsweredAfterTheStatusItEndedWithHasBeenToldHoweverLateItIsAskedFor() async throws {
+        let ends: [(PreviewStateMessage, (Int64) async throws -> Void)] = [
+            (.ready, { _ in _ = pacers.vsync(Self.t0 + 33_334) }),
+            (.lost, { _ in previews.leftScreen() }),
+            (.unavailable, { engine in try await host.shutDown(handle: engine) }),
+        ]
+        for (state, end) in ends {
+            let engine = try await Self.started(WatchedEngine(), on: host)
+            let preview = try await created(of: engine)
+            let token = nextToken()
+            let started = try await played(preview, token: token, source: source(fail: "notFound", failAfter: 1))
+            try await vsync(Self.t0)
+            _ = try await started.value
+            await main.settle()
+            let free = try await holdMain()
+            let pacer = try #require(pacers.started.value.last)
+            let ended: Task<Void, any Error>
+            do {
+                try await end(engine)
+                try await eventually("the play ends") { pacer.stopped.value }
+                // Asked for only now, as Dart asks once it has read the start's answer: the status is on its way still.
+                let host = host
+                ended = answeredHeard(heard) {
+                    try await host.awaitPlayEnd(preview: preview.preview, token: token)
+                }
+                try await answerWaitsForMain()
+            } catch {
+                free.signal()
+                throw error
+            }
+            try await releaseAndWeigh(free, ended)
+            weighing.value = false
+            let told = await events().filter { $0.preview == preview.preview }.compactMap(\.status).last
+            #expect(told?.state == state && (told?.failure != nil) == (state == .ready))
+            // A trip off the screen loses every preview held, and each would tell of it in the send that is weighed.
+            try await host.endPreview(preview: preview.preview)
+            previews.backOnScreen()
+        }
+    }
+
     @Test func aPlayStoppedWhileItsFirstFrameIsBeingDrawnStartsAtThatFrameWhichTheStopAnswers() async throws {
         let preview = try await created()
         let starting = try await played(preview, token: 1)
@@ -1251,6 +1421,8 @@ import UIKit
         #expect(try await starting.value.startMicros == Self.t0)
         let answer = try await stopping.value
         #expect(answer.shown?.token == 1 && answer.released == [])
+        // It was over before it started, and its end is answered all the same.
+        try await endOf(preview, 1).answer.value
     }
 
     @available(iOS 18, *)
@@ -1937,6 +2109,7 @@ import UIKit
         let threadsBefore = pacerThreads()
         let kept = Shared<[Weak]>([])
         let small = source(64, 64)
+        var asked: [Task<Void, any Error>] = []
         for cycle in 0..<100 {
             let preview = try await host.createPreview(
                 session: Self.session, handle: handle, size: PreviewSizeMessage(width: 64, height: 64))
@@ -1944,13 +2117,17 @@ import UIKit
             kept.change { $0.append(Weak(made)) }
             _ = try await host.showPreview(preview: preview.preview, token: nextToken(), source: small, seconds: 1)
             if cycle % 2 == 0 {
-                _ = try await host.playPreview(
-                    preview: preview.preview, token: nextToken(), source: small, play: play())
+                let token = nextToken()
+                _ = try await host.playPreview(preview: preview.preview, token: token, source: small, play: play())
                 // The pacer's thread is there to count while its play runs.
                 if cycle == 0 { #expect(pacerThreads() == threadsBefore + 1) }
+                // Who waits for a play's end holds its preview until then, and not after.
+                asked.append(Task { try await host.awaitPlayEnd(preview: preview.preview, token: token) })
             }
             try await host.endPreview(preview: preview.preview)
         }
+        // Each is answered, one asked once its preview was gone by that refusal.
+        for ask in asked { _ = await ask.result }
         // What a preview had left for the main thread to do later, its statistics, is done.
         await main.advance(2000)
         await main.settle()
@@ -2238,6 +2415,42 @@ import UIKit
         try await eventually("the play's refusal is told") { self.told.value.compactMap(\.status).last?.failure != nil }
         let told = await events().compactMap(\.status).last
         #expect(told?.state == .starting && told?.failure?.kind == "notFound")
+    }
+
+    @Test func aPlayThatEndsAsTheOneBeforeItDidHasItsEndAnsweredAndTheStatusIsNotToldAgain() async throws {
+        for (why, refusal) in [
+            ("a refusal", CraftError.NotFound(detail: "no comp")), ("a loss", .Gpu(detail: "the device is gone")),
+            ("a trip off the screen", nil),
+        ] {
+            let standIn = StandInBufferPreview()
+            let made = try await gpuPreview(standIn)
+            _ = try await show(made, 1)
+            for play in 1...2 {
+                let at = Self.t0 + Int64(play) * 1_000_000
+                let token = nextToken()
+                // Its first frame shows nothing, so the status the play before it ended with stands.
+                standIn.answers.value = [.success(.skipped)]
+                let started = try await played(made, token: token)
+                _ = pacers.vsync(at)
+                _ = try await started.value
+                let ended = endOf(made, token)
+                if let refusal {
+                    standIn.answers.value = [.failure(refusal)]
+                    // A frame chosen while the one before it settles waits, and is drawn next.
+                    _ = pacers.vsync(at + 33_334)
+                } else {
+                    await MainActor.run { previews.leftScreen() }
+                }
+                try await ended.answer.value
+                if refusal == nil {
+                    standIn.answers.value = [.success(.skipped)]
+                    await MainActor.run { previews.backOnScreen() }
+                    try await noDrawsInFlight("the picture is drawn again")
+                }
+            }
+            let told = await events().filter { $0.preview == made.preview }.compactMap(\.status)
+            #expect(told.map(\.state) == [.ready, why == "a refusal" ? .ready : .lost], "\(why): \(told)")
+        }
     }
 
     @Test func aGpuFeedsFrameIsTheEnginesPresentOfItsRequestIntoABufferOfThePoolThatTheTextureThenHolds()

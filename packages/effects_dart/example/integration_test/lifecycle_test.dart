@@ -215,7 +215,14 @@ void main() {
           'a frame of the play, just before the app trips off the screen',
         );
 
+        expect(handle.playback.value, isNotNull);
+
         await leave(handle);
+        await waitUntil(
+          () => handle.playback.value == null,
+          'the end of the play the trip ended, told as the play under way',
+          standsAt: () => handle.playback.value,
+        );
         final PreviewShown atLost = handle.shown.value!;
         final List<int> reports = counting(handle);
         await comeBack(handle, atLost);

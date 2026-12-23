@@ -890,6 +890,113 @@ void main() {
       }
     });
 
+    test('a loss told of an earlier request leaves a play that has not '
+        'started to its own answer', () async {
+      final preview = await drawing();
+      final start = Completer<PreviewStarted>();
+      host.onPreviewPlay((_) => start.future);
+      final playing = preview.play(source, from: 0, framesPerSecond: 10);
+      await stands(
+        PreviewState.lost,
+        const GpuException('gone', message: 'gpu: gone'),
+      );
+      start.complete((startMicros: 250));
+      expect((await playing).startMicros, 250);
+    });
+
+    test('a refusal that is said to be another request\'s is told, and leaves '
+        'the play under way', () async {
+      final preview = await drawing();
+      host.onPreviewPlay((_) => (startMicros: 250));
+      final playing = await preview.play(source, from: 0, framesPerSecond: 10);
+      for (final state in [
+        PreviewState.ready,
+        PreviewState.starting,
+        PreviewState.lost,
+      ]) {
+        await host.reportPreview(
+          PreviewReport(
+            preview: number,
+            status: PreviewStatus(state, error: noComposition),
+            endsPlay: false,
+          ),
+        );
+        await pumpEventQueue();
+        expect(preview.handle.status.value.state, state);
+        expect(preview.handle.status.value.error, isNotNull);
+        expect(preview.handle.playback.value, same(playing), reason: '$state');
+      }
+      // The frame reported next is the play's.
+      await drew(0.1, 300);
+      expect(preview.handle.shown.value?.source, same(source));
+      await stands(PreviewState.ready, noComposition);
+      await pumpEventQueue();
+      expect(preview.handle.playback.value, isNull);
+    });
+
+    test('a play is never said to go on once the platform has taken the '
+        'surface or the engine has ended', () async {
+      final preview = await drawing();
+      for (final state in [PreviewState.lost, PreviewState.unavailable]) {
+        await expectLater(
+          host.reportPreview(
+            PreviewReport(
+              preview: number,
+              status: PreviewStatus(state),
+              endsPlay: false,
+            ),
+          ),
+          throwsA(
+            isA<ArgumentError>().having(
+              (error) => error.message,
+              'message',
+              startsWith('a play goes on after the refusal of another request'),
+            ),
+          ),
+        );
+        expect(preview.handle.status.value.state, PreviewState.starting);
+      }
+    });
+
+    test(
+      'a play that is refused is over to whoever asks for its end',
+      () async {
+        final preview = await drawing();
+        host.onPreviewPlay((_) => throw noComposition);
+        await expectLater(
+          preview.play(source, from: 0, framesPerSecond: 10),
+          throwsA(isA<NotFoundException>()),
+        );
+        final token = host.callsOf('playPreview').single[1];
+        expect(await host.handlers['awaitPlayEnd']!([number, token]), [null]);
+      },
+    );
+
+    test('a status the preview stands at already is not told again, and ends '
+        'the play it ends', () async {
+      final preview = await drawing();
+      host.onPreviewPlay((_) => (startMicros: 250));
+      var told = 0;
+      preview.handle.status.addListener(() => told++);
+      for (var play = 1; play <= 2; play++) {
+        await preview.play(source, from: 0, framesPerSecond: 10);
+        // Each is a refusal of its own that reads the same, as an engine's of one missing composition does.
+        await stands(
+          PreviewState.ready,
+          NotFoundException('$number', message: 'no composition $number'),
+        );
+        await pumpEventQueue();
+        expect(preview.handle.playback.value, isNull, reason: 'play $play');
+        expect(told, 1, reason: 'play $play');
+      }
+      // Another refusal is another status.
+      await stands(
+        PreviewState.ready,
+        const NotFoundException('2', message: 'no composition 2'),
+      );
+      expect(told, 2);
+    });
+
     test('a play that is over draws no frame: what is drawn after it is the '
         'texture\'s own picture, which is told', () async {
       for (final (how, ends)
