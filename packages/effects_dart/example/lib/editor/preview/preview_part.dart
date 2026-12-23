@@ -12,7 +12,9 @@
 // since a drag's writes after its first fold into its first step and change no step the history
 // shows: so an edit in another pane is in the picture as its last write left it, without anyone
 // asking the preview again. The newest ask always outranks the one before
-// it: an ask for a place the finger has left never becomes the frame last shown.
+// it: an ask for a place the finger has left never becomes the frame last shown. A scrub's picture
+// runs to where the finger is, which may lie between two frames; the engine puts the playhead on
+// one, and once the document has read which, that is the frame the picture ends on.
 //
 // Playing and pausing go through the library's `PlaybackController`, and the play's clock moves
 // the document's playhead as it runs, so the timeline's playhead moves with it. A pause leaves the
