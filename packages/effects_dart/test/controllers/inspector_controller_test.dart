@@ -174,15 +174,12 @@ void main() {
       await rig.read();
       expect(held, 50.0);
       expect(rig.slice.value!.value, 50.0);
-      await expectMadeBy(rig.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.set_(
           layer: ItemReference.number(a),
           path: opacityPath,
           value: 50,
-          extra: inComposition(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await rig.undoRestores(before);
@@ -331,17 +328,14 @@ void main() {
         EngineCommandIds.propSet,
         rig.sent.first,
       );
-      await expectMadeBy(rig.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         for (final int value in <int>[80, 70, 60]) {
           await engine.prop.set_(
             layer: ItemReference.number(a),
             path: opacityPath,
             value: value,
             merge: undoStep,
-            extra: inComposition(main_),
+            comp: ItemReference.number(main_),
           );
         }
       });
@@ -702,10 +696,7 @@ void main() {
         EngineCommandIds.keysSet,
         rig.sent.first,
       );
-      await expectMadeBy(rig.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         for (final (double from, double to) in <(double, double)>[
           (3, 3.5),
           (3.5, 4.02),
@@ -718,7 +709,7 @@ void main() {
             newTime: to,
             timeBase: KeysSetTimeBase.layer,
             merge: undoStep,
-            extra: inComposition(main_),
+            comp: ItemReference.number(main_),
           );
         }
       }, reason: 'the second call landed on a frame, where the third finds it');
@@ -1179,15 +1170,12 @@ void main() {
         await held.read();
         expect(answer, isNull);
         expect(held.slice.value!.value, isNull);
-        await expectMadeBy(held.sent, (
-          EffectsEngine engine,
-          Map<String, Object?> Function(int composition) inComposition,
-        ) async {
+        await expectMadeBy(held.sent, (EffectsEngine engine, _) async {
           await engine.prop.set_(
             layer: ItemReference.number(b),
             path: matteLayerPath,
             value: jsonNull,
-            extra: inComposition(main_),
+            comp: ItemReference.number(main_),
           );
         });
         await held.undoRestores(before);
@@ -1253,16 +1241,13 @@ void main() {
         held.sent.single,
       );
       expect(undoStep, startsWith('effects_dart.'));
-      await expectMadeBy(held.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(held.sent, (EffectsEngine engine, _) async {
         await engine.prop.set_(
           layer: ItemReference.number(b),
           path: matteLayerPath,
           value: jsonNull,
           merge: undoStep,
-          extra: inComposition(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await held.undoRestores(before);
@@ -1748,14 +1733,14 @@ void main() {
       );
       await expectMadeBy(commandParams(h.transport), (
         EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
+        _,
       ) async {
         await engine.prop.set_(
           layer: ItemReference.number(2),
           path: opacityPath,
           value: 20,
           merge: undoStep,
-          extra: inComposition(1),
+          comp: ItemReference.number(1),
         );
       });
       expect(DocumentDoor.of(h.document).isBurstOpen, isTrue);
