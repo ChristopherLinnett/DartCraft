@@ -322,6 +322,7 @@ class BridgeHostTest : HostTesting() {
             }
             vsync.start()
             watched("playPreview") { host.playPreview(preview, 2, json("{}"), PreviewPlayMessage(0.0, 30.0, 1.0, null, false, true)) }
+            watched("stopPlay") { host.stopPlay(preview, 2) }
             watched("stopPreview") { host.stopPreview(preview, 3) }
             watched("awaitPlayEnd") { host.awaitPlayEnd(preview, 2) }
             watched("shownPreview") { host.shownPreview(preview) }

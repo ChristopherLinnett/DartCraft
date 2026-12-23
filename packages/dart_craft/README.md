@@ -151,7 +151,7 @@ Texture(textureId: handle.textureId);
 await preview.show(source, seconds: 1.5);                       // one frame, when the app says
 final playback = await preview.play(source, from: 0, framesPerSecond: 30); // paced natively
 final playhead = playback.timeAt(Timeline.now);                  // no message per frame
-await preview.stop();
+await playback.stop();                                            // this play; preview.stop() is for whatever plays
 await preview.dispose();
 ```
 
@@ -214,9 +214,12 @@ await preview.dispose();
   refused, and one a `gpu` present showed nothing of, leave the state as it was: `starting` before the first frame
   shown, and `lost` after a loss. A trip off the screen, and the engine's end, put a status of their own, with no error,
   in the error's place.
-- **The play under way is `handle.playback`,** the object `play` answered, and `null` once it has ended, whatever ended
-  it. An app that draws a playhead stops it there, and reads why in `handle.status`. The status alone does not say that
-  a play has ended: it is told only as it changes, so a play refused as the one before it was changes nothing in it.
+- **An app's play is over once `handle.playback` is no longer the play it holds,** the object `play` answered: it is
+  `null` then, or another play that took its place, and an app that draws a playhead stops it there. `handle.status`
+  tells where the preview stands, and neither that a play has ended nor why: it is told only as it changes, and an error
+  it holds can be of a frame that ended no play, and stays after a stop.
+- **A stop names its play:** `stop()` on the play `play` answered, once it has started or before, ends that one and no
+  other, however late it comes; `preview.stop()` ends whatever plays, whoever asked it.
 - **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
   `handle.status` carries the typed error the engine refused with, keeping its state; a listener of the status hears it,
   and the frame that clears it, however close together they come. A `show` the engine refuses fails by itself and leaves

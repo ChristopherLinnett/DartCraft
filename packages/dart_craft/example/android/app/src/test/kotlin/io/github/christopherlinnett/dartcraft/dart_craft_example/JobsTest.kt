@@ -10,12 +10,8 @@ import io.github.christopherlinnett.dartcraft.JobEventSender
 import io.github.christopherlinnett.dartcraft.ReplyMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
@@ -40,11 +36,7 @@ class JobsTest : HostTesting() {
     /**
      * Starts [method] as a job the way Dart does, and answers its id and the call that will answer it. The host
      * holds the job when this returns, running unless its engine answered without suspending: whatever the test
-     * does next meets a job that has begun.
-     *
-     * The bridge takes a call up after its hop onto the IO dispatcher, so a call started from any other
-     * dispatcher begins whenever a worker gets to it, which a test cannot see. Started on that dispatcher the call
-     * takes no hop, and it has begun, up to its engine's first suspension, when this returns.
+     * does next meets a job that has begun, up to its engine's first suspension: see [onTheHostsDispatcher].
      */
     private fun start(
         host: io.github.christopherlinnett.dartcraft.CraftBridgeHost,
@@ -61,12 +53,6 @@ class JobsTest : HostTesting() {
         host: io.github.christopherlinnett.dartcraft.CraftBridgeHost,
         job: Long,
     ): Deferred<ReplyMessage> = onTheHostsDispatcher { host.awaitJob(SESSION, job) }
-
-    private fun onTheHostsDispatcher(call: suspend () -> ReplyMessage): Deferred<ReplyMessage> {
-        // Pigeon starts a call and goes on: its answer comes when the call ends.
-        @Suppress("OPT_IN_USAGE")
-        return GlobalScope.async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { call() }
-    }
 
     // ---- progress, completion, failure
 

@@ -1896,7 +1896,13 @@ interface CraftBridgeApi {
    */
   suspend fun awaitPlayEnd(preview: Long, token: Long)
   /**
-   * Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+   * Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+   * has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+   * as it would have done had it come first, and does not start.
+   */
+  suspend fun stopPlay(preview: Long, token: Long): PreviewAnswerMessage
+  /**
+   * Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
    * higher than that of every request made before the stop and lower than that of every request made after it, so
    * a play that reaches the native side after the stop that followed it does not start, and one asked after the
    * stop that reaches the native side before it is not stopped.
@@ -2309,6 +2315,26 @@ interface CraftBridgeApi {
               val wrapped: List<Any?> = try {
                 api.awaitPlayEnd(previewArg, tokenArg)
                 listOf(null)
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPlay$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            val tokenArg = args[1] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.stopPlay(previewArg, tokenArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }

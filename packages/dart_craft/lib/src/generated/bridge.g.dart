@@ -2069,7 +2069,30 @@ class CraftBridgeApi {
     );
   }
 
-  /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+  /// Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+  /// has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+  /// as it would have done had it come first, and does not start.
+  Future<PreviewAnswerMessage> stopPlay(int preview, int token) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPlay$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview, token],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PreviewAnswerMessage;
+  }
+
+  /// Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
   /// higher than that of every request made before the stop and lower than that of every request made after it, so
   /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
   /// stop that reaches the native side before it is not stopped.

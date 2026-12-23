@@ -1716,7 +1716,11 @@ protocol CraftBridgeApi {
   /// a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
   /// it can say neither that a play has ended nor which.
   func awaitPlayEnd(preview: Int64, token: Int64) async throws
-  /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+  /// Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+  /// has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+  /// as it would have done had it come first, and does not start.
+  func stopPlay(preview: Int64, token: Int64) async throws -> PreviewAnswerMessage
+  /// Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
   /// higher than that of every request made before the stop and lower than that of every request made after it, so
   /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
   /// stop that reaches the native side before it is not stopped.
@@ -2177,7 +2181,30 @@ class CraftBridgeApiSetup {
     } else {
       awaitPlayEndChannel.setMessageHandler(nil)
     }
-    /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+    /// Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+    /// has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+    /// as it would have done had it come first, and does not start.
+    let stopPlayChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPlay\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPlay\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      stopPlayChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        let tokenArg = args[1] as! Int64
+        Task {
+          do {
+            let result = try await api.stopPlay(preview: previewArg, token: tokenArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      stopPlayChannel.setMessageHandler(nil)
+    }
+    /// Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
     /// higher than that of every request made before the stop and lower than that of every request made after it, so
     /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
     /// stop that reaches the native side before it is not stopped.

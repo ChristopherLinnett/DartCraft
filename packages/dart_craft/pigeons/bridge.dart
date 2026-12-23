@@ -548,7 +548,14 @@ abstract class CraftBridgeApi {
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   void awaitPlayEnd(int preview, int token);
 
-  /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+  /// Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+  /// has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+  /// as it would have done had it come first, and does not start.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  PreviewAnswerMessage stopPlay(int preview, int token);
+
+  /// Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
   /// higher than that of every request made before the stop and lower than that of every request made after it, so
   /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
   /// stop that reaches the native side before it is not stopped.

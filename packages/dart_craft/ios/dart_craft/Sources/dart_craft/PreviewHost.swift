@@ -190,11 +190,11 @@ final class PreviewHost: @unchecked Sendable {
     /// report the preview posted for the call's own request until the call was given its answer, and for nothing else.
     /// A show's request is its frame; a play's start is the play's frames up to its first one drawn; a stop that ended
     /// a play has that play's frames, up to the one it waited for; a play's end has all the preview had told by then,
-    /// since its status is what says why the play ended. What the platform tells by itself, statistics a
-    /// timer sends, and every other call's reports serve no request of this one, and so a call that posted nothing (a
-    /// stop that matched no play, a refusal that told nothing) answers at once. The preview is resolved before
-    /// anything waits, so a call naming one that is not there is refused at once too. Dart hears each report the call
-    /// waited for before its answer, never after.
+    /// or by the ask where the play is not the newest, so the status it ended with is heard before it. What the
+    /// platform tells by itself, statistics a timer sends, and every other call's reports serve no request of this
+    /// one, and so a call that posted nothing (a stop that matched no play, a refusal that told nothing) answers at
+    /// once. The preview is resolved before anything waits, so a call naming one that is not there is refused at once
+    /// too. Dart hears each report the call waited for before its answer, never after.
     func answered<T: Sendable>(_ id: Int64, _ ask: (Preview) async throws -> Replied<T>) async throws -> T {
         let told = try await ask(try preview(id))
         await events.awaitSent(told.ticket)

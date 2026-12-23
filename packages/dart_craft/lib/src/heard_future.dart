@@ -1,25 +1,21 @@
-// A future that says when what it completes with has been heard, which no future of the language does: a future can
-// tell whoever listens to it, and nobody can ask it whether anyone did.
+// Futures that are more than the one they answer as: one that says when what it completes with has been heard, which no
+// future of the language does, since a future can tell whoever listens to it and nobody can ask it whether anyone did,
+// and what such a future is made of.
 
 import 'dart:async';
 
 import 'package:meta/meta.dart';
 
-/// A future that answers everything as the one it stands for, and calls back as what that one completes with, a
-/// value or a failure, reaches a listener.
-///
-/// Reaching a listener is the hearing, and not the listening: whoever stopped waiting before the answer came, as a
-/// [timeout] that passes or a cancelled subscription of [asStream] does, has heard nothing.
+/// A future that answers everything as the one it stands for, for a class that is awaited and is more than a future.
 @internal
-final class HeardFuture<T> implements Future<T> {
-  /// [_answer], with [_heard] called each time it reaches a listener, just before the listener is told.
-  HeardFuture(this._answer, this._heard);
+abstract base class StandingFuture<T> implements Future<T> {
+  /// Answers as [_answer].
+  StandingFuture(this._answer);
 
   final Future<T> _answer;
-  final void Function() _heard;
 
   /// [_answer] for one listener, who is there until it comes.
-  Future<T> get _listenedTo => _answer.whenComplete(_heard);
+  Future<T> get _listenedTo => _answer;
 
   @override
   Future<R> then<R>(
@@ -34,6 +30,29 @@ final class HeardFuture<T> implements Future<T> {
   @override
   Future<T> whenComplete(FutureOr<void> Function() action) =>
       _listenedTo.whenComplete(action);
+
+  @override
+  Future<T> timeout(Duration timeLimit, {FutureOr<T> Function()? onTimeout}) =>
+      _answer.timeout(timeLimit, onTimeout: onTimeout);
+
+  @override
+  Stream<T> asStream() => _answer.asStream();
+}
+
+/// A future that answers everything as the one it stands for, and calls back as what that one completes with, a
+/// value or a failure, reaches a listener.
+///
+/// Reaching a listener is the hearing, and not the listening: whoever stopped waiting before the answer came, as a
+/// [timeout] that passes or a cancelled subscription of [asStream] does, has heard nothing.
+@internal
+final class HeardFuture<T> extends StandingFuture<T> {
+  /// The answer, with [_heard] called each time it reaches a listener, just before the listener is told.
+  HeardFuture(super._answer, this._heard);
+
+  final void Function() _heard;
+
+  @override
+  Future<T> get _listenedTo => _answer.whenComplete(_heard);
 
   @override
   Future<T> timeout(Duration timeLimit, {FutureOr<T> Function()? onTimeout}) {

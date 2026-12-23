@@ -358,6 +358,55 @@ void main() {
   );
 
   boundedTestWidgets(
+    'a play\'s own stop ends that play, started or not, and no other',
+    (tester) async {
+      final controller = await preview(270, 480);
+      final source = standInSource();
+      final playback = controller.handle.playback;
+      PreviewPlay plays(double from) =>
+          controller.play(source, from: from, framesPerSecond: 30);
+      final older = plays(1);
+      await answered(older, 'the older play asked from 1 second');
+      final newer = await answered(
+        plays(2),
+        'the newer play asked from 2 seconds',
+      );
+      await answered(older.stop(), 'the stop of the play that is over');
+      // An end of the newer one would have been told by then.
+      await pumpFrame(
+        tester,
+        'the frames of the newer play after the older one\'s stop',
+        after: const Duration(milliseconds: 300),
+      );
+      expect(playback.value, same(newer));
+      final last = await answered(
+        newer.stop(),
+        'the newer play\'s last frame, held by its own stop',
+      );
+      expect(last!.seconds, greaterThanOrEqualTo(2));
+      expect(playback.value, isNull);
+      final pending = plays(3);
+      // It starts where its first frame was being drawn as the stop came, and is refused otherwise.
+      final [outcome, _] = await answered(
+        Future.wait(<Future<Object?>>[
+          pending.then<Object>(
+            (playback) => playback,
+            onError: (Object refusal) => refusal,
+          ),
+          pending.stop(),
+        ]),
+        'a play and the stop asked with it',
+      );
+      expect(
+        outcome,
+        anyOf(isA<PreviewPlayback>(), isA<InternalErrorException>()),
+      );
+      expect(playback.value, isNull);
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
     'a play is paced natively: it answers its clock once the first '
     'frame is in the texture, draws every frame, and stops with the last '
     'one',

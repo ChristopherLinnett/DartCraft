@@ -603,17 +603,17 @@ void main() {
         'all the same', () async {
       final preview = await made();
       await expectUnanswered(preview.show(source, seconds: 1.5));
-      await expectUnanswered(
-        preview.play(
-          other,
-          from: 1,
-          framesPerSecond: 24,
-          rate: -2,
-          until: 3,
-          loop: true,
-          reportShown: false,
-        ),
+      final play = preview.play(
+        other,
+        from: 1,
+        framesPerSecond: 24,
+        rate: -2,
+        until: 3,
+        loop: true,
+        reportShown: false,
       );
+      await expectUnanswered(play);
+      await expectUnanswered(play.stop());
       await expectUnanswered(preview.stop());
       await expectUnanswered(preview.currentShown());
       await expectUnanswered(preview.setPixelSize(const Size(20, 10)));
@@ -633,6 +633,7 @@ void main() {
           reportShown: false,
         ),
       ]);
+      expect(host.previewPlayStops, host.previewPlays);
       expect(host.previewStops, [number]);
       expect(host.previewShownCalls, [number]);
       expect(host.previewSizes, [(preview: number, width: 20, height: 10)]);
@@ -655,9 +656,11 @@ void main() {
         ..onPreviewSize(refuse)
         ..onPreviewEnd(refuse);
       final preview = await made();
+      late PreviewPlay play;
       for (final call in <Future<Object?> Function()>[
         () => preview.show(source, seconds: 2),
-        () => preview.play(source, from: 2, framesPerSecond: 24),
+        () => play = preview.play(source, from: 2, framesPerSecond: 24),
+        () => play.stop(),
         preview.stop,
         preview.currentShown,
         () => preview.setPixelSize(const Size(20, 10)),
@@ -677,6 +680,7 @@ void main() {
       expect(asked, [
         host.previewShows.single,
         host.previewPlays.single,
+        number,
         number,
         number,
         host.previewSizes.single,
@@ -1210,6 +1214,8 @@ void main() {
     test('a call of a preview the host does not hold is refused as a real host '
         'refuses it', () async {
       final preview = await drawing();
+      host.onPreviewPlay((_) => (startMicros: 1));
+      final playback = await preview.play(source, from: 0, framesPerSecond: 10);
       final another = StandInHost()
         ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
         ..onPreviewShow((_) => (seconds: 1.0, presentedMicros: 1))
@@ -1222,6 +1228,7 @@ void main() {
       for (final call in <Future<Object?> Function()>[
         () => preview.show(source, seconds: 1),
         () => preview.play(source, from: 0, framesPerSecond: 10),
+        playback.stop,
         preview.stop,
         preview.currentShown,
         () => preview.setPixelSize(const Size(2, 2)),
@@ -1626,6 +1633,7 @@ void main() {
           'previewCreates',
           'previewShows',
           'previewPlays',
+          'previewPlayStops',
           'previewStops',
           'previewShownCalls',
           'previewSizes',

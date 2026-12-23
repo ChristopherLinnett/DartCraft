@@ -42,6 +42,18 @@ enum Doing {
   final String words;
 }
 
+/// How far a play has got as something ends it.
+enum Moment {
+  pending('its start is pending'),
+  answered('its start is answered and not read yet'),
+  playing('it plays'),
+  over('it is over by a refusal, and its end is not told yet');
+
+  const Moment(this.words);
+
+  final String words;
+}
+
 /// What the preview was asked, and where the controller stands, once everything on its way was answered.
 typedef Outcome = ({List<String> asked, double playhead, bool isPlaying});
 
@@ -378,7 +390,7 @@ void main() {
         () => unawaited(rig.preview.dispose()),
       );
       expect((await c.play(from: 2)).from, 2);
-      await expectEnded(2);
+      await expectEnded(0);
       expect(rig.asked, <String>['play 2.0']);
     });
 
@@ -390,11 +402,7 @@ void main() {
       rig.crossing = Completer<void>();
       rig.starting!.complete();
       await pumpEventQueue();
-      final Future<PreviewPlayback> apps = rig.preview.play(
-        compositionSource(),
-        from: 0,
-        framesPerSecond: 30,
-      );
+      final Future<PreviewPlayback> apps = rig.appPlays();
       await pumpEventQueue();
       rig.crossing!.complete();
       rig.crossing = null;
@@ -407,15 +415,107 @@ void main() {
     test('by a play the app starts on the same preview, which is left to '
         'play', () async {
       await playFor(1);
-      final PreviewPlayback apps = await rig.preview.play(
-        compositionSource(),
-        from: 0,
-        framesPerSecond: 30,
-      );
+      final PreviewPlayback apps = await rig.appPlays();
       await expectEnded(1);
       expect(rig.preview.handle.playback.value, same(apps));
       expect(rig.asked, <String>['play 0.0', 'play 0.0']);
     });
+
+    test('by a play the app starts on the same preview as the one here is '
+        'started, which is refused, and the app\'s is left to play', () async {
+      rig.starting = Completer<void>();
+      final Future<Object?> playing = outcomeOf(c.play(from: 2));
+      await pumpEventQueue();
+      final Future<PreviewPlayback> apps = rig.appPlays();
+      expect(
+        await playing,
+        isA<InternalErrorException>().having(
+          (InternalErrorException why) => why.message,
+          'message',
+          startsWith('preview-play-ended'),
+        ),
+      );
+      rig.starting!.complete();
+      await expectEnded(0);
+      expect(rig.preview.handle.playback.value, same(await apps));
+    });
+
+    for (final bool isRead in <bool>[true, false]) {
+      test(
+        'by a play of the app\'s that has started by the time its own start '
+        'is read, ${isRead ? 'before anyone is told that it began' : 'and '
+                  'whoever is told of it first and pauses leaves the app\'s'}',
+        () async {
+          final List<Object> told = <Object>[];
+          c.playhead.addListener(() {
+            told.add(c.playhead.value);
+            unawaited(c.pause());
+          });
+          c.isPlaying.addListener(() => told.add(c.isPlaying.value));
+          rig.starting = Completer<void>();
+          final Future<PreviewPlayback> playing = c.play(from: 2);
+          await pumpEventQueue();
+          final Completer<void> onItsWay = rig.crossing = Completer<void>();
+          rig.starting!.complete();
+          await pumpEventQueue();
+          if (isRead) {
+            // The start of the app's is answered at once, and overtakes the one that is on its way.
+            rig.crossing = null;
+          }
+          final Future<PreviewPlayback> apps = rig.appPlays();
+          await pumpEventQueue();
+          rig.crossing = null;
+          onItsWay.complete();
+          expect((await playing).from, 2);
+          await expectEnded(isRead ? 0 : 2);
+          expect(told, isRead ? isEmpty : <double>[2]);
+          expect(rig.preview.handle.playback.value, same(await apps));
+        },
+      );
+    }
+
+    for (final (String what, Future<void> Function() ends)
+        in <(String, Future<void> Function())>[
+          ('a pause', () => c.pause()),
+          ('a seek', () => c.seek(8)),
+          ('a play', () => c.play(from: 6)),
+          ('a dispose', () async => c.dispose()),
+          (
+            'a change of its composition',
+            () {
+              rig.changes(<Object>['frameRate'], 24.0);
+              return rig.document.refresh();
+            },
+          ),
+        ]) {
+      for (final bool started in <bool>[true, false]) {
+        test('by $what as the app starts a play of its own, '
+            '${started ? 'which plays on' : 'before its own start is answered, '
+                      'which starts'}', () async {
+          if (started) {
+            await playFor(1);
+          } else {
+            rig.starting = Completer<void>();
+            unawaited(outcomeOf(c.play(from: 2)));
+          }
+          await pumpEventQueue();
+          rig.starting = Completer<void>();
+          // The app's play is asked of the preview, and nothing of it has reached the controller.
+          final Future<Object?> apps = outcomeOf(rig.appPlays());
+          unawaited(outcomeOf(ends()));
+          await pumpEventQueue();
+          rig.starting!.complete();
+          final Object? playback = await apps;
+          if (what == 'a play') {
+            // Asked after the app's, it takes that one's place.
+            expect(playback, isA<InternalErrorException>());
+          } else {
+            await pumpEventQueue();
+            expect(rig.preview.handle.playback.value, same(playback));
+          }
+        });
+      }
+    }
 
     for (final (String what, Object? Function(Rig) change)
         in <(String, Object? Function(Rig))>[
@@ -482,6 +582,233 @@ void main() {
       await c.pause();
       expect(await isRead(), isFalse);
     });
+  });
+
+  group('of who ends a play, and when:', () {
+    /// Everything that is heard once something ends a play: what the play's own future comes to, what each of the
+    /// preview's playback and status tells, and what the controller does, in the order they are heard.
+    final List<String> heard = <String>[];
+
+    void listen() {
+      final PreviewHandle handle = rig.preview.handle;
+      handle.playback.addListener(
+        () => heard.add(switch (handle.playback.value) {
+          null => 'the preview plays none',
+          PreviewPlayback(:final double from) => 'the preview plays from $from',
+        }),
+      );
+      handle.status.addListener(() {
+        final PreviewStatus status = handle.status.value;
+        heard.add(
+          'the status is ${status.state.name}${status.error == null ? '' : ', refused'}',
+        );
+      });
+      c.playhead.addListener(
+        () => heard.add('the playhead is at ${c.playhead.value}'),
+      );
+      c.isPlaying.addListener(
+        () => heard.add(
+          'the controller ${c.isPlaying.value ? 'plays' : 'rests'}',
+        ),
+      );
+    }
+
+    /// Plays from 2 to [until], brings the play to [moment] and answers what lets go of the answer that is on its way.
+    Future<void Function()> bringTo(Moment moment, {double? until}) async {
+      heard.clear();
+      await rig.reports(const PreviewStatus(PreviewState.ready));
+      listen();
+      final Completer<void> onItsWay = Completer<void>();
+      final Completer<void> starting = rig.starting = Completer<void>();
+      unawaited(
+        outcomeOf(c.play(from: 2, until: until)).then(
+          (Object? outcome) => heard.add(switch (outcome) {
+            PreviewPlayback() => 'the play started',
+            CancelledException() => 'the play was called off',
+            final CraftException why =>
+              'the play was refused: ${why.message.split(':').first}',
+            _ => fail('the play came to $outcome'),
+          }),
+        ),
+      );
+      await pumpEventQueue();
+      if (moment == Moment.pending) {
+        return () => starting.isCompleted ? null : starting.complete();
+      }
+      if (moment == Moment.answered) {
+        rig.crossing = onItsWay;
+      }
+      starting.complete();
+      await pumpEventQueue();
+      if (moment != Moment.answered) {
+        rig.runFor(1);
+        heard.clear();
+      }
+      if (moment == Moment.over) {
+        rig.crossing = onItsWay;
+        await rig.reports(refused);
+        expect(heard, <String>['the status is ready, refused']);
+        heard.clear();
+      }
+      rig.crossing = null;
+      return () => onItsWay.isCompleted ? null : onItsWay.complete();
+    }
+
+    const String started = 'the play started';
+    const List<String> starts = <String>[
+      'the preview plays from 2.0',
+      'the playhead is at 2.0',
+      'the controller plays',
+      started,
+    ];
+    // The controller listens to the preview from before the test does, and so hears its end first.
+    const List<String> ends = <String>[
+      'the controller rests',
+      'the preview plays none',
+    ];
+    const String isRefused = 'the play was refused: preview-play-ended';
+    const String calledOff = 'the play was called off';
+    const String apps = 'the preview plays from 0.0';
+
+    // A refused frame is the one thing that cannot end a play that is over, which draws none.
+    final Map<
+      String,
+      (Future<void> Function(Moment), Map<Moment, List<String>>)
+    >
+    table =
+        <String, (Future<void> Function(Moment), Map<Moment, List<String>>)>{
+          // It stands there, and is the preview's still.
+          'its own end': (
+            (_) async => rig.runFor(1),
+            const <Moment, List<String>>{
+              Moment.pending: <String>[
+                'the preview plays from 2.0',
+                'the playhead is at 2.0',
+                started,
+              ],
+              Moment.answered: <String>[
+                'the preview plays from 2.0',
+                'the playhead is at 2.0',
+                started,
+              ],
+              Moment.playing: <String>[
+                'the playhead is at 3.5',
+                'the controller rests',
+              ],
+              Moment.over: <String>['the playhead is at 3.5', ...ends],
+            },
+          ),
+          'a refusal of its frame': (
+            (Moment moment) async => moment == Moment.pending
+                ? rig.starting!.completeError(refused.error!)
+                : await rig.reports(refused),
+            const <Moment, List<String>>{
+              Moment.pending: <String>['the play was refused: not found'],
+              Moment.answered: <String>[
+                'the status is ready, refused',
+                ...starts,
+                ...ends,
+              ],
+              Moment.playing: <String>['the status is ready, refused', ...ends],
+            },
+          ),
+          'a stop that names it': (
+            (Moment moment) async => unawaited(
+              moment.index < Moment.playing.index
+                  ? c.pause()
+                  : rig.preview.handle.playback.value!.stop(),
+            ),
+            const <Moment, List<String>>{
+              Moment.pending: <String>[calledOff],
+              // It started, so the pause answers its first frame.
+              Moment.answered: <String>['the playhead is at 2.0', calledOff],
+              Moment.playing: ends,
+              Moment.over: ends,
+            },
+          ),
+          'a stop of whatever plays': (
+            (_) async => unawaited(rig.appStops()),
+            const <Moment, List<String>>{
+              Moment.pending: <String>[isRefused],
+              Moment.answered: <String>[started],
+              Moment.playing: ends,
+              Moment.over: ends,
+            },
+          ),
+          'a newer play': (
+            (_) async => unawaited(rig.appPlays()),
+            const <Moment, List<String>>{
+              Moment.pending: <String>[isRefused, apps],
+              Moment.answered: <String>[apps, started],
+              Moment.playing: <String>[...ends, apps],
+              // The newer one's start overtakes the older one's end.
+              Moment.over: <String>['the controller rests', apps],
+            },
+          ),
+          'the end of its preview': (
+            (_) async => unawaited(rig.preview.dispose()),
+            const <Moment, List<String>>{
+              Moment.pending: <String>['the status is disposed', isRefused],
+              Moment.answered: <String>['the status is disposed', started],
+              Moment.playing: <String>['the status is disposed', ...ends],
+              Moment.over: <String>['the status is disposed', ...ends],
+            },
+          ),
+          for (final (String what, PreviewState state)
+              in <(String, PreviewState)>[
+                ('the end of its engine', PreviewState.unavailable),
+                ('a trip off the screen', PreviewState.lost),
+              ])
+            what: (
+              (_) => rig.reports(PreviewStatus(state)),
+              <Moment, List<String>>{
+                Moment.pending: <String>[
+                  'the status is ${state.name}',
+                  isRefused,
+                ],
+                Moment.answered: <String>[
+                  'the status is ${state.name}',
+                  ...starts,
+                  ...ends,
+                ],
+                Moment.playing: <String>[
+                  'the status is ${state.name}',
+                  ...ends,
+                ],
+                Moment.over: <String>['the status is ${state.name}', ...ends],
+              },
+            ),
+        };
+    for (final MapEntry<
+          String,
+          (Future<void> Function(Moment), Map<Moment, List<String>>)
+        >(
+          key: String ender,
+          value: (happens, hears),
+        )
+        in table.entries) {
+      for (final MapEntry<Moment, List<String>>(
+            key: Moment moment,
+            value: List<String> expected,
+          )
+          in hears.entries) {
+        test('$ender while ${moment.words}', () async {
+          final void Function() arrives = await bringTo(
+            moment,
+            until: ender != 'its own end'
+                ? null
+                : moment.index < Moment.playing.index
+                ? 2
+                : 3.5,
+          );
+          await happens(moment);
+          await pumpEventQueue();
+          arrives();
+          await pumpEventQueue();
+          expect(heard, expected);
+        });
+      }
+    }
   });
 
   group('of the calls', () {
@@ -616,8 +943,9 @@ void main() {
       ),
       for (final (PreviewStatus status, Outcome starting)
           in <(PreviewStatus, Outcome)>[
-            (const PreviewStatus(PreviewState.lost), stands(4, stop)),
-            (const PreviewStatus(PreviewState.unavailable), stands(4, stop)),
+            // Its own answer refuses it, which leaves nothing of it to stop.
+            (const PreviewStatus(PreviewState.lost), stands(4)),
+            (const PreviewStatus(PreviewState.unavailable), stands(4)),
             // It is of a request before the play, whose own answer is on its way.
             (refused, runsOn(2)),
           ])
@@ -1353,6 +1681,8 @@ final class Rig {
   /// What the preview was asked, in order, each show as it was drawn.
   final List<String> asked = <String>[];
 
+  int _appStops = 0;
+
   /// What a test holds an answer back by: the figures of a play, its start, the next frame of a show,
   /// a stop, and a round's line, whose answer is the engine's from before.
   Completer<void>? reading;
@@ -1452,6 +1782,8 @@ final class Rig {
     }
     await document.dispose();
     await preview.dispose();
+    // A stop of whatever plays would end a play of the app's, or of another controller's, that is the preview's by then.
+    expect(host.previewStops, hasLength(_appStops));
     host.uninstall();
     expect(engine.unanswered, isEmpty);
   }
@@ -1467,6 +1799,16 @@ final class Rig {
     );
     _controllers.add(made);
     return made;
+  }
+
+  /// A play of the app's own on the preview.
+  Future<PreviewPlayback> appPlays() =>
+      preview.play(compositionSource(), from: 0, framesPerSecond: 30);
+
+  /// A stop of the app's own, of whatever the preview plays: the controller asks none of these.
+  Future<PreviewShown?> appStops() {
+    _appStops++;
+    return preview.stop();
   }
 
   /// Lets the clock run for [seconds], and begins a frame.

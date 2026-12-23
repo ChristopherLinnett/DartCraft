@@ -214,11 +214,13 @@ final class Preview: @unchecked Sendable {
     private var newest: Play?
     /// The ticket of the last report posted, for whatever; nil while none has been.
     private var posted: Int?
-    /// The highest token a request came with, the highest a play came with, and the one the last stop came with:
-    /// Dart numbers what it asks of a preview in the order it asks.
+    /// The highest token a request came with, the highest a play came with, and the one the last stop of whatever plays
+    /// came with: Dart numbers what it asks of a preview in the order it asks.
     private var newestToken: Int64 = -1
     private var newestPlay: Int64 = -1
     private var stoppedBefore: Int64 = -1
+    /// The plays whose own stop came first: each is on its way, and leaves this as it comes.
+    private var stoppedAhead: Set<Int64> = []
     private var counts = PreviewCounts()
     private var statsSentAtMicros: Int64?
     private var statsWaiting = false
@@ -276,6 +278,10 @@ final class Preview: @unchecked Sendable {
                 from: how.from, framesPerSecond: how.framesPerSecond, rate: how.rate, until: how.until, loop: how.loop),
             reportShown: how.reportShown)
         try state.withLock {
+            let overtaken = token < stoppedBefore || token < newestPlay
+            // Taken in whatever comes of the play, so that a stop of it finds that it has come.
+            newestPlay = max(newestPlay, token)
+            let stopped = stoppedAhead.remove(token) != nil
             try refuseGone()
             if offScreen {
                 throw PigeonError(
@@ -283,16 +289,18 @@ final class Preview: @unchecked Sendable {
                     message: "the preview has no surface to play on until the app is back on the screen",
                     details: nil)
             }
+            if !overtaken {
+                newestToken = max(newestToken, token)
+                // One its own stop came before ends the play it replaces too: the stop is of no play but its own.
+                if let playing = play { end(playing, "a newer play replaced it") }
+            }
             // The calls of one channel are answered on many threads, so a play can arrive after the stop or the play
             // that was asked after it. Its token says so, and it does not start.
-            if token < stoppedBefore || token < newestPlay {
+            if overtaken || stopped {
                 throw PigeonError(
                     code: "preview-play-ended", message: "the play was stopped or replaced before it started",
                     details: nil)
             }
-            newestPlay = token
-            newestToken = max(newestToken, token)
-            if let playing = play { end(playing, "a newer play replaced it") }
             play = starting
             newest = starting
             starting.drawnBefore = counts.drawn
@@ -303,25 +311,38 @@ final class Preview: @unchecked Sendable {
         return try await starting.started.value()
     }
 
-    /// Answers once the play of `token` has ended. One that is not the newest ended as a newer took its place.
+    /// Answers once the play of `token` has ended. One that is not the newest is over, and its answer waits for all the
+    /// preview had posted by now, since the status it ended with may be on its way still.
     func playEnd(token: Int64) async throws -> Replied<Void> {
-        let asked = try state.withLock { () -> Play? in
+        let (asked, told) = try state.withLock { () -> (Play?, Int?) in
             try refuseEnded()
-            return newest?.token == token ? newest : nil
+            return (newest?.token == token ? newest : nil, posted)
         }
-        return try await asked?.ended.value() ?? Replied(result: .success(()), ticket: nil)
+        return try await asked?.ended.value() ?? Replied(result: .success(()), ticket: told)
     }
 
-    /// Stops the play asked before the stop, waits for the frame of it that is being drawn, and answers the last frame
-    /// drawn. `token` is higher than that of every request Dart made before the stop, and lower than that of every
-    /// request made after it.
+    /// Stops whatever play was asked before the stop, as `stopIf` does. `token` is higher than that of every request
+    /// Dart made before the stop, and lower than that of every request made after it: a play asked after the stop can
+    /// reach the preview before it, and is not the stop's to end.
     func stop(token: Int64) async throws -> Replied<PreviewAnswerMessage> {
+        try await stopIf({ $0.token < token }, remembering: { stoppedBefore = max(stoppedBefore, token) })
+    }
+
+    /// Stops the play of `token` and no other, as `stopIf` does. It can reach the preview before that play does.
+    func stopPlay(token: Int64) async throws -> Replied<PreviewAnswerMessage> {
+        try await stopIf({ $0.token == token }, remembering: { if token > newestPlay { stoppedAhead.insert(token) } })
+    }
+
+    /// Ends the play under way where `isMeant` says that it is the stop's, waits for the frame of it that is being
+    /// drawn, and answers the last frame drawn. What the stop says of the plays still on their way is remembered first.
+    private func stopIf(_ isMeant: (Play) -> Bool, remembering remember: () -> Void) async throws
+        -> Replied<PreviewAnswerMessage>
+    {
         var stopped: Play?
         let drawing = try state.withLock { () -> Answer<Void>? in
             try refuseEnded()
-            stoppedBefore = max(stoppedBefore, token)
-            // A play asked after the stop can reach the preview before it: that play is not the stop's to end.
-            guard let playing = play, playing.token < token else { return nil }
+            remember()
+            guard let playing = play, isMeant(playing) else { return nil }
             end(playing, "it was stopped")
             stopped = playing
             return inFlight?.play === playing ? inFlight?.left : nil

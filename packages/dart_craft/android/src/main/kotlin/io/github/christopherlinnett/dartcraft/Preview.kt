@@ -159,12 +159,15 @@ internal class Preview(
     private var posted: Long? = null
 
     /**
-     * The highest token a request came with, the highest a play came with, and the one the last stop came with:
-     * Dart numbers what it asks of a preview in the order it asks.
+     * The highest token a request came with, the highest a play came with, and the one the last stop of whatever plays
+     * came with: Dart numbers what it asks of a preview in the order it asks.
      */
     private var newestToken = -1L
     private var newestPlay = -1L
     private var stoppedBefore = -1L
+
+    /** The plays whose own stop came first: each is on its way, and leaves this as it comes. */
+    private val stoppedAhead = mutableSetOf<Long>()
     private val counts = PreviewCounts()
     private var statsSentAtMicros: Long? = null
     private var statsWaiting = false
@@ -200,18 +203,24 @@ internal class Preview(
     ): Replied<PreviewStartMessage> {
         val starting = Play(token, source, PlayClock(how.from, how.framesPerSecond, how.rate, how.until, how.loop), how.reportShown)
         synchronized(state) {
+            val overtaken = token < stoppedBefore || token < newestPlay
+            // Taken in whatever comes of the play, so that a stop of it finds that it has come.
+            newestPlay = maxOf(newestPlay, token)
+            val stopped = stoppedAhead.remove(token)
             refuseGone()
             if (surfaceGone) {
                 throw FlutterError("preview-lost", "the preview has no surface to play on until the app is back on the screen", null)
             }
+            if (!overtaken) {
+                newestToken = maxOf(newestToken, token)
+                // One its own stop came before ends the play it replaces too: the stop is of no play but its own.
+                play?.let { end(it, "a newer play replaced it") }
+            }
             // The calls of one channel are answered on many threads, so a play can arrive after the stop or the
             // play that was asked after it. Its token says so, and it does not start.
-            if (token < stoppedBefore || token < newestPlay) {
+            if (overtaken || stopped) {
                 throw FlutterError("preview-play-ended", "the play was stopped or replaced before it started", null)
             }
-            newestPlay = token
-            newestToken = maxOf(newestToken, token)
-            play?.let { end(it, "a newer play replaced it") }
             play = starting
             newest = starting
             starting.drawnBefore = counts.drawn
@@ -221,29 +230,45 @@ internal class Preview(
         return starting.started.await()
     }
 
-    /** Answers once the play of [token] has ended. One that is not the newest ended as a newer took its place. */
+    /**
+     * Answers once the play of [token] has ended. One that is not the newest is over, and its answer waits for all the
+     * preview had posted by now, since the status it ended with may be on its way still.
+     */
     suspend fun playEnd(token: Long): Replied<Unit> {
-        val asked =
+        val (asked, told) =
             synchronized(state) {
                 refuseEnded()
-                newest?.takeIf { it.token == token }
+                newest?.takeIf { it.token == token } to posted
             }
-        return asked?.ended?.await() ?: Replied(Result.success(Unit), null)
+        return asked?.ended?.await() ?: Replied(Result.success(Unit), told)
     }
 
     /**
-     * Stops the play asked before the stop, waits for the frame of it that is being drawn, and answers the last frame
-     * drawn. [token] is higher than that of every request Dart made before the stop, and lower than that of every
-     * request made after it.
+     * Stops whatever play was asked before the stop, as [stopIf] does. [token] is higher than that of every request Dart
+     * made before the stop, and lower than that of every request made after it: a play asked after the stop can reach
+     * the preview before it, and is not the stop's to end.
      */
-    suspend fun stop(token: Long): Replied<PreviewAnswerMessage> {
+    suspend fun stop(token: Long): Replied<PreviewAnswerMessage> =
+        stopIf({ stoppedBefore = maxOf(stoppedBefore, token) }) { it.token < token }
+
+    /** Stops the play of [token] and no other, as [stopIf] does. It can reach the preview before that play does. */
+    suspend fun stopPlay(token: Long): Replied<PreviewAnswerMessage> =
+        stopIf({ if (token > newestPlay) stoppedAhead += token }) { it.token == token }
+
+    /**
+     * Ends the play under way where [isMeant] says that it is the stop's, waits for the frame of it that is being drawn,
+     * and answers the last frame drawn. What the stop says of the plays still on their way is [remember]ed first.
+     */
+    private suspend fun stopIf(
+        remember: () -> Unit,
+        isMeant: (Play) -> Boolean,
+    ): Replied<PreviewAnswerMessage> {
         var stopped: Play? = null
         val drawing =
             synchronized(state) {
                 refuseEnded()
-                stoppedBefore = maxOf(stoppedBefore, token)
-                // A play asked after the stop can reach the preview before it: that play is not the stop's to end.
-                val playing = play?.takeIf { it.token < token } ?: return Replied(Result.success(answer(shown)), null)
+                remember()
+                val playing = play?.takeIf(isMeant) ?: return Replied(Result.success(answer(shown)), null)
                 end(playing, "it was stopped")
                 stopped = playing
                 inFlight?.takeIf { it.play === playing }?.left

@@ -350,6 +350,7 @@ import UIKit
             { _ = try await host.showPreview(preview: 999, token: 1, source: source(), seconds: 0) },
             { _ = try await host.playPreview(preview: 999, token: 1, source: source(), play: play()) },
             { try await host.awaitPlayEnd(preview: 999, token: 1) },
+            { _ = try await host.stopPlay(preview: 999, token: 1) },
             { _ = try await host.stopPreview(preview: 999, token: 1) },
             { _ = try await host.shownPreview(preview: 999) },
             { _ = try await host.sizePreview(preview: 999, size: PreviewSizeMessage(width: 1, height: 1)) },
@@ -1237,22 +1238,23 @@ import UIKit
         }
     }
 
-    /// Asks for the end of the play of `token` in a task of its own, as Dart does once its start is answered, and says
-    /// when it has been answered.
-    private func endOf(_ preview: PreviewMessage, _ token: Int64) -> (
-        answer: Task<Void, any Error>, given: Shared<Bool>
-    ) {
-        let given = Shared(false)
-        let answer = Task {
+    /// Asks for the end of the play of `token`, which goes on, as Dart does once its start is answered, and answers the
+    /// call once it waits for that end: see `WaitingCall`.
+    @available(iOS 18, *)
+    private func waitingEnd(_ preview: PreviewMessage, _ token: Int64) async throws -> WaitingCall<Void> {
+        try await waiting("the call waits for the play's end") {
             try await host.awaitPlayEnd(preview: preview.preview, token: token)
-            given.value = true
         }
-        return (answer, given)
     }
 
+    @available(iOS 18, *)
     @Test func aPlaysEndIsAnsweredOnceItIsOverWhateverEndedItAndAtOnceToWhoAsksForItLater() async throws {
         let ends: [(String, (PreviewMessage, Int64) async throws -> Void)] = [
             ("a stop", { preview, _ in _ = try await host.stopPreview(preview: preview.preview, token: nextToken()) }),
+            (
+                "its own stop",
+                { preview, _ in _ = try await host.stopPlay(preview: preview.preview, token: tokens.value) }
+            ),
             ("a newer play", { preview, _ in _ = try await played(preview) }),
             ("a trip off the screen", { _, _ in await MainActor.run { previews.leftScreen() } }),
             ("the engine's end", { _, engine in try await host.shutDown(handle: engine) }),
@@ -1265,20 +1267,22 @@ import UIKit
             let started = try await played(preview, token: token)
             try await vsync(Self.t0)
             _ = try await started.value
-            let ended = endOf(preview, token)
+            let ended = try await waitingEnd(preview, token)
             // The play goes on, and its end with it: the frame after the one it was asked at is drawn.
             try await vsync(Self.t0 + 33_334)
-            #expect(!ended.given.value, "\(why)")
+            #expect(!ended.answered, "\(why)")
             try await end(preview, engine)
-            try await ended.answer.value
-            if why != "its preview's end" { try await endOf(preview, token).answer.value }
+            try await ended.task.value
+            if why != "its preview's end" { try await host.awaitPlayEnd(preview: preview.preview, token: token) }
             await MainActor.run { previews.backOnScreen() }
         }
     }
 
+    @available(iOS 18, *)
     @Test func aPlaysEndIsAnsweredToEveryoneWhoAsksForItHoweverTheAskingAndTheEndMeet() async throws {
         let ends: [(String, (PreviewMessage) async throws -> Void)] = [
             ("a stop", { _ = try await host.stopPreview(preview: $0.preview, token: nextToken()) }),
+            ("its own stop", { _ = try await host.stopPlay(preview: $0.preview, token: tokens.value) }),
             ("a newer play", { _ = try await played($0) }),
             ("a refused frame", { _ in _ = pacers.vsync(Self.t0 + 66_668) }),
             ("a trip off the screen", { _ in await MainActor.run { previews.leftScreen() } }),
@@ -1295,24 +1299,24 @@ import UIKit
             // No play has this number, so none of it is under way.
             try await host.awaitPlayEnd(preview: preview.preview, token: 1_000_000_000)
             let (host, ending) = (host, Shared(false))
-            let ask = { @Sendable () -> Task<PigeonError?, Never> in
-                Task {
-                    defer { #expect(ending.value, "\(why): answered while the play went on") }
-                    do { try await host.awaitPlayEnd(preview: preview.preview, token: token) } catch {
-                        return error as? PigeonError
-                    }
-                    return nil
+            let ask = { @Sendable () async -> PigeonError? in
+                defer { #expect(ending.value, "\(why): answered while the play went on") }
+                do { try await host.awaitPlayEnd(preview: preview.preview, token: token) } catch {
+                    return error as? PigeonError
                 }
+                return nil
             }
-            let before = [ask(), ask()]
+            // Each waits for the end before anything can end the play or its preview.
+            let before = [try await waiting("the first asks", ask), try await waiting("the second asks", ask)]
             // The play goes on for a frame, in which an answer that waits for nothing comes.
             try await vsync(Self.t0 + 33_334)
             ending.value = true
-            let meanwhile = [ask(), ask()]
+            let meanwhile = [Task { await ask() }, Task { await ask() }]
             try await end(preview)
-            for ask in before + meanwhile {
-                // Only one asked once its preview was gone is told that, which says as much.
-                let refused = await ask.value
+            for asked in before { #expect(try await asked.task.value == nil, "\(why)") }
+            for asked in meanwhile {
+                // One that asks once its preview is gone is told that, which says as much.
+                let refused = await asked.value
                 #expect(
                     refused == nil || why == "its preview's end" && refused?.code == "unknown-preview",
                     "\(why): \(String(describing: refused))")
@@ -1322,6 +1326,7 @@ import UIKit
         }
     }
 
+    @available(iOS 18, *)
     @Test func aRefusalOfAnotherRequestLeavesThePlayUnderWayWhetherItLosesThePreviewOrNot() async throws {
         let standIn = StandInBufferPreview()
         let made = try await gpuPreview(standIn)
@@ -1330,7 +1335,7 @@ import UIKit
         let started = try await played(made, token: token)
         try await vsync(Self.t0)
         _ = try await started.value
-        let ended = endOf(made, token)
+        let ended = try await waitingEnd(made, token)
         // A show the GPU refuses loses the preview, and the play's next frame finds it again.
         standIn.answers.value = [.failure(.Gpu(detail: "the device is gone"))]
         #expect(await failure { _ = try await show(made, 2) }?.code == "gpu")
@@ -1343,11 +1348,12 @@ import UIKit
         try await eventually("the refusal is told") { self.told.value.compactMap(\.status).last?.failure != nil }
         try await vsync(Self.t0 + 66_668)
         #expect(await events().compactMap(\.status).last?.failure == nil)
-        #expect(pacers.started.value.last?.stopped.value == false && !ended.given.value)
+        #expect(pacers.started.value.last?.stopped.value == false && !ended.answered)
         _ = try await host.stopPreview(preview: made.preview, token: nextToken())
-        try await ended.answer.value
+        try await ended.task.value
     }
 
+    @available(iOS 18, *)
     @Test func aPlayThatStandsAtItsEndHasNotEndedUntilItIsStoppedAndAnOlderPlayHas() async throws {
         let preview = try await created()
         let older = nextToken()
@@ -1358,19 +1364,29 @@ import UIKit
         let started = try await played(preview, play(until: 0), token: token)
         #expect(try await vsync(Self.t0) == false)
         _ = try await started.value
-        let ended = endOf(preview, token)
-        try await endOf(preview, older).answer.value
+        let ended = try await waitingEnd(preview, token)
+        try await host.awaitPlayEnd(preview: preview.preview, token: older)
         #expect(try await host.stopPreview(preview: preview.preview, token: token).shown != nil)
-        #expect(!ended.given.value, "a stop older than the play ends nothing of it")
+        #expect(!ended.answered, "a stop older than the play ends nothing of it")
         _ = try await host.stopPreview(preview: preview.preview, token: nextToken())
-        try await ended.answer.value
+        try await ended.task.value
     }
 
     @Test func aPlaysEndIsAnsweredAfterTheStatusItEndedWithHasBeenToldHoweverLateItIsAskedFor() async throws {
-        let ends: [(PreviewStateMessage, (Int64) async throws -> Void)] = [
-            (.ready, { _ in _ = pacers.vsync(Self.t0 + 33_334) }),
-            (.lost, { _ in previews.leftScreen() }),
-            (.unavailable, { engine in try await host.shutDown(handle: engine) }),
+        let ends: [(PreviewStateMessage, (PreviewMessage, Int64) async throws -> Void)] = [
+            (.ready, { _, _ in _ = pacers.vsync(Self.t0 + 33_334) }),
+            // A newer play has begun since.
+            (
+                .ready,
+                { preview, _ in
+                    let pacer = try #require(pacers.started.value.last)
+                    _ = pacers.vsync(Self.t0 + 33_334)
+                    try await eventually("the refusal ends the play") { pacer.stopped.value }
+                    _ = try await played(preview)
+                }
+            ),
+            (.lost, { _, _ in previews.leftScreen() }),
+            (.unavailable, { _, engine in try await host.shutDown(handle: engine) }),
         ]
         for (state, end) in ends {
             let engine = try await Self.started(WatchedEngine(), on: host)
@@ -1384,7 +1400,7 @@ import UIKit
             let pacer = try #require(pacers.started.value.last)
             let ended: Task<Void, any Error>
             do {
-                try await end(engine)
+                try await end(preview, engine)
                 try await eventually("the play ends") { pacer.stopped.value }
                 // Asked for only now, as Dart asks once it has read the start's answer: the status is on its way still.
                 let host = host
@@ -1407,22 +1423,30 @@ import UIKit
     }
 
     @Test func aPlayStoppedWhileItsFirstFrameIsBeingDrawnStartsAtThatFrameWhichTheStopAnswers() async throws {
-        let preview = try await created()
-        let starting = try await played(preview, token: 1)
-        let rendering = Gate()
-        engine.gate.value = rendering
-        pacers.vsync(Self.t0)
-        await rendering.arrival()
-        let stopping = Task { try await host.stopPreview(preview: preview.preview, token: 2) }
-        try await eventually("the stop ends the play") { self.pacers.started.value[0].stopped.value }
-        engine.gate.value = nil
-        rendering.open()
-        // The frame lands, so the preview holds the play: its answer says it started, where a refusal would say not.
-        #expect(try await starting.value.startMicros == Self.t0)
-        let answer = try await stopping.value
-        #expect(answer.shown?.token == 1 && answer.released == [])
-        // It was over before it started, and its end is answered all the same.
-        try await endOf(preview, 1).answer.value
+        let host = host
+        let stops: [@Sendable (Int64) async throws -> PreviewAnswerMessage] = [
+            { try await host.stopPreview(preview: $0, token: 2) }, { try await host.stopPlay(preview: $0, token: 1) },
+        ]
+        for stop in stops {
+            let preview = try await created()
+            let starting = try await played(preview, token: 1)
+            let pacer = try #require(pacers.started.value.last)
+            let rendering = Gate()
+            engine.gate.value = rendering
+            pacers.vsync(Self.t0)
+            await rendering.arrival()
+            let stopping = Task { try await stop(preview.preview) }
+            try await eventually("the stop ends the play") { pacer.stopped.value }
+            engine.gate.value = nil
+            rendering.open()
+            // The frame lands, so the preview holds the play: its answer says it started, where a refusal would say
+            // not.
+            #expect(try await starting.value.startMicros == Self.t0)
+            let answer = try await stopping.value
+            #expect(answer.shown?.token == 1 && answer.released == [])
+            // It was over before it started, and its end is answered all the same.
+            try await host.awaitPlayEnd(preview: preview.preview, token: 1)
+        }
     }
 
     @available(iOS 18, *)
@@ -1578,6 +1602,51 @@ import UIKit
         #expect(told.map(\.state) == [.ready, .ready, .ready])
         // The answer waits for the send like everything else: it comes with what the frame had to tell.
         #expect(try await redrawn.value?.seconds == 9)
+    }
+
+    @available(iOS 18, *)
+    @Test func aPlaysOwnStopEndsThatPlayAndNoOtherHoweverLateItComes() async throws {
+        let preview = try await created()
+        for token in Int64(1)...2 {
+            let started = try await played(preview, token: token)
+            try await vsync(Self.t0)
+            _ = try await started.value
+        }
+        let ended = try await waitingEnd(preview, 2)
+        // The older play is over, and the newer one plays on.
+        #expect(try await host.stopPlay(preview: preview.preview, token: 1).shown?.token == 2)
+        #expect(try await vsync(Self.t0 + 33_334))
+        #expect(!ended.answered)
+        for _ in 0..<2 { #expect(try await host.stopPlay(preview: preview.preview, token: 2).shown?.token == 2) }
+        try await ended.task.value
+        #expect(pacers.started.value.last?.stopped.value == true)
+    }
+
+    @available(iOS 18, *)
+    @Test func aPlayWhoseOwnStopCameFirstEndsThePlayBeforeItAsItWouldHaveAndDoesNotStart() async throws {
+        let preview = try await created()
+        #expect(try await host.stopPlay(preview: preview.preview, token: 2).shown == nil)
+        // The stop is of the play on its way alone: the one before that starts, and plays until it comes, though the
+        // stop is asked again meanwhile.
+        let older = try await played(preview, token: 1)
+        try #require(pacers.started.value.count == 1)
+        try await vsync(Self.t0)
+        _ = try await older.value
+        let ended = try await waitingEnd(preview, 1)
+        #expect(try await host.stopPlay(preview: preview.preview, token: 2).shown?.token == 1)
+        #expect(try await vsync(Self.t0 + 33_334))
+        #expect(!ended.answered)
+        let starting = try await played(preview, token: 2)
+        // Required before an answer is waited for, which a play left under way would hold to the suite's limit.
+        try #require(pacers.started.value.map(\.stopped.value) == [true])
+        let stopped = await failure { _ = try await starting.value }
+        #expect(
+            stopped?.code == "preview-play-ended"
+                && stopped?.message == "the play was stopped or replaced before it started")
+        try await ended.task.value
+        let newer = try await played(preview, token: 3)
+        try await vsync(Self.t0)
+        _ = try await newer.value
     }
 
     @Test func aStopThatReachesThePreviewAfterAPlayAskedAfterItLeavesThatPlayPlaying() async throws {
@@ -2417,6 +2486,7 @@ import UIKit
         #expect(told?.state == .starting && told?.failure?.kind == "notFound")
     }
 
+    @available(iOS 18, *)
     @Test func aPlayThatEndsAsTheOneBeforeItDidHasItsEndAnsweredAndTheStatusIsNotToldAgain() async throws {
         for (why, refusal) in [
             ("a refusal", CraftError.NotFound(detail: "no comp")), ("a loss", .Gpu(detail: "the device is gone")),
@@ -2433,7 +2503,7 @@ import UIKit
                 let started = try await played(made, token: token)
                 _ = pacers.vsync(at)
                 _ = try await started.value
-                let ended = endOf(made, token)
+                let ended = try await waitingEnd(made, token)
                 if let refusal {
                     standIn.answers.value = [.failure(refusal)]
                     // A frame chosen while the one before it settles waits, and is drawn next.
@@ -2441,7 +2511,7 @@ import UIKit
                 } else {
                     await MainActor.run { previews.leftScreen() }
                 }
-                try await ended.answer.value
+                try await ended.task.value
                 if refusal == nil {
                     standIn.answers.value = [.success(.skipped)]
                     await MainActor.run { previews.backOnScreen() }

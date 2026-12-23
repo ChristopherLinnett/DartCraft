@@ -69,6 +69,7 @@ const hostMethods = [
   'showPreview',
   'playPreview',
   'awaitPlayEnd',
+  'stopPlay',
   'stopPreview',
   'shownPreview',
   'sizePreview',
@@ -377,8 +378,13 @@ final class _HeldPreview {
     }
   }
 
-  /// Ends the play under way, for [why]: one that has not started never does.
-  void endPlay(String why) => _takePlay(why)?.ended.complete();
+  /// Ends the play under way, for [why]: one that has not started never does. A [token] names the one play that is to
+  /// end, and leaves any other under way.
+  void endPlay(String why, {int? token}) {
+    if (token == null || _play?.token == token) {
+      _takePlay(why)?.ended.complete();
+    }
+  }
 
   /// Takes the play under way away, for [why], and answers it: its end is told by whoever took it.
   _HeldPlay? _takePlay(String why) {
@@ -469,8 +475,8 @@ final class _HeldPreview {
 ///
 /// **Reading what was called.** [starts], [requests], [mcpLines], [jobs], [frames], [cancels], [recoveries] and
 /// [shutDowns] hold every call of their kind in the order it was made, scripted or not, and so, for the calls of a
-/// preview, do [previewCreates], [previewShows], [previewPlays], [previewStops], [previewShownCalls], [previewSizes] and
-/// [previewEnds].
+/// preview, do [previewCreates], [previewShows], [previewPlays], [previewStops], [previewPlayStops],
+/// [previewShownCalls], [previewSizes] and [previewEnds].
 ///
 /// **What a real host does that this does not.** Of an engine it refuses nothing of its own: the script is all there is.
 ///
@@ -868,16 +874,23 @@ final class StandInHost {
     ).play(_token(arguments), play, () => answer(play), firstShown: firstShown);
   });
 
-  /// Says when a stop of the preview it is handed is answered, or what it is refused with. The play is over as it is
-  /// asked, and the answer is the frame last drawn by then, which is no new one, or `null` when none was.
-  void onPreviewStop(FutureOr<void> Function(int preview) answer) =>
-      _on('stopPreview', (arguments) async {
-        final stopped = _previewStop(arguments);
-        final preview = _preview(stopped)..endPlay('it was stopped');
-        final last = preview.last;
-        await answer(stopped);
-        return preview.reply(last);
-      });
+  /// Says when a stop on the preview it is handed is answered, or what it is refused with, whether it is of whatever
+  /// plays ([PreviewController.stop]) or of one play ([PreviewPlay.stop], [PreviewPlayback.stop]). What it stops is over
+  /// as it is asked, and the answer is the frame last drawn by then, which is no new one, or `null` when none was.
+  void onPreviewStop(FutureOr<void> Function(int preview) answer) {
+    void on(String method, int? Function(List<Object?> arguments) token) =>
+        _on(method, (arguments) async {
+          final stopped = _previewStop(arguments);
+          final preview = _preview(stopped)
+            ..endPlay('it was stopped', token: token(arguments));
+          final last = preview.last;
+          await answer(stopped);
+          return preview.reply(last);
+        });
+    // Every play asked before a stop of whatever plays has reached the host by then, so it names none here.
+    on('stopPreview', (_) => null);
+    on('stopPlay', _token);
+  }
 
   /// Says when [PreviewController.currentShown] is answered, or what it is refused with. The answer is the frame last
   /// drawn as it is asked, as a stop's is.
@@ -1167,8 +1180,20 @@ final class StandInHost {
     ...callsOf('playPreview').map(_previewPlay),
   ];
 
-  /// The previews stopped so far, by their numbers, once for each stop.
+  /// The previews whose play was stopped so far, whichever it was ([PreviewController.stop]), by their numbers, once for
+  /// each stop. Those of one play are [previewPlayStops].
   List<int> get previewStops => [...callsOf('stopPreview').map(_previewStop)];
+
+  /// The plays that were stopped by their own stop so far ([PreviewPlay.stop], [PreviewPlayback.stop]), each as it was
+  /// asked, once for each stop, under way or not by then.
+  List<PreviewPlayCall> get previewPlayStops => [
+    for (final [preview, token, ...] in callsOf('stopPlay'))
+      _previewPlay(
+        callsOf(
+          'playPreview',
+        ).firstWhere((play) => play[0] == preview && play[1] == token),
+      ),
+  ];
 
   /// The previews that were asked for the frame last drawn so far, by their numbers, once for each time.
   List<int> get previewShownCalls => [
@@ -1278,7 +1303,7 @@ PreviewPlayCall _previewPlay(List<Object?> arguments) {
   );
 }
 
-/// The number Dart gave a show or a play of a preview, by which a frame of it is told.
+/// The number Dart gave a show or a play of a preview, by which a frame of it is told and a play is stopped.
 int _token(List<Object?> arguments) => arguments[1]! as int;
 
 int _previewStop(List<Object?> arguments) => arguments[0]! as int;
