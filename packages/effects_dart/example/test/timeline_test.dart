@@ -179,19 +179,21 @@ void main() {
   late List<int> built;
 
   /// Shows the timeline of [over], a composition of three layers, A on top, unless a test says
-  /// otherwise, on a screen of [size], and waits until its rows are there.
+  /// otherwise, on a screen of [size], over a document made with [heavyReadLength], and waits until
+  /// its rows are there.
   Future<(EffectsDocument, FakeComposition)> show(
     WidgetTester tester, {
     Size size = const Size(390, 844),
     FakeComposition? over,
     Widget Function(Widget pane)? around,
+    int heavyReadLength = EffectsDocument.defaultHeavyReadLength,
   }) async {
     tester.view
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     fake = over ?? FakeComposition.named(<String>['A', 'B', 'C']);
-    document = EffectsDocument(fake.engine());
+    document = EffectsDocument(fake.engine(), heavyReadLength: heavyReadLength);
     // Told to let go of the document this show made, and not of whichever one the test is on: a
     // test that shows twice would else leave the first of them running.
     final EffectsDocument shown = document;
@@ -2089,6 +2091,36 @@ void main() {
       return finger;
     }
 
+    /// Puts a finger on B and drags it, with the call that drag makes held back until [call]
+    /// completes, and answers the finger, still down.
+    Future<TestGesture> dragBWithItsCallOut(
+      WidgetTester tester,
+      Future<void> call,
+    ) async {
+      final TestGesture finger = await fingerOnB(tester, drags: true);
+      fake.slow[EngineCommandIds.layerTiming] = call;
+      final int called = fake.commands.length;
+      await finger.moveBy(const Offset(60, 0));
+      await settle(tester);
+      expect(
+        fake.commands.length,
+        called + 1,
+        reason: 'the call is with the engine, waiting to answer',
+      );
+      return finger;
+    }
+
+    /// Has something read the composition's figures when the pane no longer does, as another part
+    /// of the app would.
+    void keepFiguresRead() {
+      final DocumentSlice<CompositionState> settings = document
+          .composition(FakeComposition.id)
+          .settings;
+      void listen() {}
+      settings.addListener(listen);
+      addTearDown(() => settings.removeListener(listen));
+    }
+
     testWidgets('by a press that became no drag, wherever it was', (
       WidgetTester tester,
     ) async {
@@ -2372,29 +2404,14 @@ void main() {
     testWidgets('by a drag whose pane goes as a call of it is out, once the '
         'document has read what that did', (WidgetTester tester) async {
       await show(tester);
-      final TestGesture finger = await fingerOnB(tester, drags: true);
       // The drag's own call is held back as it goes out: the turn of a pane that goes is only
       // given back once what the call did has been answered and read, not as soon as the call
       // of it is out of the pane's hands.
       final Completer<void> call = Completer<void>();
-      fake.slow[EngineCommandIds.layerTiming] = call.future;
-      final int called = fake.commands.length;
-      await finger.moveBy(const Offset(60, 0));
-      await settle(tester);
-      expect(
-        fake.commands.length,
-        called + 1,
-        reason: 'the call is with the engine, waiting to answer',
-      );
+      final TestGesture finger = await dragBWithItsCallOut(tester, call.future);
       final Completer<void> read = Completer<void>();
       fake.slowRead = read.future;
-      // Something reads the composition when the pane no longer does.
-      final DocumentSlice<CompositionState> settings = document
-          .composition(FakeComposition.id)
-          .settings;
-      void listen() {}
-      settings.addListener(listen);
-      addTearDown(() => settings.removeListener(listen));
+      keepFiguresRead();
       await tester.pumpWidget(const SizedBox());
       await settle(tester);
       expect(edits.value, isFalse, reason: 'the call is out');
@@ -2418,6 +2435,49 @@ void main() {
       );
       after.complete();
       await settle(tester);
+      expect(edits.value, isTrue);
+      await letGo(tester, finger);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('by a drag whose pane goes as a call of it is out, once the '
+        'document has read what that did, where a burst beside it held the '
+        'read back', (WidgetTester tester) async {
+      // Every read of the composition is over this budget, so no round reads it while a burst is
+      // open.
+      await show(tester, heavyReadLength: 0);
+      final Completer<void> call = Completer<void>();
+      final TestGesture finger = await dragBWithItsCallOut(tester, call.future);
+      keepFiguresRead();
+      final Completer<void> besideEnds = Completer<void>();
+      unawaited(document.burst(() => besideEnds.future));
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
+      expect(edits.value, isFalse, reason: 'the call is out');
+      int reads(String tool) =>
+          fake.asked.where((String asked) => asked == tool).length;
+      final int stateBefore = reads(EngineTools.getState);
+      final int compositionBefore = reads(EngineTools.getComp);
+      call.complete();
+      await settle(tester);
+      expect(
+        reads(EngineTools.getState),
+        greaterThan(stateBefore),
+        reason: 'a round after the answer has run',
+      );
+      expect(
+        reads(EngineTools.getComp),
+        compositionBefore,
+        reason: 'the burst beside it holds the read of the composition back',
+      );
+      expect(
+        edits.value,
+        isFalse,
+        reason: 'the composition the call changed is not read',
+      );
+      besideEnds.complete();
+      await settle(tester);
+      expect(reads(EngineTools.getComp), greaterThan(compositionBefore));
       expect(edits.value, isTrue);
       await letGo(tester, finger);
       expect(tester.takeException(), isNull);

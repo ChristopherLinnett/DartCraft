@@ -88,6 +88,10 @@ final class PreviewRig {
   /// Held to keep a round's line on its way, so an answer may be told in any order.
   Completer<void>? round;
 
+  /// How many rounds' lines the document has sent, each counted as it arrives, before [round]
+  /// holds it.
+  int rounds = 0;
+
   /// Held to keep the making of a preview on its way.
   Completer<void>? creating;
 
@@ -239,6 +243,7 @@ final class PreviewRig {
   Future<String?> _answer(McpCall call) async {
     final Object? message = jsonDecode(call.line);
     if (message is List<Object?>) {
+      rounds++;
       final String answer = '[${message.map(_answerOne).join(',')}]';
       await round?.future;
       return answer;
