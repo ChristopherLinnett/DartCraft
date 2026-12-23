@@ -4,6 +4,7 @@
 
 - Built against CraftBridge `339724981905`, moved from `7a83ac3e56cd`. The API surface changed: 0 added, 0 removed, 328 changed, 324 breaking; the next release is a major version.
 - A key the engine resolves as a layer or a composition is typed as a reference, as the facade model now types it: 322 keys of 307 commands, `layer` and `comp` an `ItemReference` and `layers` a `List<ItemReference>` (and alike `camera` of `camera.linkFocusToLayer` and `camera.setFocusToLayer`, `item` of `footage.overlayEdit` and `footage.rippleInsertEdit`, and `items` of `project.setComment` and `project.setLabel`), in each call and its step, where each took an `Object`. A call that passed an id passes `ItemReference.id(id)`, and one that passed a list of ids a list of those, which sends the same JSON. The controllers take their layers and compositions by id as before.
+- `DocumentGesture.callsRead` completes once the document has read what came of a gesture's calls: the gesture has ended, every call it sent has been answered, and a round asked for after that has read every slice, the ones another burst held back among them, or the document has ended. It is the one read a gesture makes of what it did, which `end` and `cancel` wait for, and which a `dispose`, which waits for nothing, leaves to whoever asks for it. The example editor's preview and timeline keep an edit's turn until it when the edit's pane or layer goes while its last call is with the engine.
 
 ## 0.16.0
 
