@@ -277,7 +277,7 @@ final class InspectorScene {
       PropSetKeys.path: path,
       PropSetKeys.value: value,
       PropSetKeys.layer: layer,
-      EffectsEngine.compositionKey: sceneComposition,
+      PropSetKeys.comp: sceneComposition,
     }),
   );
 
@@ -320,7 +320,7 @@ final class InspectorScene {
       EffectReorderKeys.effect: uid,
       EffectReorderKeys.index: place,
       EffectReorderKeys.layer: sceneLayer,
-      EffectsEngine.compositionKey: sceneComposition,
+      EffectReorderKeys.comp: sceneComposition,
     }),
   );
 

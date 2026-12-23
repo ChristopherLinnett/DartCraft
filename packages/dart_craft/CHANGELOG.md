@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.0
+
+- Built against CraftBridge `bfa111171ca3`, moved from `339724981905`. The API surface changed: 23 added, 0 removed, 12 changed, 0 breaking.
+
 ## 0.17.0
 
 - Built against CraftBridge `339724981905`, moved from `7a83ac3e56cd`. The API surface changed: 0 added, 0 removed, 328 changed, 324 breaking; the next release is a major version.

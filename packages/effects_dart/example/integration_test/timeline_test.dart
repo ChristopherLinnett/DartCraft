@@ -910,7 +910,7 @@ void main() {
               LayerArrangeKeys.layers: <int>[top],
               LayerArrangeKeys.to: 'front',
               LayerArrangeKeys.index: place,
-              EffectsEngine.compositionKey: composition,
+              LayerArrangeKeys.comp: composition,
             }),
           ),
         (

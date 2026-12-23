@@ -277,14 +277,11 @@ void main() {
       );
       await rig.read();
       expect(order(rig.layers.value), <int>[b, a, c]);
-      await expectMadeBy(rig.sent, (
-        EffectsEngine engine,
-        Map<String, Object?> Function(int composition) inComposition,
-      ) async {
+      await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.layer.arrange(
           layers: <ItemReference>[ItemReference.number(c)],
           to: LayerArrangeTo.back,
-          extra: inComposition(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await rig.undoRestores(before);
