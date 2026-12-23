@@ -43,9 +43,10 @@ extension ExportCalls on EffectsEngine {
   ///   what the export had written — even a file it finished writing as the cancel was read — so
   ///   the output holds none of it. A file that stood there stays as it was until the export
   ///   begins to write over it, and goes with the export from then on: the engine's own encoders
-  ///   begin once the whole render has finished, and the device's hardware encoder (`hardware`
-  ///   in [extra]) before the first frame renders. An export the engine had failed by then ends
-  ///   failed, its output left in the same way. A file the disk will not let go of stays, and
+  ///   begin once the whole render has finished, for a movie and for each picture of a sequence,
+  ///   and the device's hardware encoder (`hardware` in [extra]) before the first frame renders.
+  ///   A sequence's pictures where no file stands are written as they render. An export the
+  ///   engine had failed by then ends failed, its output left in the same way. A file the disk will not let go of stays, and
   ///   fails the export with an [IoException] that names it, or is named in the failure the
   ///   export already had.
   /// - In the instant the engine's answer is on its way to the call the export ends cancelled all
