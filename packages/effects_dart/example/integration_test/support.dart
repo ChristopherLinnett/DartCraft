@@ -1,15 +1,17 @@
-// What the integration tests of the example share: the folders an engine is started in, the files an
-// export left in a folder, the composition of one solid that a test renders, exports, previews or
+// What the integration tests of the example share: the folders an engine is started in, a document
+// that reads nothing a test did not bring about, the files an export left in a folder, the composition of one solid that a test renders, exports, previews or
 // measures, a picture an engine imports, and the pixels a test reads back. The waits themselves —
 // how long one may wait, and the one helper of each kind of wait — stand in
 // `package:integration_waits`, which this file hands on with its own.
 
 export 'package:integration_waits/waits.dart';
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/engine_platforms.dart';
 import 'package:flutter/foundation.dart' show ByteData, Uint8List;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
@@ -25,6 +27,52 @@ Folders foldersIn(String container, {String? config}) => Folders(
   staged: '$container/staged',
   fonts: const <String>[],
 );
+
+/// A document over an engine started in [folders], and the core's own engine, the same one: a
+/// document that reads nothing more once a [EffectsDocument.refresh] of it has been answered, but
+/// for what is done or lands after that. It ends its engine as the test ends.
+///
+/// It is for a test that shows what a document has *not* read. A document reads again on each word
+/// of its engine's background tasks, and two words come with no task behind them
+/// (`CraftEngine.tasks`): this Dart's own, to each listener as it begins, and the native side's,
+/// once it has heard that this Dart listens. The second comes in its own time, however many rounds
+/// a test has waited for by then, and nothing of the document says whether it came. So here the
+/// test is the first to listen, before there is a document, and waits for that word; and it listens
+/// on until the test ends, so the document joins a subscription that stays open and is told this
+/// Dart's own word alone, as it is made and so before the first round asked of it begins.
+///
+/// A subscription that something else holds open has said its first word already: the wait for it
+/// then fails by name.
+Future<({EffectsDocument document, CraftEngine core})> documentAtRest(
+  Folders folders,
+) async {
+  final CraftEngine core = await made(
+    CraftEngine.start(effectsNoun, folders: folders),
+    'the started engine',
+    end: (held) => held.shutDown(),
+  );
+  // The first word is this Dart's own, and the second the native side's.
+  int words = 0;
+  final Completer<void> nativeSpoke = Completer<void>();
+  final StreamSubscription<TaskEvent> telling = core.tasks.listen((_) {
+    if (++words == 2) nativeSpoke.complete();
+  });
+  addTearDown(
+    () => answered(telling.cancel(), 'the end of the test\'s own listening'),
+  );
+  await answered(
+    nativeSpoke.future,
+    'the native side\'s first word of the engine\'s tasks',
+  );
+  final EffectsDocument document = await made(
+    EffectsDocument.running().then(
+      (List<EffectsDocument> found) => found.single,
+    ),
+    'the document of the started engine',
+    end: (held) => held.dispose(),
+  );
+  return (document: document, core: core);
+}
 
 /// The names of what [folder] holds, a folder as well as a file, in their order.
 List<String> namesIn(Directory folder) => <String>[
