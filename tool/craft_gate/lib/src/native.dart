@@ -305,12 +305,7 @@ String _kotlinResultsShown(Gate gate, Package app) => p.posix.joinAll([
     for (final file in results) {
       final counts = _junitCounts(file);
       if (counts == null) {
-        return (
-          ran: ran,
-          unreadable: p.posix.joinAll(
-            p.split(p.relative(file.path, from: gate.root.path)),
-          ),
-        );
+        return (ran: ran, unreadable: pathFrom(gate.root, file.path));
       }
       ran += counts.tests - counts.skipped;
     }
@@ -397,9 +392,7 @@ bool _pinFilesHeld(Gate gate) {
       ),
     );
     if (!file.existsSync()) continue;
-    final shown = p.posix.joinAll(
-      p.split(p.relative(file.path, from: gate.root.path)),
-    );
+    final shown = pathFrom(gate.root, file.path);
     final lines = file.readAsLinesSync();
     for (final key in craftbridgePropertiesKeys) {
       if (lines.any((line) => line.startsWith('$key='))) continue;

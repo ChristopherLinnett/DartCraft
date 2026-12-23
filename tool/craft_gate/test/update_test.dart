@@ -779,22 +779,6 @@ void main() {
     }
   });
 
-  group('changelogWith', () {
-    test('puts the entry before the newest release', () {
-      expect(
-        changelogWith('# Changelog\n\n## 0.1.0\n\n- a\n', '## 0.2.0\n\n- b\n'),
-        '# Changelog\n\n## 0.2.0\n\n- b\n\n## 0.1.0\n\n- a\n',
-      );
-    });
-
-    test('appends to a changelog with no release yet', () {
-      expect(
-        changelogWith('# Changelog\n', '## 0.2.0\n\n- b\n'),
-        '# Changelog\n\n## 0.2.0\n\n- b\n',
-      );
-    });
-  });
-
   group('the command line', () {
     final some = 'abcdef0123456789abcdef0123456789abcdef01';
     for (final (arguments, line) in [

@@ -1,0 +1,699 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:craft_gate/craft_gate.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import 'recording_shell.dart';
+import 'test_tree.dart';
+
+/// The two published packages of the tree, by their folders.
+const _core = 'packages/core';
+const _plugin = 'packages/plugin';
+
+/// A changelog of [sections], each the lines of one version, the newest first.
+String _changelog(Map<String, List<String>> sections) =>
+    '# Changelog\n'
+    '${[for (final MapEntry(:key, :value) in sections.entries) '\n${sectionHeading(key)}\n\n${value.map((line) => '$line\n').join()}'].join()}';
+
+void main() {
+  group('changelogWith', () {
+    test('puts the entry before the newest release', () {
+      expect(
+        changelogWith('# Changelog\n\n## 0.1.0\n\n- a\n', '## 0.2.0\n\n- b\n'),
+        '# Changelog\n\n## 0.2.0\n\n- b\n\n## 0.1.0\n\n- a\n',
+      );
+    });
+
+    test('appends to a changelog with no release yet', () {
+      expect(
+        changelogWith('# Changelog\n', '## 0.2.0\n\n- b\n'),
+        '# Changelog\n\n## 0.2.0\n\n- b\n',
+      );
+    });
+  });
+
+  group('the publish stage holds what a change adds to a changelog', () {
+    late TestTree tree;
+    late List<String> said;
+    late RecordingShell shell;
+
+    /// What the changelog of either package holds on `main` as a test begins.
+    const held = {
+      '0.3.0': ['- c'],
+      '0.2.0': ['- b'],
+      '0.1.0': ['- a', '- an'],
+    };
+
+    void write(
+      Map<String, List<String>> sections, {
+      String package = _plugin,
+      String version = '0.3.0',
+    }) {
+      tree
+        ..write(
+          '$package/pubspec.yaml',
+          'name: ${p.basename(package)}\nversion: $version\n',
+        )
+        ..write('$package/$changelogFile', _changelog(sections));
+    }
+
+    /// The first twelve characters of the commit HEAD is.
+    String commit() =>
+        '${Process.runSync('git', ['rev-parse', 'HEAD'], workingDirectory: tree.root.path).stdout}'
+            .substring(0, 12);
+
+    /// Has `main`, as this clone last fetched it, stand at [name].
+    void mainStandsAt(String name) =>
+        tree.git(['update-ref', 'refs/remotes/origin/main', name]);
+
+    /// The exit code of the stage over [root], the tree when none is given,
+    /// every dry run being clean.
+    Future<int> run({Directory? root}) {
+      said = [];
+      shell = RecordingShell(
+        captureOf: (_, _, _) =>
+            const RunResult(0, 'Package has 0 warnings.\n', ''),
+      );
+      return runGate(
+        ['publish'],
+        root: root ?? tree.root,
+        shell: shell,
+        say: said.add,
+      );
+    }
+
+    /// The lines said of a changelog, without what they all begin with.
+    List<String> ofChangelogs() => [
+      for (final line in said)
+        if (line.contains(changelogFile)) line.split('gate: publish: ').last,
+    ];
+
+    const place = '$_plugin/$changelogFile';
+
+    setUp(() {
+      tree = TestTree.bare();
+      write(held, package: _core);
+      write(held);
+      tree
+        ..commit()
+        ..git(['branch', '-M', 'work']);
+      mainStandsAt('HEAD');
+    });
+    tearDown(() => tree.root.deleteSync(recursive: true));
+
+    test('a line added under an older version fails, naming the file, the '
+        'line and the section it belongs in, in each package, and pub is '
+        'asked all the same', () async {
+      final slipped = {
+        ...held,
+        '0.2.0': ['- b', '- new'],
+      };
+      write(slipped, package: _core);
+      write(slipped);
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        '$_core/$changelogFile:10: added under "## 0.2.0", and belongs under '
+            '"## 0.3.0", the version core declares',
+        '$place:10: added under "## 0.2.0", and belongs under "## 0.3.0", the '
+            'version plugin declares',
+      ]);
+      expect(
+        shell.captured.map((each) => each.command),
+        everyElement('dart pub publish --dry-run'),
+      );
+      expect(shell.captured, hasLength(2));
+    });
+
+    test('the same line fails once it is committed, however far main has '
+        'gone on', () async {
+      final start = commit();
+      write({
+        ...held,
+        '0.2.0': ['- b', '- new'],
+      });
+      tree
+        ..commit()
+        ..git(['checkout', '--quiet', '-b', 'later', start]);
+      write({
+        '0.4.0': ['- d'],
+        ...held,
+        '0.1.0': ['- a', '- an', '- strayed on main'],
+      }, version: '0.4.0');
+      tree.commit();
+      mainStandsAt('later');
+      tree.git(['checkout', '--quiet', 'work']);
+      expect(await run(), 1);
+      expect(
+        said,
+        contains(
+          'gate: publish: the changelogs are read for the lines added since '
+          '$start, where this change left origin/main',
+        ),
+      );
+      expect(ofChangelogs(), [
+        '$place:10: added under "## 0.2.0", and belongs under "## 0.3.0", the '
+            'version plugin declares',
+      ]);
+    });
+
+    test('a line added under the version the package declares passes, and '
+        'nothing is said of it', () async {
+      write({
+        ...held,
+        '0.3.0': ['- c', '- new'],
+      });
+      expect(await run(), 0);
+      expect(ofChangelogs(), isEmpty);
+    });
+
+    test('a line above every section, which is under no version, '
+        'fails', () async {
+      tree.write(place, _changelog(held).replaceFirst('\n\n', '\n\n- new\n\n'));
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        '$place:3: added above every section, and belongs under "## 0.3.0", '
+            'the version plugin declares',
+      ]);
+    });
+
+    test('a line moved word for word to an older section passes, and is '
+        'said', () async {
+      write({
+        ...held,
+        '0.2.0': ['- b', '- an'],
+        '0.1.0': ['- a'],
+      });
+      expect(await run(), 0);
+      expect(ofChangelogs(), [
+        '$place:10: moved word for word from under "## 0.1.0" to under '
+            '"## 0.2.0"',
+      ]);
+    });
+
+    test('a line copied to an older section, and one moved there with other '
+        'words, are new ones and fail', () async {
+      write({
+        ...held,
+        '0.2.0': ['- b', '- an'],
+      });
+      expect(await run(), 1);
+      expect(ofChangelogs(), [startsWith('$place:10: added under "## 0.2.0"')]);
+      write({
+        ...held,
+        '0.2.0': ['- b', '- another'],
+        '0.1.0': ['- a'],
+      });
+      expect(await run(), 1);
+      expect(ofChangelogs(), [startsWith('$place:10: added under "## 0.2.0"')]);
+    });
+
+    test('a line main holds under the version it declares fails when it is '
+        'moved to an older one, though it stands in the place of a line '
+        'there', () async {
+      final moved = [
+        '$place:9: moved from under "## 0.3.0" to under "## 0.2.0", and '
+            'belongs where it was: that is the version it was added in',
+      ];
+      write({
+        '0.3.0': ['- new'],
+        '0.2.0': ['- c'],
+        '0.1.0': ['- a', '- an'],
+      });
+      expect(await run(), 1);
+      expect(ofChangelogs(), moved);
+    });
+
+    test('a line is moved as much when git tells it by the heading that went '
+        'past it: back out of the version main declares it fails, and between '
+        'two older sections it is said', () async {
+      // Four lines go past a heading and the blank lines about it, which are
+      // three, so the shorter way to tell it is the heading's.
+      const many = ['- 1', '- 2', '- 3', '- 4'];
+      Future<int> moved(
+        Map<String, List<String>> from,
+        Map<String, List<String>> to,
+      ) async {
+        write(from);
+        tree.commit();
+        mainStandsAt('HEAD');
+        write(to);
+        final told = Process.runSync('git', [
+          'diff',
+          '--unified=0',
+        ], workingDirectory: tree.root.path);
+        expect('${told.stdout}', isNot(contains('- 1')));
+        return run();
+      }
+
+      expect(
+        await moved(
+          {
+            ...held,
+            '0.3.0': ['- c', ...many],
+          },
+          {
+            ...held,
+            '0.2.0': [...many, '- b'],
+          },
+        ),
+        1,
+      );
+      expect(ofChangelogs(), [
+        for (final line in [9, 10, 11, 12])
+          '$place:$line: moved from under "## 0.3.0" to under "## 0.2.0", and '
+              'belongs where it was: that is the version it was added in',
+      ]);
+      expect(
+        await moved(
+          {
+            ...held,
+            '0.1.0': [...many, '- a', '- an'],
+          },
+          {
+            ...held,
+            '0.2.0': ['- b', ...many],
+          },
+        ),
+        0,
+      );
+      expect(ofChangelogs(), [
+        for (final line in [10, 11, 12, 13])
+          '$place:$line: moved word for word from under "## 0.1.0" to under '
+              '"## 0.2.0"',
+      ]);
+    });
+
+    test('an older section whose heading names another version is no mended '
+        'one', () async {
+      write({
+        '0.3.0': ['- c'],
+        '0.2.0': ['- b'],
+        '0.1.1': ['- a', '- an'],
+      });
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        for (final line in [13, 14])
+          '$place:$line: moved word for word from under "## 0.1.0" to under '
+              '"## 0.1.1"',
+        startsWith('$place:11: added under "## 0.1.1"'),
+      ]);
+    });
+
+    test('a line written in the place of one of the same older section '
+        'passes, and is said', () async {
+      write({
+        ...held,
+        '0.1.0': ['- a, as it was', '- an'],
+      });
+      expect(await run(), 0);
+      expect(ofChangelogs(), [
+        '$place:13: written in the place of a line under "## 0.1.0"',
+      ]);
+    });
+
+    test('a new line beside a mended one of an older section fails: the '
+        'section gave up one line and holds two', () async {
+      write({
+        ...held,
+        '0.1.0': ['- a, as it was', '- new', '- an'],
+      });
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        startsWith('$place:13: added under "## 0.1.0"'),
+        startsWith('$place:14: added under "## 0.1.0"'),
+      ]);
+    });
+
+    test('a line taken out elsewhere in an older section leaves no room for a '
+        'new one, whatever context git is configured to give', () async {
+      const lines = ['- 1', '- 2', '- 3', '- 4'];
+      write({...held, '0.1.0': lines});
+      tree.commit();
+      mainStandsAt('HEAD');
+      write({
+        ...held,
+        '0.1.0': [...lines.skip(1), '- new'],
+      });
+      for (final setting in ['diff.context', 'diff.interHunkContext']) {
+        expect(await run(), 1, reason: 'before $setting');
+        expect(ofChangelogs(), [
+          startsWith('$place:16: added under "## 0.1.0"'),
+        ]);
+        tree.git(['config', setting, '9']);
+      }
+      expect(await run(), 1);
+    });
+
+    test('a new line where one was that moved to its right section '
+        'fails: the one that went leaves no room for it', () async {
+      // Back to the version declared, from an older section.
+      write({
+        '0.3.0': ['- c', '- an'],
+        '0.2.0': ['- b'],
+        '0.1.0': ['- a', '- new'],
+      });
+      expect(await run(), 1);
+      expect(ofChangelogs(), [startsWith('$place:15: added under "## 0.1.0"')]);
+      // On to the version a move raised the package to, from the one before.
+      write({
+        ...held,
+        '0.3.0': ['- c', '- moves', '- cc', '- ccc'],
+      });
+      tree.commit();
+      mainStandsAt('HEAD');
+      write({
+        '0.4.0': ['- d', '- moves'],
+        ...held,
+        '0.3.0': ['- c', '- new', '- cc', '- ccc'],
+      }, version: '0.4.0');
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        '$place:11: added under "## 0.3.0", and belongs under "## 0.4.0", the '
+            'version plugin declares',
+      ]);
+    });
+
+    test('a move of the pin passes with the section it adds, and a line the '
+        'same change added under the version before fails', () async {
+      write({
+        '0.4.0': ['- d'],
+        ...held,
+      }, version: '0.4.0');
+      expect(await run(), 0);
+      expect(ofChangelogs(), isEmpty);
+      write({
+        '0.4.0': ['- d'],
+        ...held,
+        '0.3.0': ['- c', '- new'],
+      }, version: '0.4.0');
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        '$place:10: added under "## 0.3.0", and belongs under "## 0.4.0", the '
+            'version plugin declares',
+      ]);
+    });
+
+    test('a change that raises the version twice adds a section of each, and '
+        'no section of a version before or after them', () async {
+      write({
+        '0.10.0': ['- e'],
+        '0.9.0': ['- d'],
+        ...held,
+      }, version: '0.10.0');
+      expect(await run(), 0);
+      expect(ofChangelogs(), isEmpty);
+      write({
+        '0.11.0': ['- f'],
+        '0.10.0': ['- e'],
+        ...held,
+        '0.2.5': ['- d'],
+        'Unreleased': ['- g'],
+      }, version: '0.10.0');
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        for (final (line, section) in [
+          (3, '0.11.0'),
+          (5, '0.11.0'),
+          (24, '0.2.5'),
+          (26, '0.2.5'),
+          (28, 'Unreleased'),
+          (30, 'Unreleased'),
+        ])
+          '$place:$line: added under "## $section", and belongs under '
+              '"## 0.10.0", the version plugin declares',
+      ]);
+    });
+
+    test('a line is found moved in a changelog checked out with the line '
+        'ends of Windows', () async {
+      tree
+        ..git(['config', 'core.autocrlf', 'true'])
+        ..write(
+          place,
+          _changelog({
+            ...held,
+            '0.2.0': ['- b', '- an'],
+            '0.1.0': ['- a'],
+          }).replaceAll('\n', '\r\n'),
+        );
+      expect(await run(), 0);
+      expect(ofChangelogs(), [startsWith('$place:10: moved word for word')]);
+    });
+
+    test('a byte that is no text leaves every line as it was', () async {
+      tree
+        ..writeBytes(place, [...utf8.encode(_changelog(held)), 0xff, 0x0a])
+        ..commit();
+      mainStandsAt('HEAD');
+      tree.writeBytes(place, [
+        ...utf8.encode(
+          _changelog({
+            ...held,
+            '0.2.0': ['- b', '- new'],
+          }),
+        ),
+        0xff,
+        0x0a,
+      ]);
+      expect(await run(), 1);
+      expect(ofChangelogs(), [startsWith('$place:10: added under "## 0.2.0"')]);
+    });
+
+    test('a changelog the change brings passes whole, and is said', () async {
+      write(held, package: 'packages/other', version: '0.2.0');
+      expect(await run(), 0);
+      expect(ofChangelogs(), [
+        'packages/other/$changelogFile: the change brings this changelog, so '
+            'every section is its own',
+      ]);
+    });
+
+    test('a changelog that was empty is read as any other', () async {
+      tree.write(place, '');
+      tree.commit();
+      mainStandsAt('HEAD');
+      write({
+        '0.2.0': ['- new'],
+      });
+      expect(await run(), 1);
+      expect(ofChangelogs(), hasLength(3));
+      expect(ofChangelogs().last, startsWith('$place:5: added under "## 0.2'));
+    });
+
+    test('a package that declares no version fails with a line added, which '
+        'can stand under none', () async {
+      write({
+        ...held,
+        '0.3.0': ['- c', '- new'],
+      });
+      tree.write('$_plugin/pubspec.yaml', 'name: plugin\nversion: 1.0\n');
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        '$place: plugin declares no version for a line of it to stand under',
+      ]);
+    });
+
+    test('nothing the machine\'s git, or the file\'s attributes, make of a '
+        'diff hides a line', () async {
+      for (final [name, value] in [
+        ['color.ui', 'always'],
+        ['diff.external', 'true'],
+        ['diff.words.textconv', 'true'],
+        ['diff.words.binary', 'true'],
+      ]) {
+        tree.git(['config', name, value]);
+      }
+      tree.write('.gitattributes', '*.md diff=words\n');
+      write({
+        ...held,
+        '0.2.0': ['- b', '- an', '- new'],
+        '0.1.0': ['- a'],
+      });
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        startsWith('$place:10: moved word for word'),
+        startsWith('$place:11: added under "## 0.2.0"'),
+      ]);
+    });
+
+    group('of main itself, where nothing is changed,', () {
+      test('its last commit is read against the one before it: an entry that '
+          'was right on its branch fails once a move of the pin was merged '
+          'before it', () async {
+        // The branch adds its entry while main declares what it does.
+        write({
+          ...held,
+          '0.3.0': ['- c', '- new'],
+        });
+        expect(await run(), 0);
+        // Main has moved on when the branch is merged into it.
+        write({
+          '0.4.0': ['- d'],
+          ...held,
+        }, version: '0.4.0');
+        tree.commit();
+        final before = commit();
+        write({
+          '0.4.0': ['- d'],
+          ...held,
+          '0.3.0': ['- c', '- new'],
+        }, version: '0.4.0');
+        tree.commit();
+        mainStandsAt('HEAD');
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            'gate: publish: HEAD is a commit of origin/main with no change '
+            'made since, so the changelogs are read for the lines it added to '
+            '$before, the commit before it',
+          ),
+        );
+        expect(ofChangelogs(), [
+          startsWith('$place:10: added under "## 0.3.0"'),
+        ]);
+        // A branch cut from it answers for its own lines alone.
+        tree.write('code.dart', '');
+        expect(await run(), 0);
+        expect(ofChangelogs(), isEmpty);
+      });
+
+      test('a merge of a branch is read as all that it brings', () async {
+        tree.git(['checkout', '--quiet', '-b', 'side']);
+        write({
+          ...held,
+          '0.2.0': ['- b', '- new'],
+        });
+        tree
+          ..commit()
+          ..write('more.txt', '')
+          ..commit()
+          ..git(['checkout', '--quiet', 'work'])
+          ..write('main.txt', '')
+          ..commit()
+          ..git([
+            for (final setting in ['name=gate', 'email=gate@example.com']) ...[
+              '-c',
+              'user.$setting',
+            ],
+            'merge',
+            '--quiet',
+            '--no-ff',
+            '--message',
+            'merge',
+            'side',
+          ]);
+        mainStandsAt('HEAD');
+        expect(await run(), 1);
+        expect(ofChangelogs(), [
+          startsWith('$place:10: added under "## 0.2.0"'),
+        ]);
+      });
+
+      test('its first commit has none before it, which is said', () async {
+        expect(await run(), 0);
+        expect(
+          said,
+          contains(
+            'gate: publish: HEAD is the first commit of origin/main, so it '
+            'added no line to a changelog that stood before it',
+          ),
+        );
+      });
+    });
+
+    group('and fails where git cannot say what that is:', () {
+      const untold =
+          'gate: publish: what this change adds to a changelog cannot be '
+          'told: ';
+
+      /// A clone of the tree that holds the newest commit of [branch] alone,
+      /// as a hosted run's checkout makes one unless it is asked for more.
+      Directory shallowClone(String branch) {
+        final clone = Directory.systemTemp.createTempSync('craft-gate-clone-');
+        addTearDown(() => clone.deleteSync(recursive: true));
+        tree.git([
+          'clone',
+          '--quiet',
+          '--depth',
+          '1',
+          '--branch',
+          branch,
+          '${tree.root.uri}',
+          clone.path,
+        ]);
+        return clone;
+      }
+
+      test('a clone that holds no main', () async {
+        tree.git(['update-ref', '-d', 'refs/remotes/origin/main']);
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            '${untold}this clone holds no origin/main to read it against: '
+            'git fetch origin main:refs/remotes/origin/main',
+          ),
+        );
+      });
+
+      test('a branch that shares no commit with main', () async {
+        tree
+          ..git(['checkout', '--quiet', '--orphan', 'alone'])
+          ..write('more.txt', '')
+          ..commit();
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            '${untold}HEAD and origin/main have no commit in common here',
+          ),
+        );
+      });
+
+      test('a clone of main that holds its newest commit alone', () async {
+        tree
+          ..git(['branch', '-M', 'main'])
+          ..write('more.txt', '')
+          ..commit();
+        expect(await run(root: shallowClone('main')), 1);
+        expect(
+          said,
+          contains(
+            '${untold}HEAD is a commit of origin/main, and the commit before '
+            'it is not here: this clone holds only the newest commits: git '
+            'fetch --unshallow',
+          ),
+        );
+      });
+
+      test('a clone of a branch that holds its newest commit and main\'s '
+          'alone', () async {
+        tree
+          ..git(['branch', 'main'])
+          ..write('more.txt', '')
+          ..commit();
+        final clone = shallowClone('work');
+        final fetched = Process.runSync('git', [
+          'fetch',
+          '--quiet',
+          '--depth',
+          '1',
+          'origin',
+          'main:refs/remotes/origin/main',
+        ], workingDirectory: clone.path);
+        expect(fetched.exitCode, 0, reason: '${fetched.stderr}');
+        expect(await run(root: clone), 1);
+        expect(
+          said,
+          contains(
+            '${untold}HEAD and origin/main have no commit in common here: this '
+            'clone holds only the newest commits: git fetch --unshallow',
+          ),
+        );
+      });
+    });
+  });
+}

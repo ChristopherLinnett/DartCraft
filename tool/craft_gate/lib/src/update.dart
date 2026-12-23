@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
+import 'changelog.dart';
 import 'copy.dart';
 import 'gate.dart';
 import 'generators.dart';
@@ -232,10 +233,6 @@ String? updateScriptProblem(Directory root) {
   return null;
 }
 
-/// The file a published package's changelog is, beside its manifest, where
-/// the move writes its entry.
-const changelogFile = 'CHANGELOG.md';
-
 /// The package manifest the version is raised in.
 const _manifest = Package.manifest;
 
@@ -291,21 +288,6 @@ void _writeWhole(File file, String text) {
   }
 }
 
-/// The changelog [text] with [entry], a section of its own form, before the
-/// section of the earliest release it names: the newest entry stands first.
-String changelogWith(String text, String entry) {
-  final first = RegExp(r'^## ', multiLine: true).firstMatch(text);
-  if (first == null) {
-    return '${text.trimRight()}\n\n$entry';
-  }
-  return '${text.substring(0, first.start)}$entry\n${text.substring(first.start)}';
-}
-
-/// The heading of the newest section of the changelog [text], or null when
-/// it has none.
-String? _newestHeading(String text) =>
-    RegExp(r'^## .*$', multiLine: true).firstMatch(text)?.group(0)?.trimRight();
-
 /// The pin [text], the words of a `parent.yaml`, gives, as the one reader of
 /// the pin reads it, or null when that reader refuses it: the file is read
 /// from a scratch folder of its own, since the reader reads a repository's.
@@ -328,17 +310,6 @@ Parent? _pinOfText(String text) {
   }
 }
 
-/// The `version` the package manifest [text] gives, or null.
-String? _versionIn(String text) {
-  try {
-    final Object? pubspec = loadYaml(text);
-    final Object? version = pubspec is YamlMap ? pubspec['version'] : null;
-    return version is String ? version : null;
-  } on YamlException {
-    return null;
-  }
-}
-
 /// What the last commit of the repository at [root] holds of what a move
 /// writes, as git gives it: its pin, and each of the [published] packages'
 /// version where its manifest gives one. Null where that commit holds no pin
@@ -357,7 +328,7 @@ Future<({Parent pin, Map<String, String?> versions})?> _committedIn(
     pin: pin,
     versions: {
       for (final package in published)
-        package.name: _versionIn(
+        package.name: versionIn(
           await committed(
                 '${p.relative(package.directory.path, from: root.path)}/$_manifest',
               ) ??
@@ -1841,9 +1812,9 @@ final class _Edits {
           edited = _withValue(edited, constraint, '^$coreRaised') ?? edited;
         }
       }
-      if (!finishing || _newestHeading(one.changelog) != '## $raised') {
+      if (!finishing || newestSection(one.changelog) != raised) {
         final entry =
-            '## $raised\n\n'
+            '${sectionHeading(raised)}\n\n'
             '- Built against CraftBridge `${to.shortCommit}`, moved from '
             '`${from.shortCommit}`. $surface\n';
         _writeWhole(one.changelogFile, changelogWith(one.changelog, entry));

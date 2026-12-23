@@ -1,4 +1,5 @@
 import 'allowances.dart';
+import 'changelog.dart';
 import 'copy.dart';
 import 'docs.dart';
 import 'gate.dart';
@@ -94,7 +95,8 @@ const allStages = [
   Stage(
     'publish',
     'pub.dev would take every published package as it stands, giving no hint '
-        '$gateFile does not name',
+        '$gateFile does not name, and every line a change adds to a changelog '
+        'stands under the version its package declares',
     _publish,
   ),
   Stage(
@@ -250,15 +252,19 @@ Future<bool> _test(Gate gate) async {
 /// the gate file names it, with its reason, and a name in the file that no
 /// live hint matches fails in turn, so the file cannot leave unread things
 /// lying in it.
+///
+/// Of a changelog the dry run asks only that it names the version pub.dev
+/// would show it beside, so that what stands there is of that version is held
+/// here first ([changelogsStand]), and a run names a fault of either.
 Future<bool> _publish(Gate gate) async {
   final published = gate.published;
   if (published.isEmpty) return true;
   final allowances = await allowancesFor(gate, 'publish');
   if (allowances == null) return false;
+  var passed = await changelogsStand(gate);
   final copy = await cleanCopy(gate, 'publish');
   if (copy == null) return false;
   try {
-    var passed = true;
     for (final package in published) {
       final folder = packageFolder(gate, copy, package);
       final resolved = await gate.shell.run(package.tool, [

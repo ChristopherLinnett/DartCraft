@@ -276,11 +276,7 @@ Future<List<String>> _swiftFilesOf(Gate gate, XcodeProject project) async {
   return [
     for (final file in filesOfKind(gate.root, listing, '.swift'))
       if (p.isWithin(project.folder.path, p.join(gate.root.path, file)))
-        p.posix.joinAll(
-          p.split(
-            p.relative(p.join(gate.root.path, file), from: project.folder.path),
-          ),
-        ),
+        pathFrom(project.folder, p.join(gate.root.path, file)),
   ];
 }
 

@@ -49,7 +49,7 @@ final class Package {
       pluginPlatforms: {
         if (plugin is YamlMap) ..._named(plugin['platforms']).keys,
       },
-      version: pubspec['version'] is String ? '${pubspec['version']}' : null,
+      version: _versionOf(pubspec),
     );
   }
 
@@ -106,6 +106,29 @@ final class Package {
   /// Whether it has tests to run.
   bool get hasTests => Directory(p.join(directory.path, 'test')).existsSync();
 }
+
+/// The `version` the package manifest [text] gives, read as [Package.read]
+/// reads the tree's own: for a manifest a commit holds. Null when it gives
+/// none, or is no manifest.
+String? versionIn(String text) {
+  try {
+    return _versionOf(loadYaml(text));
+  } on YamlException {
+    return null;
+  }
+}
+
+/// The version [pubspec], a manifest as `package:yaml` reads it, gives, or
+/// null. One YAML reads as a number (`1.0`) is no version of pub's.
+String? _versionOf(Object? pubspec) {
+  final Object? version = pubspec is YamlMap ? pubspec['version'] : null;
+  return version is String ? version : null;
+}
+
+/// [path] as the gate's lines and git name it: from the folder [root], its
+/// parts joined by `/` on every system.
+String pathFrom(Directory root, String path) =>
+    p.posix.joinAll(p.split(p.relative(path, from: root.path)));
 
 /// The files of the repository at [root] that a commit of its tree as it
 /// stands would hold: tracked and untracked alike, ignored ones left out. Git

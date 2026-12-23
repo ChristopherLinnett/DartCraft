@@ -92,14 +92,7 @@ final class Gate {
                 .statSync()
                 .modified
                 .isAfter(resolvedAt))
-          p.posix.joinAll(
-            p.split(
-              p.relative(
-                p.join(each.directory.path, Package.manifest),
-                from: root.path,
-              ),
-            ),
-          ),
+          pathFrom(root, p.join(each.directory.path, Package.manifest)),
     ];
     if (changed.isEmpty) return '';
     return ': the dependencies have not been resolved since '
