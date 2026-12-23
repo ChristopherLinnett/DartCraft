@@ -209,6 +209,18 @@ final class PlannedStep {
   final PlannedMethod method;
 }
 
+/// One alias of a word of an open enum: a second constant of the word's value.
+final class PlannedAlias {
+  /// An alias.
+  const PlannedAlias({required this.name, required this.word});
+
+  /// The constant's name.
+  final String name;
+
+  /// The alias, as the engine takes it.
+  final String word;
+}
+
 /// One word of an open enum.
 final class PlannedCase {
   /// A case.
@@ -216,6 +228,7 @@ final class PlannedCase {
     required this.name,
     required this.value,
     required this.doc,
+    required this.aliases,
   });
 
   /// The constant's name.
@@ -226,6 +239,9 @@ final class PlannedCase {
 
   /// Its documentation.
   final String doc;
+
+  /// The aliases that stand for it, in the model's order.
+  final List<PlannedAlias> aliases;
 }
 
 /// One open enum.
@@ -950,10 +966,8 @@ PlannedEnum _planEnum(
   EnumModel each,
   GenerationScope scope,
 ) {
-  _requireTypeName(
-    each.name,
-    'the enum of command `${each.command}` key `${each.key}`',
-  );
+  final String where = 'command `${each.command}` key `${each.key}`';
+  _requireTypeName(each.name, 'the enum of $where');
   final Map<String, String> taken = <String, String>{
     for (final String type in enumTypes)
       type: 'the type `$type` every enum type is written with',
@@ -961,20 +975,40 @@ PlannedEnum _planEnum(
       member: 'the member `$member` every enum type has',
     ..._objectMembers(scope),
   };
+  final Map<String, List<PlannedAlias>> aliases = <String, List<PlannedAlias>>{
+    for (final CaseModel one in each.cases) one.value: <PlannedAlias>[],
+  };
   final List<PlannedCase> cases = <PlannedCase>[];
   for (final CaseModel one in each.cases) {
-    _requireMemberName(
-      one.name,
-      'the value `${one.value}` of command `${each.command}` key `${each.key}`',
-    );
+    _requireMemberName(one.name, 'the value `${one.value}` of $where');
     final String name = escapeName(one.name);
+    _claim(taken, name, 'the value `${one.value}`', where: where);
+    cases.add(
+      PlannedCase(
+        name: name,
+        value: one.value,
+        doc: one.doc,
+        aliases: aliases[one.value]!,
+      ),
+    );
+  }
+  for (final AliasModel alias in each.aliases) {
+    final List<PlannedAlias>? ofWord = aliases[alias.of];
+    if (ofWord == null) {
+      throw Refusal(
+        '$where: the alias `${alias.name}` stands for `${alias.of}`, which is '
+        'no value of the key',
+      );
+    }
+    _requireMemberName(alias.name, 'an alias of `${alias.of}` of $where');
+    final String name = escapeName(alias.name);
     _claim(
       taken,
       name,
-      'the value `${one.value}`',
-      where: 'command `${each.command}` key `${each.key}`',
+      'the alias `${alias.name}` of `${alias.of}`',
+      where: where,
     );
-    cases.add(PlannedCase(name: name, value: one.value, doc: one.doc));
+    ofWord.add(PlannedAlias(name: name, word: alias.name));
   }
   return PlannedEnum(
     className: '${prefixOf(namespace.typeName)}${each.name}',

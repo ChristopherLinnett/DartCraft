@@ -1035,6 +1035,9 @@ final class CameraDollyMode implements JsonRepresentable {
   /// The value `toCameraPoi`.
   static const CameraDollyMode toCameraPoi = CameraDollyMode('toCameraPoi');
 
+  /// The alias `toCameraTarget` of the word `toCameraPoi`: the same value, sent as that word. A value made from the text of the alias, `CameraDollyMode('toCameraTarget')`, is sent as written and is not equal to this one.
+  static const CameraDollyMode toCameraTarget = toCameraPoi;
+
   @override
   String toJson() => word;
 
@@ -1068,6 +1071,9 @@ final class CameraOrbitMode implements JsonRepresentable {
     'aroundCameraPoi',
   );
 
+  /// The alias `aroundCameraTarget` of the word `aroundCameraPoi`: the same value, sent as that word. A value made from the text of the alias, `CameraOrbitMode('aroundCameraTarget')`, is sent as written and is not equal to this one.
+  static const CameraOrbitMode aroundCameraTarget = aroundCameraPoi;
+
   @override
   String toJson() => word;
 
@@ -1095,6 +1101,9 @@ final class CameraPanMode implements JsonRepresentable {
 
   /// The value `cameraPoi`.
   static const CameraPanMode cameraPoi = CameraPanMode('cameraPoi');
+
+  /// The alias `toCameraTarget` of the word `cameraPoi`: the same value, sent as that word. A value made from the text of the alias, `CameraPanMode('toCameraTarget')`, is sent as written and is not equal to this one.
+  static const CameraPanMode toCameraTarget = cameraPoi;
 
   @override
   String toJson() => word;

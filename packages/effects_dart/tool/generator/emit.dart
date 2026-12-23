@@ -405,6 +405,12 @@ List<String> _bullet(String label, String text) {
   ];
 }
 
+/// An open enum: a constant for each word with the word's aliases beside it,
+/// and the constructor that makes a value of any word.
+///
+/// An alias's constant is the value of the word it stands for, so naming it
+/// adds no second value to compare. The constructor keeps every text as it is
+/// given, an alias's too: the facade sends what an app wrote.
 Class _enum(FacadePlan plan, PlannedEnum each) => Class(
   (ClassBuilder c) => c
     ..name = each.className
@@ -433,18 +439,24 @@ Class _enum(FacadePlan plan, PlannedEnum each) => Class(
           ..type = _type('String')
           ..docs.addAll(docLines(plan.model.wordDoc)),
       ),
-      for (final PlannedCase one in each.cases)
-        Field(
-          (FieldBuilder f) => f
-            ..name = one.name
-            ..static = true
-            ..modifier = FieldModifier.constant
-            ..type = _type(each.className)
-            ..docs.addAll(docLines(one.doc))
-            ..assignment = refer(each.className)
-                .call(<Expression>[stringLiteral(one.value)])
-                .code,
+      for (final PlannedCase one in each.cases) ...<Field>[
+        _enumValue(
+          each,
+          one.name,
+          one.doc,
+          refer(each.className).call(<Expression>[stringLiteral(one.value)]),
         ),
+        for (final PlannedAlias alias in one.aliases)
+          _enumValue(
+            each,
+            alias.name,
+            'The alias `${alias.word}` of the word `${one.value}`: the same '
+            'value, sent as that word. A value made from the text of the '
+            "alias, `${each.className}('${alias.word}')`, is sent as written "
+            'and is not equal to this one.',
+            refer(one.name),
+          ),
+      ],
     ])
     ..methods.addAll(<Method>[
       Method(
@@ -489,6 +501,18 @@ Class _enum(FacadePlan plan, PlannedEnum each) => Class(
       ),
     ]),
 );
+
+/// A constant of the open enum [each], named [name] and documented by [doc].
+Field _enumValue(PlannedEnum each, String name, String doc, Expression value) =>
+    Field(
+      (FieldBuilder f) => f
+        ..name = name
+        ..static = true
+        ..modifier = FieldModifier.constant
+        ..type = _type(each.className)
+        ..docs.addAll(docLines(doc))
+        ..assignment = value.code,
+    );
 
 /// A class named [name] of string [constants], each its name, its value and
 /// its doc lines, then the list of them all, documented by [allDoc], then the

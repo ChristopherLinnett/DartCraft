@@ -382,13 +382,6 @@ Future<List<RunStep>> calls(EffectsEngine engine) async {
 }
 ''';
 
-/// The parent's facade model, as the built parent of the pin holds it.
-Map<String, Object?> parentModel() =>
-    jsonDecode(
-          File(p.join(builtParent().path, facadeModelFile)).readAsStringSync(),
-        )!
-        as Map<String, Object?>;
-
 /// The held sources that name a key in [renamed], by its class and constant, or that hand a
 /// facade's call or step the parameter that sends it, by the class and method that take it and the
 /// parameter's name; each with its lines.
