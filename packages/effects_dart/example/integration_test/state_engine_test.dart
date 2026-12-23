@@ -19,6 +19,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/core_transport.dart';
 import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/engine_platforms.dart';
+import 'package:effects_dart/src/generated/read_replies.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:effects_dart/src/state/reply_parsers.dart';
 import 'package:effects_dart/src/state/round_line.dart';
@@ -499,9 +500,9 @@ void main() {
               'the layer tree',
             );
             expect(
-              readLayerProperties(ReplyValue(EngineMethods.props, tree))
-                  .root
-                  .children,
+              readLayerProperties(
+                GetLayerReply(ReplyValue(EngineMethods.props, tree)),
+              ).root.children,
               isNotEmpty,
             );
           },
@@ -515,7 +516,9 @@ void main() {
               'the property read',
             );
             expect(
-              readProperty(ReplyValue(EngineMethods.get_, property)).value,
+              readProperty(
+                GetPropertyReply(ReplyValue(EngineMethods.get_, property)),
+              ).value,
               50,
             );
           },
