@@ -73,6 +73,10 @@ class _StageState extends State<_Stage> {
   /// Whether a step of the preview's making or sizing is on its way.
   bool _keeping = false;
 
+  /// The place the preview was last asked for, in seconds: by [_showAt], or by a play, whose clock
+  /// a pause leaves at the frame last drawn. `null` until it is asked for one.
+  double? _asked;
+
   /// Whether an edit of this pane's own is ending: the frame of the place its playhead comes to
   /// stand at is asked when the end lets it go, if it is to be asked at all, so the telling that
   /// the turn has been given back finds this pane nothing to ask for its own edit.
@@ -246,12 +250,23 @@ class _StageState extends State<_Stage> {
     _showAt(_document.playhead.value?.secondsOf(_comp) ?? 0);
   }
 
+  /// Whether the preview was last asked for the place where the playhead stands. The two are
+  /// compared in ticks, the whole numbers the engine holds a time in: a place worked out of where a
+  /// finger is may miss the playhead's own double by its last bit.
+  bool get _askedWhereThePlayheadStands => switch (_asked) {
+    final double asked =>
+      (asked * EngineTicks.perSecond).round() ==
+          (_document.playhead.value?.ticksOf(_comp) ?? 0),
+    null => false,
+  };
+
   /// Asks for the frame at [seconds]. The newest ask outranks every one before it at the preview,
   /// so an ask for a place the playhead has left is no frame the preview will end on, and nothing
   /// queues behind it.
   void _showAt(double seconds) {
     final PlaybackController? playback = _playback;
     if (playback == null) return;
+    _asked = seconds;
     unawaited(
       playback.seek(seconds).then<void>((_) {
         if (_fault != null && mounted) setState(() => _fault = null);
@@ -306,6 +321,7 @@ class _StageState extends State<_Stage> {
   void _onPlayTick() {
     final PlaybackController? playback = _playback;
     if (playback == null) return;
+    _asked = playback.playhead.value;
     _played?.gesture.update(playback.playhead.value);
     _redraw();
   }
@@ -341,14 +357,20 @@ class _StageState extends State<_Stage> {
   // ---- How an edit of the playhead ends.
 
   /// Ends [edit], a scrub or a play, once [after] has completed: the one place such an edit ends,
-  /// and the one place that asks what its end leaves the picture showing. An edit the engine
-  /// refused at its last write of the playhead asks here, once the slot is clear, for the frame
-  /// where the playhead has come to stand: that last place was never taken, and nothing else will
-  /// ask — the edit stood in the slot across every telling, and its own giving back tells nothing
-  /// — so the picture must not stand where the finger left it while the playhead stands where the
-  /// last write the engine took left it. An edit the engine took needs no asking here: the frame
-  /// at its settled place is the one its last place already stood for, and was asked when it was
-  /// put. An edit that is ending already, or has ended, is left to the end that has it.
+  /// and the one place that asks what its end leaves the picture showing. Once the slot is clear it
+  /// asks for the frame where the playhead has come to stand, since nothing else will: the edit
+  /// stood in the slot across every telling, and its own giving back tells nothing.
+  ///
+  /// An edit that was refused something always asks: a last write of the playhead that was never
+  /// taken leaves the playhead where the one before put it, and a play whose stop was refused may
+  /// be drawing still. One that was refused nothing asks when the playhead stands elsewhere than
+  /// the preview was last asked for: a finger's last place may lie between two frames, and the
+  /// engine puts the playhead on one. Where that is is the document's to say, so it is looked at
+  /// only once the end has completed, which waits for the document to have read it.
+  ///
+  /// An edit that is ending already, or has ended, is left to the end that has it. One dropped with
+  /// its pane has no preview left to ask: a pane put in its place asks for itself, as its own
+  /// preview is made and as the document reads where the edit left the playhead.
   Future<void> _settle(_PlayheadEdit? edit, {Future<Object?>? after}) async {
     bool refused = false;
     final Future<void>? ending = edit?.end(
@@ -364,7 +386,9 @@ class _StageState extends State<_Stage> {
     if (!mounted) return;
     if (identical(_scrub, edit)) _scrub = null;
     if (identical(_played, edit)) _played = null;
-    if (refused) _showWhereThePlayheadStands();
+    if (refused || !_askedWhereThePlayheadStands) {
+      _showWhereThePlayheadStands();
+    }
     _redraw();
   }
 

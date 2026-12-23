@@ -15,6 +15,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:effects_dart/src/core_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'engine_frames.dart';
 import 'recorded_engine.dart';
 import 'reply_changes.dart';
 import 'sent_params.dart';
@@ -204,9 +205,10 @@ final class PreviewRig {
 
   /// A call of the engine's door: the typed commands the panes make. Each is answered with
   /// nothing, and what it changes is remembered, so the next round tells what the engine would
-  /// hold: `time.set` moves the playhead and makes no step of the history, as the engine makes
-  /// none; a project's opening, saving, and the formats read of the export pane change nothing;
-  /// every other command is a write, and a step unless the engine [folds] it into the step before.
+  /// hold: `time.set` moves the playhead, to a frame as the engine does, and makes no step of the
+  /// history, as the engine makes none; a project's opening, saving, and the formats read of the
+  /// export pane change nothing; every other command is a write, and a step unless the engine
+  /// [folds] it into the step before.
   Future<String> _command(RequestCall call) async {
     // The door's calls cross as one `exec` request whose parameters name the command.
     final Map<String, Object?> whole =
@@ -221,7 +223,11 @@ final class PreviewRig {
           refuseTime = null;
           throw refusal;
         }
-        playhead = (arguments[TimeSetKeys.time]! as num).toDouble();
+        playhead = playheadPutAt(
+          (arguments[TimeSetKeys.time]! as num).toDouble(),
+          frameRate: frameRate,
+          duration: duration,
+        );
       case EngineCommandIds.fileOpen ||
           EngineCommandIds.fileSaveAs ||
           EngineCommandIds.fileNewProject ||

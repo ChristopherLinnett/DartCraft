@@ -14,6 +14,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../test/support/engine_frames.dart';
 import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_refusals.dart' show recordedRefusal;
 import 'stand_in_engine.dart';
@@ -615,7 +616,7 @@ final class FakeComposition {
         },
   ];
 
-  double _frame(double seconds) => (seconds * frameRate).round() / frameRate;
+  double _frame(double seconds) => nearestFrame(seconds, frameRate: frameRate);
 
   _Answer _timing(_Held held, SentParams arguments) {
     double? seconds(Object? given) => (given as num?)?.toDouble();
@@ -718,8 +719,10 @@ final class FakeComposition {
         '`timecode`',
       ),
     };
-    final double seconds = _frame(
-      time.toDouble().clamp(0, held.duration - 1 / held.frameRate).toDouble(),
+    final double seconds = playheadPutAt(
+      time.toDouble(),
+      frameRate: held.frameRate,
+      duration: held.duration,
     );
     return (
       said: <String, Object?>{'time': seconds},
