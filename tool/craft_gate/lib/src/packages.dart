@@ -6,6 +6,7 @@ import 'package:package_config/package_config.dart'
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import 'parent.dart';
 import 'shell.dart';
 
 /// One Dart package of the repository under the gate.
@@ -49,7 +50,7 @@ final class Package {
       pluginPlatforms: {
         if (plugin is YamlMap) ..._named(plugin['platforms']).keys,
       },
-      version: pubspec['version'] is String ? '${pubspec['version']}' : null,
+      version: _versionOf(pubspec),
     );
   }
 
@@ -107,6 +108,29 @@ final class Package {
   bool get hasTests => Directory(p.join(directory.path, 'test')).existsSync();
 }
 
+/// The `version` the package manifest [text] gives, read as [Package.read]
+/// reads the tree's own: for a manifest a commit holds. Null when it gives
+/// none, or is no manifest.
+String? versionIn(String text) {
+  try {
+    return _versionOf(loadYaml(text));
+  } on YamlException {
+    return null;
+  }
+}
+
+/// The version [pubspec], a manifest as `package:yaml` reads it, gives, or
+/// null. One YAML reads as a number (`1.0`) is no version of pub's.
+String? _versionOf(Object? pubspec) {
+  final Object? version = pubspec is YamlMap ? pubspec['version'] : null;
+  return version is String ? version : null;
+}
+
+/// [path] as the gate's lines and git name it: from the folder [root], its
+/// parts joined by `/` on every system.
+String pathFrom(Directory root, String path) =>
+    p.posix.joinAll(p.split(p.relative(path, from: root.path)));
+
 /// The files of the repository at [root] that a commit of its tree as it
 /// stands would hold: tracked and untracked alike, ignored ones left out. Git
 /// answers, so the ignore rules are read by the tool that owns them.
@@ -125,30 +149,48 @@ Future<List<String>> filesOf(Directory root, Shell shell) async {
     '-z',
   ], directory: root);
   if (listing == null) {
-    throw StateError('${root.path} is no git repository');
+    throw StateError(
+      'git lists no file of ${root.path}: it is no git repository, or one git '
+      'cannot read',
+    );
   }
   return [
     for (final file in listing.split('\x00'))
-      if (file.isNotEmpty && _isHeld(p.join(root.path, file))) file,
+      if (file.isNotEmpty && isHeld(root, file)) file,
   ]..sort();
 }
 
-/// Whether the disk holds a file or a symbolic link at [path], which is what
-/// a commit can hold there. Git still lists a tracked file that was deleted
-/// and not yet committed, and lists a repository nested in the tree as its
-/// folder: neither is a file of this tree. The path itself is asked, never
-/// what a link at it leads to.
-bool _isHeld(String path) =>
-    switch (FileSystemEntity.typeSync(path, followLinks: false)) {
-      FileSystemEntityType.file || FileSystemEntityType.link => true,
-      _ => false,
-    };
+/// Whether the disk holds a file or a symbolic link at [path], a path from the
+/// repository's [root], which is what a commit can hold there. Git still lists
+/// a tracked file that was deleted and not yet committed, and lists a
+/// repository nested in the tree as its folder: neither is a file of this
+/// tree. The path itself is asked, never what a link at it leads to.
+bool isHeld(Directory root, String path) => switch (FileSystemEntity.typeSync(
+  p.join(root.path, path),
+  followLinks: false,
+)) {
+  FileSystemEntityType.file || FileSystemEntityType.link => true,
+  _ => false,
+};
 
 /// Whether [path], a path from the repository's [root], is a symbolic link:
 /// the one question every reader of a listed path asks before it reads, and
 /// every rule about a place asks of the way to it.
 bool isLink(Directory root, String path) =>
     FileSystemEntity.isLinkSync(p.join(root.path, path));
+
+/// The first symbolic link on the way to [path], a path from the repository's
+/// [root] in its normal spelling: a folder it lies in or [path] itself, or
+/// null where there is none. Git holds nothing beyond a link, so what is read
+/// or written at a path that has one is no file of the repository by that name.
+String? linkOnTheWay(Directory root, String path) {
+  final words = p.posix.split(path);
+  for (var depth = 1; depth <= words.length; depth++) {
+    final way = p.posix.joinAll(words.take(depth));
+    if (isLink(root, way)) return way;
+  }
+  return null;
+}
 
 /// The files of [listing], paths from the repository's [root] as [filesOf]
 /// answers them, that a tool of one language is handed: those that end in
@@ -309,3 +351,89 @@ Future<({Directory? folder, String? problem})> resolvedFolderOf(
 /// `p.dirname` writes it: none for the root itself, which it writes `.`, so
 /// the root's own package comes before one a single folder down.
 int _depth(String folder) => folder == '.' ? 0 : p.split(folder).length;
+
+/// What git prints for [arguments] in the repository at [root], a question it
+/// answers in every repository it can read. Where it gives no answer this fails
+/// as [GitUntold], naming the question.
+///
+/// Nothing printed is an answer. So whether something is there is asked of what
+/// would name it, a commit for its parent or a listing for a file ([gitHolds]),
+/// and a git that cannot read a thing is never taken for one that has none.
+Future<String> gitRead(
+  Directory root,
+  Shell shell,
+  List<String> arguments,
+) async {
+  final answer = await shell.read('git', arguments, directory: root);
+  if (answer == null) {
+    throw GitUntold('git ${arguments.join(' ')} did not answer');
+  }
+  return answer;
+}
+
+/// The id [ref], HEAD or a ref by its full name, stands for in the repository at
+/// [root], whether or not git can read what it names. Null where git holds no
+/// such ref, which for HEAD is a branch with no commit yet. Fails as
+/// [GitUntold] where it holds one it cannot read.
+///
+/// Git resolves a ref that is damaged no more than one that is not there, as a
+/// machine that goes down while git writes a branch leaves it, and exits with
+/// the same code. So the null is given only once the ref itself was asked
+/// after: for HEAD that is the branch it names, and the one answer of git's
+/// that a ref is missing, and nothing worse, is `show-ref --exists` ending
+/// with [_refIsMissing].
+Future<String?> gitId(Directory root, Shell shell, String ref) async {
+  final id = await shell.read('git', [
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    ref,
+  ], directory: root);
+  if (id != null) return id.trim();
+  final asked = ref == 'HEAD'
+      ? (await gitRead(root, shell, ['symbolic-ref', ref])).trim()
+      : ref;
+  final looked = await shell.capture('git', [
+    'show-ref',
+    '--exists',
+    asked,
+  ], directory: root);
+  if (looked.exitCode == _refIsMissing) return null;
+  throw GitUntold(
+    'git cannot read $asked, and does not say that there is none',
+  );
+}
+
+/// What `git show-ref --exists` ends with for a ref that is not there: a ref it
+/// could not look up ends it with another code, and so does an option an older
+/// git does not know.
+const _refIsMissing = 2;
+
+/// Whether [commit] of the repository at [root] holds a file at [path], as its
+/// own folders list it. Fails as [GitUntold] where a folder on the way cannot be
+/// read, and where they list something else there, as a link, since git cannot
+/// answer for the file then.
+Future<bool> gitHolds(
+  Directory root,
+  Shell shell,
+  String commit,
+  String path,
+) async {
+  final entry = await gitRead(root, shell, ['ls-tree', commit, '--', path]);
+  if (entry.isEmpty) return false;
+  // The mode git lists first, which for a file begins so whether or not it is
+  // executable.
+  if (entry.startsWith('100')) return true;
+  throw GitUntold(
+    '${shortCommitOf(commit)} holds something else than a file at $path',
+  );
+}
+
+/// Git gave no answer that tells what a repository holds.
+final class GitUntold implements Exception {
+  /// Git gave none for the reason [why].
+  GitUntold(this.why);
+
+  /// Why, with what mends it where something does.
+  final String why;
+}

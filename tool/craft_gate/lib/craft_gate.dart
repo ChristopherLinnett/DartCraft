@@ -3,6 +3,7 @@
 library;
 
 export 'src/allowances.dart';
+export 'src/changelog.dart';
 export 'src/doctor.dart';
 export 'src/gate.dart';
 export 'src/gate_file.dart';

@@ -50,7 +50,12 @@ jobs:
     # job passed 20 before its last stages ran), so a stage that hangs still ends the job, and the suite can grow.
     timeout-minutes: 45
     steps:
+      # Every commit of every branch, where the action would fetch the one it checks out alone: the `publish` stage
+      # reads the changelogs against the commit before main's last, or against main on a run of another branch, and
+      # fails where the clone does not hold it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/gate-toolchain
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}

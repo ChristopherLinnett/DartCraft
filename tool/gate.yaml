@@ -19,7 +19,8 @@
 # manifest gives, so the gate stops allowing the point by itself once that is
 # published, and the release that publishes it edits nothing here. Every
 # allowance of effects_dart below is removed by one release: the publication
-# of dart_craft 0.9.0, the version effects_dart 0.9.0 takes.
+# of the version of dart_craft that effects_dart's manifest takes; each move
+# of the pin brings them back until the version it raises is published.
 pana:
   dart_craft: []
   effects_dart:

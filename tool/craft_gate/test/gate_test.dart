@@ -567,7 +567,8 @@ void main() {
       expect(said, [
         'gate: stopped: ending the tool that is running.',
         'gate: stopped: the step at work then threw: Bad state: '
-            '${root.path} is no git repository',
+            'git lists no file of ${root.path}: it is no git repository, or one '
+            'git cannot read',
       ]);
     });
 

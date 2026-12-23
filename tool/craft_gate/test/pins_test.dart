@@ -333,6 +333,16 @@ void main() {
       ]);
     });
 
+    test('a pin that is not UTF-8 is refused, never a crash', () async {
+      File(pinPath())
+          .writeAsBytesSync([...'${parentYaml()}# caf'.codeUnits, 0xe9, 0x0a]);
+      expect(await runPins(), isFalse);
+      expect(
+        said.single,
+        startsWith('gate: pins: ${pinPath()} cannot be read: '),
+      );
+    });
+
     test('a pin YAML cannot parse is refused, never a crash', () async {
       write(parentFile, parentYaml(version: '[0.1.0'));
       expect(await runPins(), isFalse);

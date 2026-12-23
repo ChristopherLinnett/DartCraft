@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
+import 'changelog.dart';
 import 'copy.dart';
 import 'gate.dart';
 import 'generators.dart';
@@ -232,10 +233,6 @@ String? updateScriptProblem(Directory root) {
   return null;
 }
 
-/// The file a published package's changelog is, beside its manifest, where
-/// the move writes its entry.
-const changelogFile = 'CHANGELOG.md';
-
 /// The package manifest the version is raised in.
 const _manifest = Package.manifest;
 
@@ -291,75 +288,50 @@ void _writeWhole(File file, String text) {
   }
 }
 
-/// The changelog [text] with [entry], a section of its own form, before the
-/// section of the earliest release it names: the newest entry stands first.
-String changelogWith(String text, String entry) {
-  final first = RegExp(r'^## ', multiLine: true).firstMatch(text);
-  if (first == null) {
-    return '${text.trimRight()}\n\n$entry';
-  }
-  return '${text.substring(0, first.start)}$entry\n${text.substring(first.start)}';
-}
-
-/// The heading of the newest section of the changelog [text], or null when
-/// it has none.
-String? _newestHeading(String text) =>
-    RegExp(r'^## .*$', multiLine: true).firstMatch(text)?.group(0)?.trimRight();
-
-/// The pin [text], the words of a `parent.yaml`, gives, as the one reader of
-/// the pin reads it, or null when that reader refuses it: the file is read
-/// from a scratch folder of its own, since the reader reads a repository's.
+/// The pin [text] gives, a `parent.yaml` as the command is about to write it, or
+/// null where the one reader of the pin refuses it.
 Parent? _pinOfText(String text) {
-  final Directory check;
   try {
-    check = Directory.systemTemp.createTempSync('craft-gate-pin-');
-  } on FileSystemException {
-    return null;
-  }
-  try {
-    File(p.join(check.path, parentFile)).writeAsStringSync(text);
-    return Parent.read(check);
+    return Parent.parse(text, file: File(parentFile));
   } on PinRefusal {
     return null;
-  } on FileSystemException {
-    return null;
-  } finally {
-    check.deleteSync(recursive: true);
   }
 }
 
-/// The `version` the package manifest [text] gives, or null.
-String? _versionIn(String text) {
-  try {
-    final Object? pubspec = loadYaml(text);
-    final Object? version = pubspec is YamlMap ? pubspec['version'] : null;
-    return version is String ? version : null;
-  } on YamlException {
-    return null;
-  }
+/// What the last commit of the repository at [root] holds at [file], a path from
+/// there, or null where it holds no such file, as a repository with no commit
+/// yet holds none. Fails as [GitUntold] where git cannot say, and where it
+/// holds the file and git cannot read it.
+Future<String?> _committedText(Directory root, Shell shell, String file) async {
+  if (await gitId(root, shell, 'HEAD') == null) return null;
+  if (!await gitHolds(root, shell, 'HEAD', file)) return null;
+  return gitRead(root, shell, ['show', 'HEAD:./$file']);
 }
 
 /// What the last commit of the repository at [root] holds of what a move
 /// writes, as git gives it: its pin, and each of the [published] packages'
-/// version where its manifest gives one. Null where that commit holds no pin
-/// the reader takes, as a repository with no commit yet holds none.
+/// version where its manifest gives one. Null where that commit holds no
+/// `parent.yaml` at all. Fails as [_committedText] does, and as a [PinRefusal]
+/// where the reader of the pin refuses the one it holds: neither is ever taken
+/// for a pin or a version that is not there, which would raise a version a move
+/// has already raised.
 Future<({Parent pin, Map<String, String?> versions})?> _committedIn(
   Directory root,
   Shell shell,
   List<Package> published,
 ) async {
-  Future<String?> committed(String file) =>
-      shell.read('git', ['show', 'HEAD:./$file'], directory: root);
-  final text = await committed(parentFile);
-  final pin = text == null ? null : _pinOfText(text);
-  if (pin == null) return null;
+  final text = await _committedText(root, shell, parentFile);
+  if (text == null) return null;
   return (
-    pin: pin,
+    // By its path in the repository: the file of the tree is another text.
+    pin: Parent.parse(text, file: File(parentFile)),
     versions: {
       for (final package in published)
-        package.name: _versionIn(
-          await committed(
-                '${p.relative(package.directory.path, from: root.path)}/$_manifest',
+        package.name: versionIn(
+          await _committedText(
+                root,
+                shell,
+                pathFrom(root, p.join(package.directory.path, _manifest)),
               ) ??
               '',
         ),
@@ -597,7 +569,22 @@ Future<int> runUpdate(
   // A pin the last commit does not hold is a move that stands in the tree
   // uncommitted. The version is the last file a move edits, so one that is
   // still the last commit's is a move that stopped before its end.
-  final committed = await _committedIn(root, shell, published);
+  final ({Parent pin, Map<String, String?> versions})? committed;
+  try {
+    committed = await _committedIn(root, shell, published);
+  } on GitUntold catch (untold) {
+    say(
+      'update: what the last commit holds cannot be told: ${untold.why}: '
+      'nothing changed.',
+    );
+    return 1;
+  } on PinRefusal catch (refusal) {
+    say(
+      'update: the last commit holds a pin its reader refuses, so commit the '
+      'change that mends it first: ${refusal.message}: nothing changed.',
+    );
+    return 1;
+  }
   final Parent? standing =
       committed != null && committed.pin.commit != pin.commit
       ? committed.pin
@@ -968,9 +955,15 @@ Future<int> runUpdate(
   // the last commit's is the one the move started from: every `dart run` of
   // a generator resolves an edited manifest before this line, so the lock
   // read just before the resolution above may already hold the new version.
-  final pigeonBefore = _lockPigeon(
-    await shell.read('git', ['show', 'HEAD:./$_lockFile'], directory: root),
-  );
+  String? pigeonBefore;
+  try {
+    pigeonBefore = _lockPigeon(await _committedText(root, shell, _lockFile));
+  } on GitUntold catch (untold) {
+    say(
+      'update: whether this move takes another pigeon cannot be told, so the '
+      'Swift 5 line was not tried: ${untold.why}.',
+    );
+  }
   final pigeonAfter = _lockPigeon(
     _textOrNull(File(p.join(root.path, _lockFile))),
   );
@@ -1841,9 +1834,9 @@ final class _Edits {
           edited = _withValue(edited, constraint, '^$coreRaised') ?? edited;
         }
       }
-      if (!finishing || _newestHeading(one.changelog) != '## $raised') {
+      if (!finishing || newestSection(one.changelog) != raised) {
         final entry =
-            '## $raised\n\n'
+            '${sectionHeading(raised)}\n\n'
             '- Built against CraftBridge `${to.shortCommit}`, moved from '
             '`${from.shortCommit}`. $surface\n';
         _writeWhole(one.changelogFile, changelogWith(one.changelog, entry));

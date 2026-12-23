@@ -1683,6 +1683,31 @@ void main() {
       );
     });
 
+    test(
+      'says that no lock can be told to have moved where git cannot read the '
+      'last commit, and nothing of it where there is no commit yet',
+      () async {
+        await written();
+        repo
+          ..write('.gitignore', '.dart_tool/\n')
+          ..write('pubspec.yaml', pubspecText)
+          ..write('pubspec.lock', lockText)
+          ..commit()
+          ..lose('HEAD');
+        final said = <String>[];
+        await stage(said);
+        expect(
+          said.first,
+          'gate: whether a lock differs from the last commit cannot be told: git '
+          'diff --name-only HEAD -- :(glob)**/pubspec.lock did not answer',
+        );
+        repo.git(['symbolic-ref', 'HEAD', 'refs/heads/new']);
+        said.clear();
+        await stage(said);
+        expect(said.first, startsWith('gate: generated: '));
+      },
+    );
+
     test('names a lock that moved in a folder below the root, by its path, '
         'and no lock that stands as it was committed', () async {
       await written();

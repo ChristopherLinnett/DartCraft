@@ -779,22 +779,6 @@ void main() {
     }
   });
 
-  group('changelogWith', () {
-    test('puts the entry before the newest release', () {
-      expect(
-        changelogWith('# Changelog\n\n## 0.1.0\n\n- a\n', '## 0.2.0\n\n- b\n'),
-        '# Changelog\n\n## 0.2.0\n\n- b\n\n## 0.1.0\n\n- a\n',
-      );
-    });
-
-    test('appends to a changelog with no release yet', () {
-      expect(
-        changelogWith('# Changelog\n', '## 0.2.0\n\n- b\n'),
-        '# Changelog\n\n## 0.2.0\n\n- b\n',
-      );
-    });
-  });
-
   group('the command line', () {
     final some = 'abcdef0123456789abcdef0123456789abcdef01';
     for (final (arguments, line) in [
@@ -961,6 +945,29 @@ void main() {
         0,
       );
       expect(Parent.read(world.repo.root).release?.maven, 'central');
+    });
+
+    test('refuses a place that the reader of the pin could not read back, '
+        'writing nothing', () async {
+      core();
+      final before = world.tree;
+      expect(
+        await world.update([
+          '--release',
+          '0.1.0',
+          '--maven',
+          // YAML takes a word that ends in a colon for a key.
+          '$_standInMaven:',
+          '--swift',
+          _standInSwift,
+        ]),
+        1,
+      );
+      expect(world.said, [
+        'update: ${path(parentFile)} could not be edited to name the release: '
+            'it is not written.',
+      ]);
+      expect(world.tree, before);
     });
 
     for (final (option, value, line) in [
@@ -1817,6 +1824,23 @@ void main() {
       },
     );
 
+    test('a lock file of the last commit that git holds and cannot read is '
+        'said, and fails no move', () async {
+      world = made = _World(swift: true, pigeonBefore: '30.0.4');
+      world.pigeonVersion = '31.0.0';
+      world.repo.lose('HEAD:pubspec.lock');
+      expect(await world.update([world.next], operatingSystem: 'macos'), 0);
+      expect(world.swiftTries, isEmpty);
+      expect(
+        world.said,
+        contains(
+          'update: whether this move takes another pigeon cannot be told, so '
+          'the Swift 5 line was not tried: git show HEAD:./pubspec.lock did not '
+          'answer.',
+        ),
+      );
+    });
+
     test('the build that fails without the line says the line stays', () async {
       world = made = _World(swift: true, pigeonBefore: '30.0.4');
       world.pigeonVersion = '31.0.0';
@@ -2403,6 +2427,149 @@ void main() {
       });
     });
 
+    group(
+      'a repository whose last commit holds no pin, which git can tell,',
+      () {
+        Future<void> moves() async {
+          final before = world.tree;
+          expect(
+            await world.update([world.next]),
+            0,
+            reason: world.said.join('\n'),
+          );
+          expect(world.said.last, 'update: moved to ${world.next}.');
+          expect(_changed(before, world.tree), {
+            parentFile,
+            'lib/generated/pin.dart',
+            'pubspec.yaml',
+            'CHANGELOG.md',
+          });
+          expect(world.tree['CHANGELOG.md'], _movedChangelog(world));
+        }
+
+        test('since there is no commit yet, moves as any other', () async {
+          world.repo.git(['update-ref', '-d', 'HEAD']);
+          await moves();
+        });
+
+        test(
+          'but a link at its place, is refused: git cannot answer for the pin '
+          'of that commit',
+          () async {
+            final pin = world.repo.textOf(parentFile);
+            world.repo
+              ..write('pin.yaml', pin)
+              ..remove(parentFile)
+              ..link(parentFile, 'pin.yaml')
+              ..commit()
+              ..remove(parentFile)
+              ..write(parentFile, pin);
+            final before = world.tree;
+            expect(
+              await world.update([world.next]),
+              1,
+              reason: world.said.join('\n'),
+            );
+            expect(
+              world.said.last,
+              'update: what the last commit holds cannot be told: HEAD holds '
+              'something else than a file at parent.yaml: nothing changed.',
+            );
+            expect(world.tree, before);
+          },
+        );
+
+        test('since the pin is new in the tree, moves as any other', () async {
+          world.repo
+            ..git(['rm', '--quiet', '--cached', parentFile])
+            ..gitAsGate(['commit', '--quiet', '--message', 'no pin']);
+          await moves();
+        });
+      },
+    );
+
+    group('a last commit whose pin git reads and the pin reader refuses,', () {
+      // The tree is mended and not committed, so the last commit still holds
+      // a pin no move can be read against.
+      void brokenThenMended(String Function(String sound) broken) {
+        final sound = world.repo.textOf(parentFile);
+        world.repo
+          ..write(parentFile, broken(sound))
+          ..commit()
+          ..write(parentFile, sound);
+      }
+
+      String noCommit(String sound) =>
+          sound.replaceFirst(world.old, 'not-a-commit');
+
+      Future<void> refuses(String why) async {
+        final before = world.tree;
+        expect(
+          await world.update([world.next]),
+          1,
+          reason: world.said.join('\n'),
+        );
+        expect(
+          world.said.last,
+          'update: the last commit holds a pin its reader refuses, so commit '
+          'the change that mends it first: $why: nothing changed.',
+        );
+        expect(world.tree, before);
+      }
+
+      test(
+        'since its commit is none, is refused until its mend is committed',
+        () async {
+          brokenThenMended(noCommit);
+          await refuses(
+            'parent.yaml: craftbridge/commit must be $commitForm: '
+            'not-a-commit',
+          );
+        },
+      );
+
+      test('since a conflict was committed in it, is refused by the name the '
+          'file has in the repository', () async {
+        brokenThenMended(
+          (sound) => '<<<<<<< ours\n$sound=======\n$sound>>>>>>> theirs\n',
+        );
+        await refuses("parent.yaml does not parse: Expected ':'.");
+      });
+
+      test('moves once its mend is committed, and raises once', () async {
+        brokenThenMended(noCommit);
+        world.repo.commit();
+        world.built(world.later);
+        expect(
+          await world.update([world.next]),
+          0,
+          reason: world.said.join('\n'),
+        );
+        expect(world.tree['CHANGELOG.md'], _movedChangelog(world));
+        final moved = world.tree;
+        expect(await world.update([world.later]), 1);
+        expect(world.said.last, _standingRefusal(world, world.next));
+        expect(world.tree, moved);
+      });
+    });
+
+    test('a sound pin of the last commit is read as one on a machine that can '
+        'make no scratch folder', () async {
+      expect(
+        await IOOverrides.runZoned(
+          () => world.update([world.old]),
+          getSystemTempDirectory: () =>
+              Directory(p.join(world.repo.root.path, 'none')),
+        ),
+        0,
+        reason: world.said.join('\n'),
+      );
+      expect(
+        world.said.last,
+        'update: ${world.old} is the pin already: nothing changed.',
+      );
+    });
+
     group('a move that stands uncommitted', () {
       test('whose every step stood is the pin already to a run on it, which '
           'weighs the generated files, writes none, and names the gate a move '
@@ -2476,6 +2643,99 @@ void main() {
           'pub get',
           'gate: pin=true changelog=true version=true',
         ]);
+      });
+
+      test('that stands finished with its manifest held by the last commit '
+          'but unreadable is refused, not raised again beside the entry it '
+          'already wrote', () async {
+        expect(await world.update([world.next]), 0);
+        // One step of the move does not stand: the generated file went back.
+        world.repo.write(
+          'lib/generated/pin.dart',
+          '// @generated by pin-text: do not edit by hand.\n${world.old}\n',
+        );
+        // The listing of the last commit holds the manifest, as it does every
+        // file the move edited; the clone cannot read that one.
+        world.repo.lose('HEAD:pubspec.yaml');
+        final before = world.tree;
+        world.events.clear();
+        expect(
+          await world.update([world.next]),
+          1,
+          reason: world.said.join('\n'),
+        );
+        expect(
+          world.said.last,
+          'update: what the last commit holds cannot be told: git show '
+          'HEAD:./pubspec.yaml did not answer: nothing changed.',
+        );
+        expect(world.tree, before);
+        // Refused before anything was weighed, built or written.
+        expect(world.events, isEmpty);
+      });
+
+      test(
+        'that stands finished with its pin file held by the last commit '
+        'but unreadable is refused, not told the pin is the one already',
+        () async {
+          expect(await world.update([world.next]), 0);
+          world.repo.lose('HEAD:$parentFile');
+          final before = world.tree;
+          expect(
+            await world.update([world.next]),
+            1,
+            reason: world.said.join('\n'),
+          );
+          expect(
+            world.said.last,
+            'update: what the last commit holds cannot be told: git show '
+            'HEAD:./parent.yaml did not answer: nothing changed.',
+          );
+          expect(world.tree, before);
+        },
+      );
+
+      test('over a last commit that is lost itself is refused, not taken for '
+          'one in a repository with no commit yet', () async {
+        expect(await world.update([world.next]), 0);
+        world.repo.lose('HEAD');
+        final before = world.tree;
+        expect(
+          await world.update([world.next]),
+          1,
+          reason: world.said.join('\n'),
+        );
+        expect(
+          world.said.last,
+          'update: what the last commit holds cannot be told: git ls-tree HEAD '
+          '-- parent.yaml did not answer: nothing changed.',
+        );
+        expect(world.tree, before);
+      });
+
+      test('on a branch that git holds and cannot read is refused, not taken '
+          'for one in a repository with no commit yet, whatever commit the run '
+          'names', () async {
+        expect(await world.update([world.next]), 0);
+        world.built(world.later);
+        final branch = world.repo.branchFile;
+        for (final damaged in ['', 'no commit']) {
+          world.repo.write(branch, damaged);
+          final before = world.tree;
+          for (final named in [world.next, world.later]) {
+            expect(
+              await world.update([named]),
+              1,
+              reason: world.said.join('\n'),
+            );
+            expect(
+              world.said.last,
+              'update: what the last commit holds cannot be told: git '
+              'symbolic-ref HEAD did not answer: nothing changed.',
+            );
+            expect(world.tree, before);
+          }
+        }
       });
 
       test('refuses a second move, by name, until it is committed', () async {

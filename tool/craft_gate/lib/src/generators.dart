@@ -524,17 +524,14 @@ final class GeneratorRegistry {
       wrong: "lies in `.git`, git's own folder, which no commit holds",
     );
   }
-  for (var depth = 1; depth <= words.length; depth++) {
-    final way = p.posix.joinAll(words.take(depth));
-    if (isLink(root, way)) {
-      return (
-        path: null,
-        wrong:
-            '${way == path ? 'is' : 'lies through `$way`,'} a symbolic link, '
-            'beyond which git holds nothing and a run would write wherever it '
-            'leads',
-      );
-    }
+  if (linkOnTheWay(root, path) case final way?) {
+    return (
+      path: null,
+      wrong:
+          '${way == path ? 'is' : 'lies through `$way`,'} a symbolic link, '
+          'beyond which git holds nothing and a run would write wherever it '
+          'leads',
+    );
   }
   return (path: path, wrong: null);
 }
