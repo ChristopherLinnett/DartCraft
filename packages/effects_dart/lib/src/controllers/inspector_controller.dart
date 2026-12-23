@@ -9,7 +9,7 @@ import '../generated/engine_command_ids.dart';
 import '../generated/engine_commands.dart';
 import '../generated/keys_commands.dart';
 import '../generated/prop_commands.dart';
-import '../item_reference.dart';
+import '../generated/item_reference.dart';
 import '../json_null.dart';
 import '../reply_shape.dart';
 import '../run_step.dart';
@@ -100,7 +100,7 @@ final class InspectorController extends DocumentController {
     required Object? value,
   }) async => _valueSet(
     await engine.prop.set_(
-      layer: ItemReference.id(layer),
+      layer: ItemReference.number(layer),
       path: path,
       value: value ?? jsonNull,
       extra: inComposition(composition),
@@ -131,7 +131,7 @@ final class InspectorController extends DocumentController {
       from: from,
       send: (Object value) async {
         await engine.prop.set_(
-          layer: ItemReference.id(layer),
+          layer: ItemReference.number(layer),
           path: path,
           value: value,
           merge: undoStep,
@@ -165,14 +165,14 @@ final class InspectorController extends DocumentController {
     final ReplyValue reply = ReplyValue(
       EngineCommandIds.propAddKey,
       await engine.prop.addKey(
-        layer: ItemReference.id(layer),
+        layer: ItemReference.number(layer),
         path: path,
         time: time,
         // Always said: the engine answers where the keyframe is only to a call that names the
         // clock, and a bare count to one that does not.
         timeBase: clock._toAdd,
         value: value,
-        comp: ItemReference.id(composition),
+        comp: ItemReference.number(composition),
       ),
     );
     // The words are the ones the engine said of this keyframe, which is where the answer's time
@@ -266,7 +266,7 @@ final class InspectorController extends DocumentController {
   }) async {
     final Object? reply = await engine.engine.batch(
       steps: <RunStep>[
-        CompCommands.openStep(comp: ItemReference.id(composition)),
+        CompCommands.openStep(comp: ItemReference.number(composition)),
         KeysCommands.selectStep(
           // The model types the keyframes a selection names as JSON, so the fields of the one
           // named here are written by hand, as the engine's description of the key spells them.
@@ -334,7 +334,7 @@ final class InspectorController extends DocumentController {
     required int index,
   }) async {
     await engine.effect.reorder(
-      layer: ItemReference.id(layer),
+      layer: ItemReference.number(layer),
       effect: effect,
       index: index,
       extra: inComposition(composition),
@@ -352,7 +352,7 @@ final class InspectorController extends DocumentController {
   }) async {
     await engine.effect.remove(
       layer: layer,
-      effect: ItemReference.id(effect),
+      effect: ItemReference.number(effect),
       extra: inComposition(composition),
     );
   }
@@ -372,10 +372,10 @@ final class InspectorController extends DocumentController {
     required String expression,
   }) async => _expressionAnswer(
     await engine.prop.setExpression(
-      layer: ItemReference.id(layer),
+      layer: ItemReference.number(layer),
       path: path,
       expression: expression,
-      comp: ItemReference.id(composition),
+      comp: ItemReference.number(composition),
     ),
   );
 
@@ -395,10 +395,10 @@ final class InspectorController extends DocumentController {
     required bool enabled,
   }) async => _expressionAnswer(
     await engine.prop.setExpression(
-      layer: ItemReference.id(layer),
+      layer: ItemReference.number(layer),
       path: path,
       enabled: enabled,
-      comp: ItemReference.id(composition),
+      comp: ItemReference.number(composition),
     ),
   );
 
@@ -420,7 +420,7 @@ final class InspectorController extends DocumentController {
     ReplyValue(
       EngineCommandIds.keysSet,
       await engine.keys.set_(
-        layer: ItemReference.id(layer),
+        layer: ItemReference.number(layer),
         path: path,
         time: from,
         newTime: to,

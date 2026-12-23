@@ -265,11 +265,11 @@ void main() {
           'exec': (EffectsEngine e) => e.exec('a.command'),
           'run': (EffectsEngine e) => e.run(const <RunStep>[RunStep('a')]),
           'props': (EffectsEngine e) =>
-              e.props(layer: const ItemReference.id(1)),
+              e.props(layer: const ItemReference.number(1)),
           'get': (EffectsEngine e) =>
-              e.get(path: 'p', layer: const ItemReference.id(1)),
+              e.get(path: 'p', layer: const ItemReference.number(1)),
           'set': (EffectsEngine e) =>
-              e.set(path: 'p', layer: const ItemReference.id(1), value: 1),
+              e.set(path: 'p', layer: const ItemReference.number(1), value: 1),
           'timings': (EffectsEngine e) => e.timings(),
           'replay': (EffectsEngine e) => e.replay('s'),
         };
@@ -442,7 +442,7 @@ void main() {
           'frame, with every key a typed call sends': (EffectsEngine e) async {
             final RecordingTransport typed = RecordingTransport();
             await EffectsEngine(typed).frameBytes(
-              comp: const ItemReference.id(1),
+              comp: const ItemReference.number(1),
               time: 1,
               frame: 2,
               maxSide: 3,
@@ -775,11 +775,11 @@ void main() {
       const GpuException failure = GpuException('d', message: 'm');
       h.transport.failure = failure;
       await expectLater(
-        h.document.engine.set(path: 'p', layer: const ItemReference.id(1)),
+        h.document.engine.set(path: 'p', layer: const ItemReference.number(1)),
         throwsA(same(failure)),
       );
       await expectLater(
-        h.document.engine.get(path: 'p', layer: const ItemReference.id(1)),
+        h.document.engine.get(path: 'p', layer: const ItemReference.number(1)),
         throwsA(same(failure)),
       );
       await settle();
@@ -895,7 +895,7 @@ void main() {
       h.transport
         ..holdRequests = true
         ..holdLines = true;
-      unawaited(h.document.engine.props(layer: const ItemReference.id(1)));
+      unawaited(h.document.engine.props(layer: const ItemReference.number(1)));
       await settle();
       expect(door.isChangeUnanswered, isFalse);
       unawaited(h.document.engine.exec('a.command'));

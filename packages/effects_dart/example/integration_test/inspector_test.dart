@@ -82,7 +82,7 @@ final class Inspected {
     );
     await answered(
       engine.layer.select(
-        layers: <ItemReference>[ItemReference.id(inspected.layer)],
+        layers: <ItemReference>[ItemReference.number(inspected.layer)],
       ),
       'the layer selected',
     );
@@ -103,8 +103,8 @@ final class Inspected {
   EditTurn get edits =>
       tester.widget<InspectorPane>(find.byType(InspectorPane)).session.edits;
 
-  ItemReference get _comp => ItemReference.id(comp);
-  ItemReference get _layer => ItemReference.id(layer);
+  ItemReference get _comp => ItemReference.number(comp);
+  ItemReference get _layer => ItemReference.number(layer);
 
   /// The view of the property at [path], counted in the inspector's pane alone.
   Finder view(String path) => inInspector(
@@ -300,7 +300,7 @@ void main() {
     const double layerStart = 0.5;
     await answered(
       engine.layer.timing(
-        layers: <ItemReference>[ItemReference.id(inspected.layer)],
+        layers: <ItemReference>[ItemReference.number(inspected.layer)],
         start: layerStart,
       ),
       'the timing set',
@@ -359,7 +359,7 @@ void main() {
       try {
         await answered(
           engine.prop.set_(
-            layer: ItemReference.id(inspected.layer),
+            layer: ItemReference.number(inspected.layer),
             path: opacityPath,
             value: text,
             extra: <String, Object?>{
@@ -466,7 +466,7 @@ void main() {
     // Dragged over the other, it stays before it and goes on as it did, at an ease of its own.
     await answered(
       engine.keys.setEase(
-        layer: ItemReference.id(inspected.layer),
+        layer: ItemReference.number(inspected.layer),
         path: opacityPath,
         time: moved.first - layerStart,
         side: KeysSetEaseSide.out,
@@ -691,7 +691,7 @@ void main() {
                 inspected.document.engine.get(
                   path: opacityPath,
                   layer: const ItemReference.name('Behind'),
-                  comp: ItemReference.id(inspected.comp),
+                  comp: ItemReference.number(inspected.comp),
                 ),
                 'the property read',
               ))['layer']!
@@ -739,7 +739,7 @@ void main() {
       const String rotation = 'transform/rotation';
       await answered(
         engine.prop.setExpression(
-          layer: ItemReference.id(inspected.layer),
+          layer: ItemReference.number(inspected.layer),
           path: rotation,
           expression: 'value + 45',
         ),
@@ -756,7 +756,7 @@ void main() {
       expect(await inspected.valueOf(rotation), 5);
       await answered(
         engine.prop.setExpression(
-          layer: ItemReference.id(inspected.layer),
+          layer: ItemReference.number(inspected.layer),
           path: rotation,
           expression: 'nothing(',
         ),

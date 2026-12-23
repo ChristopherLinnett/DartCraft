@@ -13,7 +13,7 @@ void main() {
       final Object? reply = await GeneratedCommandEntry.command(
         EffectsEngine(transport),
         'a.command',
-        <String, Object?>{'layer': const ItemReference.id(2), 'count': 3},
+        <String, Object?>{'layer': const ItemReference.number(2), 'count': 3},
       );
       expect(reply, 7);
       expectSent(transport, (
@@ -90,7 +90,10 @@ void main() {
         'and sends nothing', () async {
       for (final (Map<String, Object?> params, Map<String, Object?> extra)
           in <(Map<String, Object?>, Map<String, Object?>)>[
-            (<String, Object?>{'layer': const ItemReference.id(2)}, const {}),
+            (
+              <String, Object?>{'layer': const ItemReference.number(2)},
+              const {},
+            ),
             (
               <String, Object?>{'typed': 2, 'left': null, 'none': jsonNull},
               <String, Object?>{'typed': 1, 'left': 'kept', 'more': null},

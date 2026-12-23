@@ -16,9 +16,6 @@ const String engineSource = 'effects_engine.dart';
 /// The source that declares the entry every generated method calls.
 const String entrySource = 'command_entry.dart';
 
-/// The source that declares `ItemReference`.
-const String referenceSource = 'item_reference.dart';
-
 /// The source that declares the step a typed step answers.
 const String stepSource = 'run_step.dart';
 
@@ -26,6 +23,5 @@ const String stepSource = 'run_step.dart';
 const List<String> importedSourceNames = <String>[
   engineSource,
   entrySource,
-  referenceSource,
   stepSource,
 ];

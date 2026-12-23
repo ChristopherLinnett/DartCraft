@@ -63,8 +63,8 @@ final class Drag {
   /// One frame of the gesture, which is one call.
   Future<void> move(double value) => document.engine.set(
     path: 'transform/opacity',
-    layer: const ItemReference.id(1005),
-    comp: const ItemReference.id(1),
+    layer: const ItemReference.number(1005),
+    comp: const ItemReference.number(1),
     value: value,
   );
 
@@ -685,7 +685,7 @@ void main() {
       // A read of the bridge's own, unanswered too, says nothing of a round to come.
       unawaited(
         h.document.engine
-            .get(path: 'p', layer: const ItemReference.id(1))
+            .get(path: 'p', layer: const ItemReference.number(1))
             .then((_) => read = true),
       );
       unawaited(

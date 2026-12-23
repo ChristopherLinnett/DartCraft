@@ -9,7 +9,7 @@ import '../engine_job.dart';
 import '../export_calls.dart';
 import '../export_ending.dart';
 import '../generated/render_queue_commands.dart' show RenderQueueAddFormat;
-import '../item_reference.dart';
+import '../generated/item_reference.dart';
 import '../own_words.dart';
 import '../state/document_slice.dart' show tellListeners;
 import '../state/jobs_values.dart' show ExportPhase;

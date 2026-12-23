@@ -453,14 +453,14 @@ void main() {
           );
           await answered(
             engine.layer.timing(
-              layers: <ItemReference>[ItemReference.id(id('Early'))],
+              layers: <ItemReference>[ItemReference.number(id('Early'))],
               delta: -1,
             ),
             'the layer Early moved a second earlier',
           );
           await answered(
             engine.layer.timing(
-              layers: <ItemReference>[ItemReference.id(id('Late'))],
+              layers: <ItemReference>[ItemReference.number(id('Late'))],
               in_: 7,
             ),
             'the layer Late begun at 7 s',
@@ -472,7 +472,7 @@ void main() {
               ]) {
             await answered(
               engine.layer.setSwitch(
-                layers: <ItemReference>[ItemReference.id(id(name))],
+                layers: <ItemReference>[ItemReference.number(id(name))],
                 switch_: on,
                 value: true,
               ),
@@ -481,7 +481,7 @@ void main() {
           }
           await answered(
             engine.layer.precompose(
-              layers: <ItemReference>[ItemReference.id(id('Nested'))],
+              layers: <ItemReference>[ItemReference.number(id('Nested'))],
               name: 'Nested',
             ),
             'the layer Nested precomposed',
@@ -647,7 +647,7 @@ void main() {
           await answered(
             document.engine.layer.timing(
               layers: <ItemReference>[
-                ItemReference.id(layers.layers.single.id),
+                ItemReference.number(layers.layers.single.id),
               ],
               in_: 2,
               out: 8,
@@ -750,7 +750,9 @@ void main() {
           );
           await answered(
             document.engine.layer.timing(
-              layers: <ItemReference>[ItemReference.id(layers.layers.first.id)],
+              layers: <ItemReference>[
+                ItemReference.number(layers.layers.first.id),
+              ],
               in_: 4,
               out: 6,
             ),

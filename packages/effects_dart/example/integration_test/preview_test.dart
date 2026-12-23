@@ -238,7 +238,7 @@ void main() {
         await answered(
           scene.engine.set(
             path: 'transform/opacity',
-            layer: const ItemReference.index(1),
+            layer: const ItemReference.place(1),
             comp: comp,
             value: opacity,
             time: at,
@@ -505,9 +505,9 @@ void main() {
         every: const Duration(milliseconds: 50),
       );
       for (final ItemReference none in <ItemReference>[
-        const ItemReference.id(9999),
+        const ItemReference.number(9999),
         const ItemReference.name('no such composition'),
-        for (final int id in others) ItemReference.id(id),
+        for (final int id in others) ItemReference.number(id),
       ]) {
         await refuses<NotFoundException>(
           () => answered(

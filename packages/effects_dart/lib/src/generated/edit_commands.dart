@@ -3,10 +3,10 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
-import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 import 'edit_history_commands.dart';
+import 'item_reference.dart';
 
 /// The `edit` commands.
 final class EditCommands {

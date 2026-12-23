@@ -114,6 +114,23 @@ List<String> docOf(String source, String name) {
   fail('no member $name');
 }
 
+/// The doc comment of the constructor [name] of a class of the Dart [source], line by line.
+List<String> docOfConstructor(String source, String name) {
+  for (final ClassDeclaration each in parseString(
+    content: source,
+  ).unit.declarations.whereType<ClassDeclaration>()) {
+    for (final ClassMember member in each.body.members) {
+      if (member is ConstructorDeclaration && member.name?.lexeme == name) {
+        return <String>[
+          for (final Token token in member.documentationComment!.tokens)
+            token.lexeme,
+        ];
+      }
+    }
+  }
+  fail('no constructor $name');
+}
+
 /// Those of [names] that begin as a member's name does.
 Set<String> memberLike(Iterable<String> names) => <String>{
   for (final String name in names)
@@ -156,6 +173,32 @@ Map<String, List<String>> keysWrittenBy(String source) =>
             ],
     };
 
+/// The forms of reference of the facade written from [everything]: the package's own, which its
+/// sources make, and one whose text before its argument a Dart string literal has to escape, read
+/// otherwise and shadowed by two forms, and written in more ways than one.
+List<Map<String, Object?>> everyForm() => <Map<String, Object?>>[
+  ...packageReferenceFormsJson(),
+  <String, Object?>{
+    ...referenceFormJson(
+      'odd',
+      'string',
+      r'''"a'$\\" followed by the id''',
+      more: <Map<String, Object?>>[
+        <String, Object?>{'shape': 'number', 'text': 'the id alone'},
+      ],
+    ),
+    'readings': <Map<String, Object?>>[
+      <String, Object?>{
+        'item': 'layer',
+        'reads': 'id',
+        'otherwise': 'place',
+        'shadowedBy': <String>['place', 'id'],
+      },
+      <String, Object?>{'item': 'mask', 'reads': 'name'},
+    ],
+  },
+];
+
 /// The program that calls the facade written from [everything]. The workbench runs it from its
 /// `test/` folder, so it names the package's files by their paths from there.
 const String driver = r'''
@@ -169,7 +212,6 @@ import '../lib/src/engine_job.dart';
 import '../lib/src/engine_transport.dart';
 import '../lib/src/generated/command_keys.dart';
 import '../lib/src/generated/facade.dart';
-import '../lib/src/item_reference.dart';
 import '../lib/src/run_step.dart';
 
 final class Recording implements EngineTransport {
@@ -224,9 +266,9 @@ Future<void> main() async {
   await engine.k.everything(flag: true, need: 1, size3: const Vec3(1, 2, 3));
   await engine.k.everything(flag: true, need: 1, tint: const RgbColor(1, 0, 0));
   await engine.k.everything(flag: true, need: 1, tint: const HexColor('#ff8800'));
-  await engine.k.everything(flag: true, need: 1, target: const ItemReference.id(3));
+  await engine.k.everything(flag: true, need: 1, target: const ItemReference.number(3));
   await engine.k.everything(flag: true, need: 1, target: const ItemReference.name('Title'));
-  await engine.k.everything(flag: true, need: 1, target: const ItemReference.index(2));
+  await engine.k.everything(flag: true, need: 1, target: const ItemReference.place(2));
   await engine.k.everything(flag: true, need: 1, anything: <String, Object?>{'a': <Object?>[1, null, 'b']});
   await engine.k.everything(flag: true, need: const Vec2(4, 5));
   await engine.k.everything(flag: true, need: 1, in_: 'in', type_: 'type', engine: 'engine', odd: 'odd');
@@ -241,9 +283,16 @@ Future<void> main() async {
   await engine.k.everything(
     flag: true,
     need: 1,
-    targets: const <ItemReference>[ItemReference.id(3), ItemReference.name('Title'), ItemReference.index(2)],
+    targets: const <ItemReference>[ItemReference.number(3), ItemReference.name('Title'), ItemReference.place(2)],
   );
   await engine.k.everything(flag: true, need: 1, targets: const <ItemReference>[]);
+  await engine.k.everything(flag: true, need: 1, target: const ItemReference.id(5));
+  await engine.k.everything(flag: true, need: 1, target: const ItemReference.odd(7));
+  await engine.k.everything(
+    flag: true,
+    need: 1,
+    targets: const <ItemReference>[ItemReference.id(5), ItemReference.odd(7)],
+  );
   print(jsonEncode(transport.sent));
 
   // Each command's call and its step, given the same arguments. A step needs no engine.
@@ -264,7 +313,7 @@ Future<void> main() async {
         pos: const Vec2(1, 2),
         size3: const Vec3(1, 2, 3),
         tint: const HexColor('#ff8800'),
-        target: const ItemReference.index(2),
+        target: const ItemReference.place(2),
         targets: const <ItemReference>[ItemReference.name('Title')],
         anything: <String, Object?>{'a': <Object?>[1, null, 'b']},
       ),
@@ -277,7 +326,7 @@ Future<void> main() async {
         pos: const Vec2(1, 2),
         size3: const Vec3(1, 2, 3),
         tint: const HexColor('#ff8800'),
-        target: const ItemReference.index(2),
+        target: const ItemReference.place(2),
         targets: const <ItemReference>[ItemReference.name('Title')],
         anything: <String, Object?>{'a': <Object?>[1, null, 'b']},
       ),
@@ -358,7 +407,12 @@ void main() {
     setUpAll(() async {
       final GenerationScope scope = await readRepositoryScope();
       files = writeFacade(
-        planOf(everything(), scope, tools: <String>['get_state']),
+        planOf(
+          everything(),
+          scope,
+          tools: <String>['get_state'],
+          referenceForms: everyForm(),
+        ),
         generator: 'test-facade',
         language: Version(3, 14, 0),
       );
@@ -400,7 +454,12 @@ void main() {
       final GenerationScope scope = await readRepositoryScope();
       expect(
         writeFacade(
-          planOf(everything(), scope, tools: <String>['get_state']),
+          planOf(
+            everything(),
+            scope,
+            tools: <String>['get_state'],
+            referenceForms: everyForm(),
+          ),
           generator: 'test-facade',
           language: Version(3, 14, 0),
         ),
@@ -477,7 +536,9 @@ void main() {
         countsFile,
         keysFile,
         methodsFile,
+        referenceFile,
       });
+      expect(files[barrelFile], contains("export '$referenceFile';"));
       expect(files[barrelFile], isNot(contains(countsFile)));
       expect(files[barrelFile], isNot(contains(keysFile)));
       expect(files[barrelFile], isNot(contains(methodsFile)));
@@ -739,16 +800,39 @@ void main() {
       expect(params(8)['tint'], '#ff8800');
     });
 
-    test('ref: sends a number for an id, text for a name, #n for a place', () {
+    test('ref: sends each form as its first writing says: a number as it '
+        'is, a name as its text, and a place or an id after the text the '
+        'model quotes, however a Dart literal has to spell that text', () {
       expect(params(9)['target'], 3);
       expect(params(10)['target'], 'Title');
       expect(params(11)['target'], '#2');
+      expect(params(24)['target'], '@5');
+      expect(params(25)['target'], r"a'$\7");
+    });
+
+    test('ref: documents each form with the model\'s words: its doc, its '
+        'first writing, every other writing, and how each kind of item reads '
+        'it', () {
+      expect(docOfConstructor(files[referenceFile]!, 'odd'), <String>[
+        '/// The form `odd`.',
+        '///',
+        r'''/// Written as "a'$\\\\" followed by the id.''',
+        '///',
+        '/// The engine also reads it written as:',
+        '/// - the id alone',
+        '///',
+        '/// How each kind of item reads it:',
+        '/// - layer: reads `id`, otherwise `place`, shadowed by `place` and '
+            '`id`',
+        '/// - mask: reads `name`',
+      ]);
     });
 
     test('refList: sends a JSON array of the references in their order, '
         'each as a ref sends it, and an empty list as an empty array', () {
       expect(params(22)['targets'], <Object?>[3, 'Title', '#2']);
       expect(params(23)['targets'], <Object?>[]);
+      expect(params(26)['targets'], <Object?>['@5', r"a'$\7"]);
     });
 
     test('json: sends the value as it is, a typed value as its JSON', () {

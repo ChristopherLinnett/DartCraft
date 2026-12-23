@@ -523,7 +523,7 @@ void main() {
 
       final EngineJob job = (await answered(
         document.engine.export(
-          comp: ItemReference.id(comp),
+          comp: ItemReference.number(comp),
           output: '${out.path}/shot.png',
           format: RenderQueueAddFormat.png,
         ),

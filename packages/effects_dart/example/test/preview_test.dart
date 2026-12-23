@@ -611,12 +611,7 @@ void main() {
       await drawUntil(tester, () => rig.asked.contains('stop'));
       await drawUntil(tester, () => ((rig.playhead ?? 0) - 2.5).abs() < tick);
       // The engine has the place, and the document has not read it: the play still has the turn.
-      for (int turn = 0; turn < 5; turn++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
+      await drawAWhile(tester);
       expect(session.edits.value, isFalse);
       rig.round!.complete();
       await drawUntil(tester, () => session.edits.value);
@@ -732,8 +727,13 @@ void main() {
       await drawUntil(tester, () => session.edits.value);
     });
 
-    testWidgets('a scrub whose last write is with the engine when its stage '
-        'goes gives the turn back only once that write is answered', (
+    /// Opens the stage and scrubs its bar, lifts the finger while the place it was last given is
+    /// with the engine, which answers no command from then on until the test completes
+    /// `rig.commanding`, and puts another stage over the same project in place of the first. The
+    /// layout keeps a standing pane through a switch of its own, so here it is the pane that goes
+    /// and is put back. Answers the project, how many places the engine was sent before that last
+    /// one, and that last place.
+    Future<(ProjectSession, int, double)> scrubLeftWithTheEngine(
       WidgetTester tester,
     ) async {
       final ProjectSession session = await open(tester);
@@ -759,26 +759,59 @@ void main() {
         () => rig.commands[EngineCommandIds.timeSet] == armed + 1,
       );
       await finger.up();
-      // The stage whose scrub is ending goes, and another is made over the same project. The
-      // layout keeps a standing pane through a switch of its own, so here it is the pane that
-      // goes and is put back.
       await tester.pumpWidget(const SizedBox());
       await drawUntil(tester, () => rig.asked.contains('end'));
       await show(tester, session);
       await drawUntil(tester, () => rig.creates.length == 2);
+      return (session, armed, lastPlace);
+    }
+
+    testWidgets('a scrub whose last write is with the engine when its stage '
+        'goes gives the turn back only once that write is answered', (
+      WidgetTester tester,
+    ) async {
+      final (ProjectSession session, int armed, double lastPlace) =
+          await scrubLeftWithTheEngine(tester);
       // What the scrub sent is with the engine still: the turn is the first stage's, and giving
       // back gives it nothing early — only the write's answer does.
-      for (int turn = 0; turn < 5; turn++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
+      await drawAWhile(tester);
       expect(session.edits.value, isFalse);
       expect(playPress(tester), isNull);
       rig.commanding!.complete();
       await drawUntil(tester, () => session.edits.value);
       expect(rig.playheadSeconds, closeTo(lastPlace, tick));
+      expect(
+        rig.commands[EngineCommandIds.timeSet],
+        armed + 1,
+        reason: 'the stage that went away sent nothing after it went',
+      );
+    });
+
+    testWidgets('a scrub whose last write is answered after its stage has gone '
+        'keeps the turn until the document has read where that write put the '
+        'playhead', (WidgetTester tester) async {
+      final (ProjectSession session, int armed, double lastPlace) =
+          await scrubLeftWithTheEngine(tester);
+      // The write is answered, and the round the document asks for after it, which reads where
+      // the write put the playhead, is held on its way.
+      final int roundsBefore = rig.rounds;
+      rig.round = Completer<void>();
+      rig.commanding!.complete();
+      await drawUntil(tester, () => rig.rounds > roundsBefore);
+      await drawAWhile(tester);
+      expect(
+        session.edits.value,
+        isFalse,
+        reason: 'the write is answered, and the document has not read it',
+      );
+      expect(playPress(tester), isNull);
+      rig.round!.complete();
+      await drawUntil(tester, () => session.edits.value);
+      expect(
+        rig.playheadSeconds,
+        closeTo(lastPlace, tick),
+        reason: 'the document has read where the write put the playhead',
+      );
       expect(
         rig.commands[EngineCommandIds.timeSet],
         armed + 1,
