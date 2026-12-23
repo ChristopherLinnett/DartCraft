@@ -4,9 +4,6 @@
 
 import 'package:effects_dart/effects_dart.dart';
 
-import '../common/edit_turn.dart';
-import '../common/failure_words.dart';
-import '../common/project_session.dart';
 import 'gone.dart';
 import 'value_words.dart';
 
@@ -30,28 +27,6 @@ const int textTreeDepth = 2;
 /// transport it stood on, is owed nothing of a project that is closed.
 Future<void> roundOrGone(EffectsDocument document) async {
   if (await document.refresh() == RefreshOutcome.disposed) throw projectClosed;
-}
-
-/// Makes [edit], a change of the project [session] holds, with the project's turn, which it keeps
-/// until the document has read what came of it, and answers what there is to tell of it: what it
-/// failed with, in its words, or [anotherEdit] where another edit had the turn and nothing was
-/// made; `null` where it was made.
-Future<String?> editInTurn(
-  ProjectSession session,
-  Future<void> Function() edit,
-) async {
-  try {
-    final bool made = await session.edits.run(() async {
-      try {
-        await edit();
-      } finally {
-        await session.document.refresh();
-      }
-    });
-    return made ? null : anotherEdit;
-  } on Object catch (failure) {
-    return wordsOf(failure);
-  }
 }
 
 /// The words the engine's undo history names the step of adding a text layer, on the button that
@@ -102,16 +77,9 @@ final List<RunStep> firstTextSteps = <RunStep>[
 /// in one step of the engine's undo history, and answers what the engine answers the layer holds
 /// then, or `null` where it was not read.
 ///
-/// The composition is named because the engine reads a layer with none in the one that is active,
-/// and takes a number that is no layer's id there for a place in it: a text written as another
-/// composition becomes the active one would land in a layer of that one.
-///
-/// Nor is a layer named that a reading asked for here does not list, since the engine takes the
-/// number of one that has gone for a place too. In the editor that reading is as new as the ask for
-/// every layer: a write is made with the project's turn (`ApplyField` takes it), and a burst, the
-/// one thing that holds a composition's read back ([RefreshOutcome.leftForBurst]), is opened there
-/// only by a drag, which holds the turn until its gesture, and its burst with it, has ended. What
-/// another part asks of the engine after that reading without the turn, no read can tell.
+/// The layer is named by its id alone ([ItemReference.id]), which the engine refuses where no layer
+/// of the composition has it, and the composition is named because the engine reads a layer with
+/// none in the one that is active, which may be another by the time the text is written.
 ///
 /// Throws what the engine refuses the reading or the edit with, as a [CraftException], and a
 /// [Gone] for a layer the document no longer lists or for a project that has been closed, with
@@ -130,11 +98,9 @@ Future<String?> writeText(
   if (row.error.value case final CraftException failure) throw failure;
   if (row.value == null) throw const Gone('its layer is not there any more');
   await document.engine.layer.setText(
-    layer: ItemReference.number(layer),
+    layer: ItemReference.id(layer),
     text: text,
-    extra: <String, Object?>{
-      EffectsEngine.compositionKey: ItemReference.number(comp),
-    },
+    comp: ItemReference.number(comp),
   );
   final DocumentSlice<LayerPropertiesState> tree = treeOf(
     document,

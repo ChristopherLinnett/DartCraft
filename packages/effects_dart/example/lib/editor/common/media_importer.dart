@@ -38,6 +38,10 @@ typedef CallGate = Future<Object?> Function(Future<Object?> Function() call);
 /// copy was written is not taken for what it is when the call is made. The media pane's import
 /// takes no gate.
 ///
+/// An import is an edit of the project, and takes no turn of its own: whoever calls this holds the
+/// project's turn (`EditTurn`) around it, as the media sheet takes it for its import and a template
+/// card's fill holds it already for the whole fill.
+///
 /// A file the engine does not take is not a failed call: its reasons come in the reply, and are
 /// thrown as a [MediaRefused], with the copy removed. What the engine refuses the call with, as a
 /// [CraftException], what the copy fails with and what the gate throws are thrown as they are, and

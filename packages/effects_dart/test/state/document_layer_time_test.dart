@@ -90,8 +90,8 @@ void main() {
       // the active composition's: 1 second. The playhead the same line read said composition 1
       // is at 3, so that tree was taken in by nobody, and a second line read the tree at 3.
       expect(rig.treeReads, <List<String>>[
-        <String>['get_layer {"comp":1,"layer":4,"depth":2}'],
-        <String>['get_layer {"comp":1,"layer":4,"depth":2,"time":3.0}'],
+        <String>['get_layer {"comp":1,"layer":"@4","depth":2}'],
+        <String>['get_layer {"comp":1,"layer":"@4","depth":2,"time":3.0}'],
       ]);
       expect(
         rig.seen.map((LayerPropertiesState tree) => tree.time),
@@ -123,7 +123,7 @@ void main() {
         await settle();
         expect(rig.session.transport.lines, hasLength(lines + 1));
         expect(rig.treeReads.last, <String>[
-          'get_layer {"comp":1,"layer":4,"depth":2,"time":3.0}',
+          'get_layer {"comp":1,"layer":"@4","depth":2,"time":3.0}',
         ]);
         await rig.expectAgreeAt(3, 30);
       },
@@ -142,12 +142,12 @@ void main() {
       );
       await rig.expectAgreeAt(3, 30);
       expect(rig.treeReads.last, <String>[
-        'get_layer {"comp":1,"layer":4,"depth":2,"time":3.0}',
+        'get_layer {"comp":1,"layer":"@4","depth":2,"time":3.0}',
       ], reason: 'the line was made before the round knew it became active');
       await rig.document.refresh();
       await rig.expectAgreeAt(3, 30);
       expect(rig.treeReads.last, <String>[
-        'get_layer {"comp":1,"layer":4,"depth":2}',
+        'get_layer {"comp":1,"layer":"@4","depth":2}',
       ], reason: 'and the next one lets the engine choose the time it chooses');
 
       // Its playhead moves while it is active.
@@ -168,8 +168,8 @@ void main() {
       await rig.expectAgreeAt(4.5, 45);
       expect(rig.session.transport.lines, hasLength(lines + 2));
       expect(rig.treeReads.sublist(lines), <List<String>>[
-        <String>['get_layer {"comp":1,"layer":4,"depth":2}'],
-        <String>['get_layer {"comp":1,"layer":4,"depth":2,"time":4.5}'],
+        <String>['get_layer {"comp":1,"layer":"@4","depth":2}'],
+        <String>['get_layer {"comp":1,"layer":"@4","depth":2,"time":4.5}'],
       ]);
       expect(
         rig.seen.map((LayerPropertiesState tree) => tree.time).toSet(),
@@ -208,12 +208,12 @@ void main() {
         'time is asked for, and at the time asked for otherwise', () {
       final List<String> noTime = repliesOf('get_layer', <String, Object?>{
         'comp': one,
-        'layer': layerA,
+        'layer': ItemReference.id(layerA).toJson(),
         'depth': 2,
       });
       final List<String> atThree = repliesOf('get_layer', <String, Object?>{
         'comp': one,
-        'layer': layerA,
+        'layer': ItemReference.id(layerA).toJson(),
         'depth': 2,
         'time': 3.0,
       });
@@ -238,7 +238,7 @@ void main() {
         'which is active', () {
       final List<String> property = repliesOf('get_property', <String, Object?>{
         'comp': one,
-        'layer': layerA,
+        'layer': ItemReference.id(layerA).toJson(),
         'path': opacity,
       });
       final List<String> composition = repliesOf('get_comp', <String, Object?>{

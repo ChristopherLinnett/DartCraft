@@ -6,6 +6,7 @@
 // what the timeline sends; `timeline_fake_test.dart` holds it to what the engine itself answered.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:effects_dart/command_keys.dart';
@@ -16,6 +17,11 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_refusals.dart' show recordedRefusal;
 import 'stand_in_engine.dart';
+
+/// [layers] as the timeline names them in a command: each by its id alone, which is the one way
+/// [FakeComposition] reads a layer.
+List<ItemReference> byIds(List<int> layers) =>
+    layers.map(ItemReference.id).toList();
 
 /// A layer of [FakeComposition]: a value, equal to another of the same figures. Nothing read of
 /// the fake can be changed in place, by a test or by the fake's own command, so what a test kept of
@@ -562,12 +568,15 @@ final class FakeComposition {
   }
 
   _Answer _select(_Held held, SentParams arguments) {
-    // The engine selects what it can read and drops the rest, measured: an id written
-    // otherwise, or of no layer, names no layer to select.
+    // A selection names its layers by their ids alone, as every call of the timeline does, and the
+    // engine refuses one that names no layer of the composition in words of its own, measured.
     final List<int> ids = <int>[
-      for (final Object? one in _idsOf(arguments[LayerSelectKeys.layers]))
-        if (one is int && held.layers.any((FakeLayer layer) => layer.id == one))
-          one,
+      for (final FakeLayer layer in _ids(
+        held,
+        arguments[LayerSelectKeys.layers],
+        why: 'an "@n" reference must name the id of a layer of the comp',
+      ))
+        layer.id,
     ];
     return (said: ids, held: held._again(selected: ids));
   }
@@ -582,24 +591,28 @@ final class FakeComposition {
     final Object? one => <Object?>[plain(one)],
   };
 
-  /// The layers a strict command names by [named], each id read whole as the engine reads one:
-  /// anything it cannot read is refused in its words, however the id is spelled. An id that is a
-  /// whole number written as a real reaches an engine whole, since an app's `exec` writes it so, and
-  /// no timeline sends one.
-  List<FakeLayer> _ids(_Held held, Object? named) => <FakeLayer>[
+  /// The layers a command names by [named], each by its id alone, as [ItemReference.id] writes it,
+  /// which is how the timeline names every layer: anything that is no layer's of the composition
+  /// so written is refused in the engine's words, which give it as it was sent and say [why]. A
+  /// layer named by a number, which the engine reads as an id or else a place, is none the timeline
+  /// sends.
+  List<FakeLayer> _ids(
+    _Held held,
+    Object? named, {
+    String why = 'use a layer id, "@id", "#n" or a name from comp.info',
+  }) => <FakeLayer>[
     for (final Object? one in _idsOf(named))
-      switch (one) {
-        final int id
-            when held.layers.any((FakeLayer layer) => layer.id == id) =>
-          held.layers.firstWhere((FakeLayer layer) => layer.id == id),
-        final double whole when whole == whole.truncateToDouble() =>
-          throw _unsent(
-            'a layer named by $whole, a whole number written as a real',
+      if (one is num)
+        throw _unsent('a layer named by the number $one')
+      else
+        switch (namedAmong(one, <int>[
+          for (final FakeLayer layer in held.layers) layer.id,
+        ])) {
+          final int id => held.layers.firstWhere(
+            (FakeLayer layer) => layer.id == id,
           ),
-        final Object? none => throw _refusal(
-          'no layer $none (use a layer id, "@id", "#n" or a name from comp.info)',
-        ),
-      },
+          null => throw _refusal('no layer ${jsonEncode(one)} ($why)'),
+        },
   ];
 
   double _frame(double seconds) => (seconds * frameRate).round() / frameRate;

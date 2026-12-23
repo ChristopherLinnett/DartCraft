@@ -355,16 +355,21 @@ final class ProjectCommands {
   /// The engine describes its parameters as: {comment}
   ///
   /// - [comment]: The key `comment`: comment
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setProjectComment({
     required Object comment,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'project.setProjectComment',
-    <String, Object?>{ProjectSetProjectCommentKeys.comment: comment},
+    <String, Object?>{
+      ProjectSetProjectCommentKeys.comment: comment,
+      ProjectSetProjectCommentKeys.merge: merge,
+    },
     extra: extra,
   );
 
@@ -373,16 +378,18 @@ final class ProjectCommands {
   /// The engine describes its parameters as: {comment}
   ///
   /// - [comment]: The key `comment`: comment
+  /// - [merge]: The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setProjectCommentStep({
     required Object comment,
+    String? merge,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.step(
-    'project.setProjectComment',
-    <String, Object?>{ProjectSetProjectCommentKeys.comment: comment},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.step('project.setProjectComment', <String, Object?>{
+        ProjectSetProjectCommentKeys.comment: comment,
+        ProjectSetProjectCommentKeys.merge: merge,
+      }, extra: extra);
 
   /// Project Summary.
   ///

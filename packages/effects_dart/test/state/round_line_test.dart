@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 
+import 'package:effects_dart/effects_dart.dart' show CommandFailedException;
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:effects_dart/src/state/round_line.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,11 +41,11 @@ void main() {
     expect(sent(const ReadComposition(177)), 'get_comp {"comp":177}');
     expect(
       sent(const ReadLayerProperties(177, 91, 2)),
-      'get_layer {"comp":177,"layer":91,"depth":2}',
+      'get_layer {"comp":177,"layer":"@91","depth":2}',
     );
     expect(
       sent(const ReadProperty(177, 91, 'effects/#1/blurriness')),
-      'get_property {"comp":177,"layer":91,"path":"effects/#1/blurriness"}',
+      'get_property {"comp":177,"layer":"@91","path":"effects/#1/blurriness"}',
     );
   });
 
@@ -143,43 +144,51 @@ void main() {
     });
   });
 
-  test('a reply that is another layer\'s is the engine saying that the layer '
-      'asked for is gone, in exact words, and one that is its own is read', () {
-    // The engine's recorded replies for the layer 91, as its answers to reads of the layer 91 and
-    // of a layer 4, which no layer is: it answers such a number with the layer at that place.
-    final Object? reply = jsonDecode(
-      '[${reIdentified(recorded('facts.same.0.get_layer'), 1)},'
-      '${reIdentified(recorded('facts.same.2.get_property'), 2)}]',
-    );
-    const String path = 'transform/position';
-    final List<ReadOutcome> own = readRound(reply, const <RoundRead>[
-      RoundRead(ReadLayerProperties(1, 91, 16)),
-      RoundRead(ReadProperty(1, 91, path)),
-    ]);
-    expect(own, everyElement(isA<ReadAnswered>()));
-    final List<ReadOutcome> anothers = readRound(reply, const <RoundRead>[
-      RoundRead(ReadLayerProperties(1, 4, 16)),
-      RoundRead(ReadProperty(1, 4, path)),
-    ]);
-    for (final (int index, String tool) in <(int, String)>[
-      (0, 'get_layer'),
-      (1, 'get_property'),
-    ]) {
-      expect(
-        anothers[index],
-        isA<ReadFailed>()
-            .having((ReadFailed failed) => failed.gone, 'gone', isTrue)
-            .having(
-              (ReadFailed failed) => failed.failure,
-              'failure',
-              internalError(
-                '`$tool`: the engine answered for another layer than the one '
-                'asked for',
-              ),
-            ),
+  test(
+    'a read of a layer by an id no layer has any more is the engine\'s '
+    'refusal, which says that what was asked for is gone, in its own words',
+    () {
+      // The engine's recorded refusals of the reads of a layer named by the id of one it deleted.
+      const List<DocumentRead<Object>> reads = <DocumentRead<Object>>[
+        ReadLayerProperties(1, 383, 1),
+        ReadProperty(1, 383, 'transform/position'),
+      ];
+      final List<String> refused = <String>[
+        recorded('facts2.stale_id.0.get_layer'),
+        recorded('facts2.stale_id.1.get_property'),
+      ];
+      final List<ReadOutcome> outcomes = readRound(
+        jsonDecode(
+          '[${reIdentified(refused[0], 1)},${reIdentified(refused[1], 2)}]',
+        ),
+        <RoundRead>[
+          for (final DocumentRead<Object> read in reads) RoundRead(read),
+        ],
       );
-    }
-  });
+      for (int index = 0; index < reads.length; index++) {
+        expect(
+          outcomes[index],
+          isA<ReadFailed>()
+              .having((ReadFailed failed) => failed.gone, 'gone', isTrue)
+              .having(
+                (ReadFailed failed) => failed.failure,
+                'failure',
+                isA<CommandFailedException>()
+                    .having(
+                      (CommandFailedException e) => e.command,
+                      'command',
+                      reads[index].tool,
+                    )
+                    .having(
+                      (CommandFailedException e) => e.detail,
+                      'detail',
+                      textOf(refused[index]),
+                    ),
+              ),
+        );
+      }
+    },
+  );
 
   test('a reply that is no batch is refused as a whole', () {
     expect(

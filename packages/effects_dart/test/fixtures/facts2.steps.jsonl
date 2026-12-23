@@ -153,3 +153,6 @@
 {"jsonrpc":"2.0","id":153,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
 {"jsonrpc":"2.0","id":154,"method":"tools/call","params":{"name":"get_comp","arguments":{"comp":"C0"}}}
 {"jsonrpc":"2.0","id":155,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":"case: stale_id","method":"ping"}
+{"jsonrpc":"2.0","id":157,"method":"tools/call","params":{"name":"get_layer","arguments":{"comp":1,"layer":"@383","depth":1}}}
+{"jsonrpc":"2.0","id":158,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@383","path":"transform/position"}}}

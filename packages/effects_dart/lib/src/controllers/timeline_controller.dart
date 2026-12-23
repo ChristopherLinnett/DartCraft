@@ -34,8 +34,8 @@ import 'document_gesture.dart';
 /// takes back the step before.
 ///
 /// **A layer is named by its id,** as the composition's `layers` slice lists it, and a
-/// composition by its own. The engine takes a number that is no layer's id for a layer's place in
-/// the composition, from one at the top, so an id is passed as the last round read it.
+/// composition by its own. The engine reads a layer's id as that id alone ([ItemReference.id]), so
+/// a call that names an id no layer of the composition has is refused, and changes nothing.
 ///
 /// **Times are seconds,** and the engine keeps a layer's times to the composition's frames: a
 /// time between two frames lands on the nearer.
@@ -164,8 +164,8 @@ final class TimelineController extends DocumentController {
       // given neither a place nor a layer to go above.
       to: to ?? LayerArrangeTo.front,
       index: index,
-      above: above,
-      extra: inComposition(composition),
+      above: above == null ? null : ItemReference.id(above),
+      comp: ItemReference.number(composition),
     );
   }
 
@@ -386,7 +386,7 @@ final class TimelineController extends DocumentController {
   static int _frames(double seconds, double frameRate) =>
       (seconds * frameRate).round();
 
-  /// The layers of [ids], each named by its id, as the engine's keys of layers take them.
+  /// The layers of [ids], each named by its id alone, as the engine's keys of layers take them.
   static List<ItemReference> _byId(List<int> ids) =>
-      ids.map(ItemReference.number).toList();
+      ids.map(ItemReference.id).toList();
 }
