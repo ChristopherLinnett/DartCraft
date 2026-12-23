@@ -18,10 +18,10 @@ import 'refusal.dart';
 /// surface lists every tool `EngineTools` names with its mark, those only the
 /// desktop's bridge answers among them, which the model leaves out. It reads
 /// the forms a reference is written in (`referenceForms`), which the item
-/// reference is written from. An enum's `aliases` are not read, so the facade
-/// writes none, and nor is the mark of a command that acts in the active
-/// composition whatever `comp` names (`ignoresComp`), which no call is written
-/// from.
+/// reference is written from, and the aliases the engine states of an enum's
+/// words (`aliases`), which each enum names beside its words. The mark of a
+/// command that acts in the active composition whatever `comp` names
+/// (`ignoresComp`) is not read, since no call is written from it.
 const int knownSchemaVersion = 5;
 
 /// The type the model's `stepType` names: the step every typed step answers,
@@ -99,6 +99,18 @@ final class CaseModel {
   final String doc;
 }
 
+/// Another spelling the engine states of a word of an enum key.
+final class AliasModel {
+  /// An alias read from the model.
+  const AliasModel({required this.name, required this.of});
+
+  /// The alias, as the engine takes it.
+  final String name;
+
+  /// The word it stands for.
+  final String of;
+}
+
 /// The type of an enum key.
 final class EnumModel {
   /// An enum read from the model.
@@ -108,6 +120,7 @@ final class EnumModel {
     required this.key,
     required this.doc,
     required this.cases,
+    required this.aliases,
   });
 
   /// Its name, within its namespace.
@@ -124,6 +137,9 @@ final class EnumModel {
 
   /// Its listed words.
   final List<CaseModel> cases;
+
+  /// The aliases of its words, in the model's order.
+  final List<AliasModel> aliases;
 }
 
 /// One key of a command.
@@ -556,6 +572,12 @@ EnumModel _enum(_Object json) => EnumModel(
         value: each.string('value'),
         doc: each.string('doc'),
       ),
+  ],
+  // The model leaves the key out of an enum the engine states no alias for.
+  aliases: <AliasModel>[
+    if (json.has('aliases'))
+      for (final _Object each in json.objects('aliases'))
+        AliasModel(name: each.string('name'), of: each.string('of')),
   ],
 );
 

@@ -13,12 +13,13 @@ import '../../tool/generator/key_types.dart';
 import '../../tool/generator/model.dart';
 import '../../tool/generator/plan.dart';
 import '../../tool/generator/refusal.dart';
+import '../support/declared_constants.dart';
 import '../support/hand_written_keys.dart' show keysDeclared;
 import '../support/model_builder.dart';
 import '../support/workbench.dart';
 
-/// A model with one method of every key type, the words Dart reserves, text no literal may break on, a
-/// namespace below another, a method that is the call of one, a namespace the engine holds and two
+/// A model with one method of every key type, the words Dart reserves, text no literal may break on, an
+/// enum with aliases, two of one word and one of a name Dart reserves among them, a namespace below another, a method that is the call of one, a namespace the engine holds and two
 /// parameters named as types a key takes, and a command the batch refuses as a step.
 List<Map<String, Object?>> everything() => <Map<String, Object?>>[
   namespaceJson(
@@ -59,6 +60,12 @@ List<Map<String, Object?>> everything() => <Map<String, Object?>>[
         'mode',
         <String>['ellipse', 'it\'s "x" \$y \\ z', 'default', 'new'],
         names: <String>['ellipse', 'odd', 'default', 'new'],
+        aliases: <(String, String)>[
+          ('oval', 'ellipse'),
+          ('strange', 'it\'s "x" \$y \\ z'),
+          ('in', 'default'),
+          ('round', 'ellipse'),
+        ],
       ),
       enumJson('ChildHow', 'k.child', 'how', <String>['up', 'down']),
     ],
@@ -293,6 +300,8 @@ Future<void> main() async {
     need: 1,
     targets: const <ItemReference>[ItemReference.id(5), ItemReference.odd(7)],
   );
+  await engine.k.everything(flag: true, need: 1, mode: KEverythingMode.round);
+  await engine.k.everything(flag: true, need: 1, mode: const KEverythingMode('strange'));
   print(jsonEncode(transport.sent));
 
   // Each command's call and its step, given the same arguments. A step needs no engine.
@@ -362,6 +371,18 @@ Future<void> main() async {
     NumRoundKeys.num,
     NumRoundKeys.bool,
   ]));
+
+  // Each alias: whether its constant is the word's, whether a value made from its text is equal to
+  // that constant, and what each of the two is sent as.
+  print(jsonEncode(<Object?>[
+    for (final (String text, KEverythingMode alias, KEverythingMode word) in const <(String, KEverythingMode, KEverythingMode)>[
+      ('oval', KEverythingMode.oval, KEverythingMode.ellipse),
+      ('round', KEverythingMode.round, KEverythingMode.ellipse),
+      ('strange', KEverythingMode.strange, KEverythingMode.odd),
+      ('in', KEverythingMode.in_, KEverythingMode.default_),
+    ])
+      <Object?>[identical(alias, word), KEverythingMode(text) == alias, alias, KEverythingMode(text)],
+  ]));
 }
 ''';
 
@@ -402,6 +423,7 @@ void main() {
     late List<Object?> steps;
     late List<Object?> stepsCalled;
     late List<Object?> keysRead;
+    late List<Object?> aliasesRead;
     late (int, String) analysis;
 
     setUpAll(() async {
@@ -422,11 +444,12 @@ void main() {
         driver,
       );
       expect(code, 0, reason: output);
-      expect(printed, hasLength(4), reason: output);
+      expect(printed, hasLength(5), reason: output);
       sent = jsonDecode(printed[0]) as List<Object?>;
       steps = jsonDecode(printed[1]) as List<Object?>;
       stepsCalled = jsonDecode(printed[2]) as List<Object?>;
       keysRead = jsonDecode(printed[3]) as List<Object?>;
+      aliasesRead = jsonDecode(printed[4]) as List<Object?>;
     });
 
     tearDownAll(() => bench.dispose());
@@ -789,6 +812,53 @@ void main() {
       expect(params(4)['mode'], 'default');
     });
 
+    test('enum: names each alias beside the word it stands for, as that '
+        'word\'s value, and says which word it is and what its text makes', () {
+      final String text = files['kcommands.dart']!;
+      expect(
+        <(String, String)>[
+          for (final MapEntry<String, String> constant in constantsOf(
+            text,
+          ).entries)
+            if (constant.key.startsWith('KEverythingMode.'))
+              (constant.key.split('.').last, constant.value),
+        ],
+        <(String, String)>[
+          ('ellipse', "KEverythingMode('ellipse')"),
+          ('oval', 'ellipse'),
+          ('round', 'ellipse'),
+          ('odd', r"""KEverythingMode('it\'s "x" \$y \\ z')"""),
+          ('strange', 'odd'),
+          ('default_', "KEverythingMode('default')"),
+          ('in_', 'default_'),
+          ('new_', "KEverythingMode('new')"),
+        ],
+      );
+      expect(
+        text,
+        contains(
+          '  /// The alias `in` of the word `default`: the same value, sent as '
+          'that word. A value made from the text of the alias, '
+          "`KEverythingMode('in')`, is sent as written and is not equal to "
+          'this one.\n'
+          '  static const KEverythingMode in_ = default_;\n',
+        ),
+      );
+    });
+
+    test('enum: an alias\'s constant is its word\'s value and is sent as that '
+        'word, and a value made from its text is another and is sent as '
+        'written', () {
+      expect(aliasesRead, <Object?>[
+        <Object?>[true, false, 'ellipse', 'oval'],
+        <Object?>[true, false, 'ellipse', 'round'],
+        <Object?>[true, false, 'it\'s "x" \$y \\ z', 'strange'],
+        <Object?>[true, false, 'default', 'in'],
+      ]);
+      expect(params(27)['mode'], 'ellipse');
+      expect(params(28)['mode'], 'strange');
+    });
+
     test('vec2: sends [x, y]', () => expect(params(5)['pos'], <Object?>[1, 2]));
 
     test('vec3: sends [x, y, z]', () {
@@ -968,19 +1038,6 @@ void main() {
         language: Version(3, 14, 0),
       );
     });
-
-    /// Each static constant of each class of [source], as the class's name, a dot and the
-    /// constant's, with the source of what it holds as the analyzer prints it.
-    Map<String, String> constantsOf(String source) => <String, String>{
-      for (final ClassDeclaration each in parseString(
-        content: source,
-      ).unit.declarations.whereType<ClassDeclaration>())
-        for (final ClassMember member in each.body.members)
-          if (member is FieldDeclaration && member.isStatic)
-            for (final VariableDeclaration constant in member.fields.variables)
-              '${each.namePart.typeName.lexeme}.${constant.name.lexeme}':
-                  constant.initializer!.toSource(),
-    };
 
     test('holds a constant for each method, the list of them, the keys each '
         'takes through the class of its keys, and the two sets of the '

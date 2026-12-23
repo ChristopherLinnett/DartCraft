@@ -67,13 +67,15 @@ Map<String, Object?> methodJson(
   'params': params,
 };
 
-/// The JSON of an enum of [command]'s [key] with [words] as its cases.
+/// The JSON of an enum of [command]'s [key] with [words] as its cases, and with [aliases], each an
+/// alias and the word it stands for, under a key the parent leaves out where there is none.
 Map<String, Object?> enumJson(
   String name,
   String command,
   String key,
   List<String> words, {
   List<String>? names,
+  List<(String, String)> aliases = const <(String, String)>[],
 }) => <String, Object?>{
   'name': name,
   'command': command,
@@ -87,6 +89,11 @@ Map<String, Object?> enumJson(
         'doc': 'The value `${words[at]}`.',
       },
   ],
+  if (aliases.isNotEmpty)
+    'aliases': <Map<String, Object?>>[
+      for (final (String alias, String of) in aliases)
+        <String, Object?>{'name': alias, 'of': of},
+    ],
 };
 
 String _typeNameOf(String path) =>
