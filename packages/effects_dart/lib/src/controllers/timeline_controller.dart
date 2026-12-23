@@ -165,7 +165,7 @@ final class TimelineController extends DocumentController {
       to: to ?? LayerArrangeTo.front,
       index: index,
       above: above == null ? null : ItemReference.id(above),
-      extra: inComposition(composition),
+      comp: ItemReference.number(composition),
     );
   }
 

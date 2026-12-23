@@ -31,7 +31,7 @@ final class _LayerDrag extends FingerDrag {
     this.origin, {
     required super.gesture,
     required this._secondsAt,
-  }) : super(document: scope.document, report: scope.report);
+  }) : super(report: scope.report);
 
   final _Grab grab;
 

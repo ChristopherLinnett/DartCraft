@@ -1026,7 +1026,7 @@ void main() {
               PropSetKeys.layer: ItemReference.id(gone),
               PropSetKeys.path: opacity,
               PropSetKeys.value: 50,
-              EffectsEngine.compositionKey: comp,
+              PropSetKeys.comp: comp,
             },
           ),
           (

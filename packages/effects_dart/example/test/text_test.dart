@@ -1046,7 +1046,7 @@ void main() {
             LayerSetTextKeys.layer,
             ItemReference.id(textLayer).toJson(),
           ),
-          containsPair(EffectsEngine.compositionKey, openComp),
+          containsPair(LayerSetTextKeys.comp, openComp),
           isNot(contains(LayerSetTextKeys.range)),
         ),
       );

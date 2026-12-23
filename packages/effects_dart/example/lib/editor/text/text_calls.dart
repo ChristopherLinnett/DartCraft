@@ -4,9 +4,6 @@
 
 import 'package:effects_dart/effects_dart.dart';
 
-import '../common/edit_turn.dart';
-import '../common/failure_words.dart';
-import '../common/project_session.dart';
 import 'gone.dart';
 import 'value_words.dart';
 
@@ -30,28 +27,6 @@ const int textTreeDepth = 2;
 /// transport it stood on, is owed nothing of a project that is closed.
 Future<void> roundOrGone(EffectsDocument document) async {
   if (await document.refresh() == RefreshOutcome.disposed) throw projectClosed;
-}
-
-/// Makes [edit], a change of the project [session] holds, with the project's turn, which it keeps
-/// until the document has read what came of it, and answers what there is to tell of it: what it
-/// failed with, in its words, or [anotherEdit] where another edit had the turn and nothing was
-/// made; `null` where it was made.
-Future<String?> editInTurn(
-  ProjectSession session,
-  Future<void> Function() edit,
-) async {
-  try {
-    final bool made = await session.edits.run(() async {
-      try {
-        await edit();
-      } finally {
-        await session.document.refresh();
-      }
-    });
-    return made ? null : anotherEdit;
-  } on Object catch (failure) {
-    return wordsOf(failure);
-  }
 }
 
 /// The words the engine's undo history names the step of adding a text layer, on the button that
@@ -125,9 +100,7 @@ Future<String?> writeText(
   await document.engine.layer.setText(
     layer: ItemReference.id(layer),
     text: text,
-    extra: <String, Object?>{
-      EffectsEngine.compositionKey: ItemReference.number(comp),
-    },
+    comp: ItemReference.number(comp),
   );
   final DocumentSlice<LayerPropertiesState> tree = treeOf(
     document,

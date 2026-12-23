@@ -2,6 +2,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 
 import 'edit_turn.dart';
+import 'failure_words.dart';
 import 'leave_finishes.dart';
 import 'project_store.dart';
 
@@ -139,4 +140,26 @@ final class ProjectSession {
   }
 
   bool _ended = false;
+}
+
+/// Makes [edit], a change of the project [session] holds, with the project's turn, which it keeps
+/// until the document has read what came of it, and answers what there is to tell of it: what it
+/// failed with, in its words, or [anotherEdit] where another edit had the turn and nothing was
+/// made; `null` where it was made.
+Future<String?> editInTurn(
+  ProjectSession session,
+  Future<void> Function() edit,
+) async {
+  try {
+    final bool made = await session.edits.run(() async {
+      try {
+        await edit();
+      } finally {
+        await session.document.refresh();
+      }
+    });
+    return made ? null : anotherEdit;
+  } on Object catch (failure) {
+    return wordsOf(failure);
+  }
 }

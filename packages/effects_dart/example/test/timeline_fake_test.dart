@@ -583,7 +583,7 @@ void main() {
             SentParams(<String, Object?>{
               LayerArrangeKeys.layers: byIds(<int>[4]),
               LayerArrangeKeys.index: 2,
-              EffectsEngine.compositionKey: 1.0,
+              LayerArrangeKeys.comp: 1.0,
             }),
             'a composition named by 1.0, a whole number written as a real',
           ),

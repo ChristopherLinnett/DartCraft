@@ -1110,12 +1110,18 @@ abstract final class EffectRemoveKeys {
 
   /// The key `effect`: effect: index|uid|name
   static const CommandKey effect = CommandKey._('effect');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Remove All. The keys its typed call and its typed step write, each as the engine spells it.
 abstract final class EffectRemoveAllKeys {
   /// The key `layers`: layers?
   static const CommandKey layers = CommandKey._('layers');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Reorder Effect. The keys its typed call and its typed step write, each as the engine spells it.
@@ -1128,6 +1134,9 @@ abstract final class EffectReorderKeys {
 
   /// The key `index`: index
   static const CommandKey index = CommandKey._('index');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Reset Effect. The keys its typed call and its typed step write, each as the engine spells it.
@@ -1149,6 +1158,9 @@ abstract final class EffectSetLabelKeys {
 
   /// The key `label`: label: name|index 0-16 (None clears)
   static const CommandKey label = CommandKey._('label');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Swap Tint Colors. The keys its typed call and its typed step write, each as the engine spells it.
@@ -1173,6 +1185,9 @@ abstract final class EffectToggleKeys {
 
   /// The key `value`: value?
   static const CommandKey value = CommandKey._('value');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Effect Warning. The keys its typed call and its typed step write, each as the engine spells it.
@@ -1185,6 +1200,9 @@ abstract final class EffectWarningKeys {
 
   /// The key `time`: time?
   static const CommandKey time = CommandKey._('time');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Load Effect Plug-in. The keys its typed call and its typed step write, each as the engine spells it.
@@ -2455,6 +2473,9 @@ abstract final class KeysSetKeys {
 
   /// The key `merge`: merge?
   static const CommandKey merge = CommandKey._('merge');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Set Keyframe Ease. The keys its typed call and its typed step write, each as the engine spells it.
@@ -2485,6 +2506,9 @@ abstract final class KeysSetEaseKeys {
 
   /// The key `merge`: merge?
   static const CommandKey merge = CommandKey._('merge');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Keyframe Label. The keys its typed call and its typed step write, each as the engine spells it.
@@ -2716,6 +2740,9 @@ abstract final class LayerAddTextAnimatorKeys {
 
   /// The key `name`: name?
   static const CommandKey name = CommandKey._('name');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Add Property. The keys its typed call and its typed step write, each as the engine spells it.
@@ -2782,6 +2809,9 @@ abstract final class LayerApplyTextPresetKeys {
 
   /// The key `preset`: preset: typewriter|fadeUpCharacters|bounceInWords|trackingIn|scramble|blurIn|jitter|dropInLines
   static const CommandKey preset = CommandKey._('preset');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Arrange. The keys its typed call and its typed step write, each as the engine spells it.
@@ -2797,6 +2827,9 @@ abstract final class LayerArrangeKeys {
 
   /// The key `above`: above?: layer
   static const CommandKey above = CommandKey._('above');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Auto-Orient. The keys its typed call and its typed step write, each as the engine spells it.
@@ -2941,6 +2974,9 @@ abstract final class LayerEnablePerChar3DKeys {
 
   /// The key `toggle`: toggle?: bool
   static const CommandKey toggle = CommandKey._('toggle');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Enable Time Remapping. The keys its typed call and its typed step write, each as the engine spells it.
@@ -2998,6 +3034,9 @@ abstract final class LayerFreezeOnLastFrameKeys {
 abstract final class LayerHideOtherVideoKeys {
   /// The key `layers`: layers?
   static const CommandKey layers = CommandKey._('layers');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Light Settings. The keys its typed call and its typed step write, each as the engine spells it.
@@ -3618,6 +3657,9 @@ abstract final class LayerRenameKeys {
 
   /// The key `name`: name
   static const CommandKey name = CommandKey._('name');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Replace Layer Source. The keys its typed call and its typed step write, each as the engine spells it.
@@ -3759,6 +3801,9 @@ abstract final class LayerSetCommentKeys {
 
   /// The key `comment`: comment
   static const CommandKey comment = CommandKey._('comment');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Mask Mode. The keys its typed call and its typed step write, each as the engine spells it.
@@ -3786,6 +3831,9 @@ abstract final class LayerSetParentKeys {
 
   /// The key `compensate`: compensate?: bool
   static const CommandKey compensate = CommandKey._('compensate');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Layer Switch. The keys its typed call and its typed step write, each as the engine spells it.
@@ -4040,6 +4088,12 @@ abstract final class LayerSetTextKeys {
 
   /// The key `vertical`: vertical?
   static const CommandKey vertical = CommandKey._('vertical');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
+
+  /// The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
+  static const CommandKey merge = CommandKey._('merge');
 }
 
 /// Track Matte. The keys its typed call and its typed step write, each as the engine spells it.
@@ -4055,6 +4109,9 @@ abstract final class LayerSetTrackMatteKeys {
 
   /// The key `kind`: kind?: alpha|alphaInverted|luma|lumaInverted|preserve
   static const CommandKey kind = CommandKey._('kind');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Transform Value. The keys its typed call and its typed step write, each as the engine spells it.
@@ -5450,6 +5507,9 @@ abstract final class PaintSetCloneSourceKeys {
 
   /// The key `point`: point: \[x,y\]
   static const CommandKey point = CommandKey._('point');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Paint Stroke. The keys its typed call and its typed step write, each as the engine spells it.
@@ -5870,6 +5930,9 @@ abstract final class ProjectSetLabelKeys {
 abstract final class ProjectSetProjectCommentKeys {
   /// The key `comment`: comment
   static const CommandKey comment = CommandKey._('comment');
+
+  /// The key `merge`: a word to fold the step under: consecutive edits made under the same word are one undo step
+  static const CommandKey merge = CommandKey._('merge');
 }
 
 /// Project Item Usage. The keys its typed call and its typed step write, each as the engine spells it.
@@ -6128,6 +6191,9 @@ abstract final class PropSetKeys {
 
   /// The key `addend`: addend? (the same for a typed `+`: their own value plus it)
   static const CommandKey addend = CommandKey._('addend');
+
+  /// The key `comp`: the composition to act in, by id or name; the active composition when it is left out
+  static const CommandKey comp = CommandKey._('comp');
 }
 
 /// Add Expression. The keys its typed call and its typed step write, each as the engine spells it.

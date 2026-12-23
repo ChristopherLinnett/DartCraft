@@ -38,6 +38,16 @@ const Map<String, Object?> imported = <String, Object?>{
   'errors': <Object?>[],
 };
 
+/// The request an import of the copy [name] in the project's [media] folder sends the engine, as
+/// the tests read what it was sent.
+Map<String, Object?> importOf(Directory media, String name) =>
+    <String, Object?>{
+      'command': EngineCommandIds.fileImport,
+      'params': <String, Object?>{
+        FileImportKeys.paths: <String>['${media.path}/$name'],
+      },
+    };
+
 /// The media [sources] name, as a source of its own offers it.
 final class Offering implements MediaSource {
   const Offering(this.offered);
@@ -79,6 +89,13 @@ void main() {
   List<Object?> sentTo(StandInEngine engine) => <Object?>[
     for (final String request in engine.sent)
       jsonDecode(request.substring(request.indexOf(' '))),
+  ];
+
+  /// The requests [engine] was sent that run [command], as [sentTo] gives them.
+  List<Object?> asksOf(StandInEngine engine, String command) => <Object?>[
+    for (final Object? request in sentTo(engine))
+      if (request case {'command': final String sent} when sent == command)
+        request,
   ];
 
   List<String> filesIn(Directory folder) => <String>[
@@ -248,12 +265,7 @@ void main() {
       expect(made.merged, isFalse);
       final Directory media = session.folder.mediaDirectory;
       expect(filesIn(media), <String>['clip.mp4']);
-      expect(sentTo(engine).last, <String, Object?>{
-        'command': EngineCommandIds.fileImport,
-        'params': <String, Object?>{
-          FileImportKeys.paths: <String>['${media.path}/clip.mp4'],
-        },
-      });
+      expect(sentTo(engine).last, importOf(media, 'clip.mp4'));
     });
 
     test('the import is made through its gate once the copy has ended, and '
@@ -282,10 +294,7 @@ void main() {
       copied.complete();
       await expectLater(importing, throwsA(same(refusal)));
       expect(asked, 1);
-      expect(<Object?>[
-        for (final Object? request in sentTo(engine))
-          if (request case {'command': EngineCommandIds.fileImport}) request,
-      ], isEmpty);
+      expect(asksOf(engine, EngineCommandIds.fileImport), isEmpty);
       expect(filesIn(media), isEmpty);
     });
 
@@ -1274,16 +1283,14 @@ void main() {
       );
     });
 
-    testWidgets('the leave\'s Save asked while an edit holds the turn waits '
-        'for the turn, then saves once, never beside the edit', (
+    /// Opens the project called [name] in a workspace over [environment], with the editor's parts
+    /// and a pane of the test's own that tells it the session the screen opened, and answers that
+    /// session: the test takes the project's turn with it, as any part's edit would.
+    Future<ProjectSession> openWithTheTurnAtHand(
       WidgetTester tester,
+      String name,
+      EditorEnvironment environment,
     ) async {
-      final StandInEngine engine = StandInEngine(
-        (String method, Map<String, Object?> params) => null,
-      );
-      // The session the screen opens, told to the test by a pane of its own:
-      // the test takes the project's turn with it, as any part's edit would,
-      // and holds it across the asking.
       ProjectSession? open;
       final EditorPart turnPart = EditorPart(
         title: 'Turn',
@@ -1296,10 +1303,10 @@ void main() {
           },
         ),
       );
-      final ProjectFolder folder = await made(tester, 'Waiting save');
+      final ProjectFolder folder = await made(tester, name);
       await tester.pumpWidget(
         EditorScope(
-          environment: environment(start: () async => EffectsDocument(engine)),
+          environment: environment,
           child: MaterialApp(
             home: WorkspaceScreen(
               folder: folder,
@@ -1309,21 +1316,33 @@ void main() {
         ),
       );
       await until(tester, find.text('Import media'));
+      return open ?? (throw StateError('the test\'s own pane was never built'));
+    }
+
+    testWidgets('the leave\'s Save asked while an edit holds the turn waits '
+        'for the turn, then saves once, never beside the edit', (
+      WidgetTester tester,
+    ) async {
+      final StandInEngine engine = StandInEngine(
+        (String method, Map<String, Object?> params) => null,
+      );
+      final ProjectSession open = await openWithTheTurnAtHand(
+        tester,
+        'Waiting save',
+        environment(start: () async => EffectsDocument(engine)),
+      );
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
       await until(tester, find.text('Unsaved changes'));
       // An edit takes the turn while the dialog stands, and the person's Save
       // is asked before it lets go.
-      final EditHold held = open!.edits.take()!;
+      final EditHold held = open.edits.take()!;
       await tester.tap(find.widgetWithText(FilledButton, 'Save'));
       for (int frames = 0; frames < 20; frames++) {
         await tester.pump(const Duration(milliseconds: 20));
       }
-      List<Object?> saveAsks() => <Object?>[
-        for (final Object? request in sentTo(engine))
-          if (request case {'command': EngineCommandIds.fileSave}) request,
-      ];
+      List<Object?> saveAsks() => asksOf(engine, EngineCommandIds.fileSave);
       expect(
         saveAsks(),
         isEmpty,
@@ -1526,6 +1545,40 @@ void main() {
         expect(newProject, findsNothing);
       });
     }
+
+    testWidgets('an import asked from the sheet while another edit has the '
+        'project\'s turn copies nothing, sends no file.import and says why in '
+        'the one wording of an edit that was not made, and the same import is '
+        'made once the turn is free', (WidgetTester tester) async {
+      final StandInEngine engine = StandInEngine((_, _) => imported);
+      final ProjectSession session = await openWithTheTurnAtHand(
+        tester,
+        'Held import',
+        environment(
+          start: () async => EffectsDocument(engine),
+          offered: () => <MediaOffer>[offerOf('clip.mp4')],
+        ),
+      );
+      final Directory media = session.folder.mediaDirectory;
+      await tester.tap(find.text('Import media'));
+      await until(tester, find.text('Import file'));
+      final EditHold held = session.edits.take()!;
+      await tester.tap(find.text('clip.mp4'));
+      await until(tester, find.text(anotherEdit));
+      expect(
+        asksOf(engine, EngineCommandIds.fileImport),
+        isEmpty,
+        reason: 'an import asked while another edit has the turn sends nothing',
+      );
+      expect(filesIn(media), isEmpty, reason: 'nor copies anything');
+      held.giveBack();
+      await tester.tap(find.text('clip.mp4'));
+      await until(tester, find.text('Imported clip.mp4'));
+      expect(asksOf(engine, EngineCommandIds.fileImport), <Object?>[
+        importOf(media, 'clip.mp4'),
+      ], reason: 'the same import, made once the turn is free');
+      expect(filesIn(media), <String>['clip.mp4']);
+    });
 
     testWidgets('what a part puts in the bar stands there over the open '
         'project', (WidgetTester tester) async {

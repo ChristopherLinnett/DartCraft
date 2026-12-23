@@ -107,6 +107,17 @@ final class Rig {
   /// state [id].
   void stepOnTop(String id) =>
       h.engine.history(withStepOnTop(recorded(harnessHistory), id: id));
+
+  /// Another gesture over the same document, whose burst, open until it ends, keeps a round from
+  /// reading the slices over the document's budget.
+  DocumentGesture<double> another() => DocumentGesture<double>(
+    h.document,
+    frames: frames,
+    send: (double value) async {
+      await h.document.engine.exec(command);
+      return null;
+    },
+  );
 }
 
 /// One way a document ends while a gesture of it is open.
@@ -390,14 +401,7 @@ void main() {
       final Rig rig = Rig(heavyReadLength: 0);
       Calls(rig.h.document.composition(1).layers);
       await settle();
-      final DocumentGesture<double> other = DocumentGesture<double>(
-        rig.h.document,
-        frames: rig.frames,
-        send: (double value) async {
-          await rig.h.document.engine.exec(command);
-          return null;
-        },
-      );
+      final DocumentGesture<double> other = rig.another();
       rig.gesture.update(1);
       await rig.frame();
       final int lines = rig.h.rounds.length;
@@ -425,14 +429,7 @@ void main() {
       final Rig rig = Rig(heavyReadLength: 0);
       Calls(rig.h.document.composition(1).layers);
       await settle();
-      final DocumentGesture<double> other = DocumentGesture<double>(
-        rig.h.document,
-        frames: rig.frames,
-        send: (double value) async {
-          await rig.h.document.engine.exec(command);
-          return null;
-        },
-      );
+      final DocumentGesture<double> other = rig.another();
       rig.gesture.update(1);
       await rig.frame();
       final Future<void> end = rig.gesture.end();
@@ -682,6 +679,26 @@ void main() {
         expect(rig.gesture.error.value, isNull);
       });
 
+      test('by ${ended.how} leaves what the gesture sent read once its call '
+          'is answered, with nothing read for it', () async {
+        final Rig rig = Rig()..gesture.update(1);
+        rig.h.transport.holdRequests = true;
+        await rig.frame();
+        await ended.end(rig);
+        await settle();
+        bool read = false;
+        unawaited(rig.gesture.callsRead.then((_) => read = true));
+        await settle();
+        expect(read, isFalse, reason: 'its call is out');
+        final int lines = rig.h.transport.lines.length;
+        rig.h.transport
+          ..holdRequests = false
+          ..answerHeldRequest();
+        await rig.release();
+        expect(read, isTrue);
+        expect(rig.h.transport.lines, hasLength(lines), reason: 'no read');
+      });
+
       test('by ${ended.how} leaves the history to be read alone: answered '
           'while the engine runs, refused with its typed error once it has '
           'ended', () async {
@@ -926,6 +943,104 @@ void main() {
       rig.gesture.dispose();
       await end;
       expect(rig.gesture.hasEnded, isTrue);
+    });
+
+    test('what it sent is read once its calls are answered and a round asked '
+        'for after them has read what they did, after a dispose too', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      rig.h.transport.holdRequests = true;
+      await rig.frame();
+      rig.gesture
+        ..update(2)
+        ..dispose();
+      bool read = false;
+      unawaited(rig.gesture.callsRead.then((_) => read = true));
+      await settle();
+      expect(read, isFalse, reason: 'its call is out');
+      final int lines = rig.h.transport.lines.length;
+      rig.h.transport
+        ..holdLines = true
+        ..holdRequests = false
+        ..answerHeldRequest();
+      await settle();
+      expect(
+        rig.h.transport.lines.length,
+        greaterThan(lines),
+        reason: 'a round after the answer is on its way',
+      );
+      expect(read, isFalse, reason: 'the round after the answer is not read');
+      rig.h.transport.holdLines = false;
+      while (rig.h.transport.held.isNotEmpty) {
+        rig.h.transport.answerHeld();
+        await settle();
+      }
+      expect(read, isTrue);
+      expect(rig.sent, <Object?>[1.0], reason: 'nothing more was sent');
+    });
+
+    test('what it sent is read once the slices another gesture\'s burst held '
+        'back are, after a dispose too', () async {
+      final Rig rig = Rig(heavyReadLength: 0);
+      Calls(rig.h.document.composition(1).layers);
+      await settle();
+      final DocumentGesture<double> other = rig.another();
+      rig.gesture.update(1);
+      await rig.frame();
+      final int lines = rig.h.rounds.length;
+      rig.gesture.dispose();
+      bool read = false;
+      unawaited(rig.gesture.callsRead.then((_) => read = true));
+      await settle();
+      expect(
+        rig.h.rounds.skip(lines).expand((List<String> line) => line),
+        isNot(contains(readComposition)),
+      );
+      expect(read, isFalse, reason: 'the slice is not read');
+      await other.end();
+      await settle();
+      expect(rig.h.rounds.last, <String>[readComposition]);
+      expect(read, isTrue);
+    });
+
+    test('what a gesture that is live sent is read only once it has '
+        'ended', () async {
+      final Rig rig = Rig()..gesture.update(1);
+      await rig.frame();
+      bool read = false;
+      unawaited(rig.gesture.callsRead.then((_) => read = true));
+      await settle();
+      expect(read, isFalse, reason: 'the gesture is live');
+      await rig.gesture.end();
+      await settle();
+      expect(read, isTrue);
+    });
+
+    test('what it sent is read once: by its end, or by the first ask after a '
+        'dispose, however often it is asked', () async {
+      final Rig ended = Rig()..gesture.update(1);
+      await ended.gesture.end();
+      final int endedLines = ended.h.transport.lines.length;
+      await ended.gesture.callsRead;
+      await ended.gesture.callsRead;
+      await settle();
+      expect(
+        ended.h.transport.lines,
+        hasLength(endedLines),
+        reason: 'the end read it',
+      );
+      final Rig disposed = Rig()..gesture.update(1);
+      await disposed.frame();
+      disposed.gesture.dispose();
+      await settle();
+      final int disposedLines = disposed.h.transport.lines.length;
+      await disposed.gesture.callsRead;
+      await disposed.gesture.callsRead;
+      await settle();
+      expect(
+        disposed.h.transport.lines,
+        hasLength(disposedLines + 1),
+        reason: 'the first ask asked for one round',
+      );
     });
   });
 

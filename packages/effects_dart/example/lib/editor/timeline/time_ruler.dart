@@ -94,7 +94,6 @@ final class _PlayheadDrag extends FingerDrag {
   _PlayheadDrag(TimelineScope scope, this._timeAt)
     : super(
         scope.settings,
-        document: scope.document,
         gesture: scope.playhead.begin(),
         report: scope.report,
       );

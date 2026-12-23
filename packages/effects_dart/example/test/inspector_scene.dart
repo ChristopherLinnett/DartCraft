@@ -294,7 +294,7 @@ final class InspectorScene {
       PropSetKeys.path: path,
       PropSetKeys.value: value,
       PropSetKeys.layer: ItemReference.id(layer),
-      EffectsEngine.compositionKey: sceneComposition,
+      PropSetKeys.comp: sceneComposition,
     }),
   );
 
@@ -337,7 +337,7 @@ final class InspectorScene {
       EffectReorderKeys.effect: ItemReference.id(uid),
       EffectReorderKeys.index: place,
       EffectReorderKeys.layer: ItemReference.id(sceneLayer),
-      EffectsEngine.compositionKey: sceneComposition,
+      EffectReorderKeys.comp: sceneComposition,
     }),
   );
 
