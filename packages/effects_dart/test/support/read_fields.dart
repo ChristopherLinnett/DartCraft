@@ -93,13 +93,9 @@ List<RecordedReply> recordedReplies() {
   return replies;
 }
 
-/// What [read] makes of [json], as the values the slices hold: asked first whose reply it is, as a
-/// round asks, since that reads a field too.
-Object? parsed(DocumentRead<Object> read, Object? json) {
-  final ReplyValue reply = ReplyValue(read.tool, json);
-  read.answersAnotherLayer(reply);
-  return valuesOf(read.parse(reply));
-}
+/// What [read] makes of [json], as the values the slices hold.
+Object? parsed(DocumentRead<Object> read, Object? json) =>
+    valuesOf(read.parse(ReplyValue(read.tool, json)));
 
 /// [json] with the field at [path] given another name wherever it is, as an engine that renamed
 /// the field would write the reply.

@@ -16,7 +16,7 @@ import '../support/reply_changes.dart';
 import '../support/turns.dart';
 
 const String readProperty =
-    'get_property {"comp":1,"layer":43,"path":"transform/opacity"}';
+    'get_property {"comp":1,"layer":"@43","path":"transform/opacity"}';
 
 /// A length the recorded composition's reply is over and the recorded property's is under, so that
 /// a document made with it reads the composition as it reads a big one.

@@ -698,6 +698,7 @@ final class PropCommands {
   /// - [follow]: The key `follow`: follow? (with dims: components that move on each other layer by the change its first typed component takes)
   /// - [factor]: The key `factor`: factor? (with selected, a typed `*` or `/`: the other layers take their own value times it, in the dims components of a vector)
   /// - [addend]: The key `addend`: addend? (the same for a typed `+`: their own value plus it)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -716,6 +717,7 @@ final class PropCommands {
     Object? follow,
     Object? factor,
     Object? addend,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'prop.set', <String, Object?>{
     PropSetKeys.layer: layer,
@@ -732,6 +734,7 @@ final class PropCommands {
     PropSetKeys.follow: follow,
     PropSetKeys.factor: factor,
     PropSetKeys.addend: addend,
+    PropSetKeys.comp: comp,
   }, extra: extra);
 
   /// Set Property Value. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -752,6 +755,7 @@ final class PropCommands {
   /// - [follow]: The key `follow`: follow? (with dims: components that move on each other layer by the change its first typed component takes)
   /// - [factor]: The key `factor`: factor? (with selected, a typed `*` or `/`: the other layers take their own value times it, in the dims components of a vector)
   /// - [addend]: The key `addend`: addend? (the same for a typed `+`: their own value plus it)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setStep({
@@ -769,6 +773,7 @@ final class PropCommands {
     Object? follow,
     Object? factor,
     Object? addend,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.set', <String, Object?>{
     PropSetKeys.layer: layer,
@@ -785,6 +790,7 @@ final class PropCommands {
     PropSetKeys.follow: follow,
     PropSetKeys.factor: factor,
     PropSetKeys.addend: addend,
+    PropSetKeys.comp: comp,
   }, extra: extra);
 
   /// Add Expression.

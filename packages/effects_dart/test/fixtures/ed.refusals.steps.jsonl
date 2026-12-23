@@ -10,21 +10,22 @@
 {"jsonrpc":"2.0","id":"case: a composition and a layer","method":"ping"}
 {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.undo","params":{"expect":"s1"}}}}
 {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"time.set","params":{}}}}
-{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[4],"delta":1,"comp":99}}}}
-{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":[28],"delta":1}}}}
-{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.arrange","params":{"layers":[4,999],"to":"back"}}}}
-{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.select","params":{"layers":[4]}},{"command":"layer.timing","params":{"layers":[4,999],"delta":1}}],"label":"Many"}}}}
-{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.splitLayer","params":{"layers":[999]}}}}
-{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"layer.timing","params":{"layers":[4],"delta":1}},{"command":"layer.timing","params":{"layers":[999],"delta":1}}],"label":"Two"}}}}
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":["@4"],"delta":1,"comp":99}}}}
+{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":["@28"],"delta":1}}}}
+{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.arrange","params":{"layers":["@4","@999"],"to":"back"}}}}
+{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.select","params":{"layers":["@4"]}},{"command":"layer.timing","params":{"layers":["@4","@999"],"delta":1}}],"label":"Many"}}}}
+{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.splitLayer","params":{"layers":["@999"]}}}}
+{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"layer.timing","params":{"layers":["@4"],"delta":1}},{"command":"layer.timing","params":{"layers":["@999"],"delta":1}}],"label":"Two"}}}}
+{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.select","params":{"layers":["@999"]}}}}
 {"jsonrpc":"2.0","id":"setup: an instance of a composition with a media control","method":"ping"}
-{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"file.import","params":{"paths":["<container>/tiny.png"]}}}}
-{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.new","params":{"name":"Inner"}}}}
-{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.addItem","params":{"item":27}}}}
-{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"essential.addMedia","params":{"layer":29,"name":"Photo"}}}}
-{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.new","params":{"name":"Outer"}}}}
-{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.addItem","params":{"item":28}}}}
+{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"file.import","params":{"paths":["<container>/tiny.png"]}}}}
+{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.new","params":{"name":"Inner"}}}}
+{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.addItem","params":{"item":27}}}}
+{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"essential.addMedia","params":{"layer":29,"name":"Photo"}}}}
+{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.new","params":{"name":"Outer"}}}}
+{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.addItem","params":{"item":28}}}}
 {"jsonrpc":"2.0","id":"case: a fill of the media control, and a layer that holds no instance","method":"ping"}
-{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"essential.set","params":{"layer":54,"control":"Photo","item":28}}}}
-{"jsonrpc":"2.0","id":28,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.newSolid","params":{"name":"Plain"}}}}
-{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"essential.set","params":{"layer":82,"control":"Photo","value":1}}}}
-{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"essential.instance","params":{"layer":82}}}}
+{"jsonrpc":"2.0","id":28,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"essential.set","params":{"layer":54,"control":"Photo","item":28}}}}
+{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.newSolid","params":{"name":"Plain"}}}}
+{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"essential.set","params":{"layer":82,"control":"Photo","value":1}}}}
+{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"essential.instance","params":{"layer":82}}}}

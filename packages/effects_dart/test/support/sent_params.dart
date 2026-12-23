@@ -55,6 +55,17 @@ extension type const SentParams(Map<String, Object?> _sent)
 Object? plain(Object? value) =>
     value is JsonRepresentable ? value.toJson() : value;
 
+/// The one of [ids] that [named] names by itself alone, as [ItemReference.id] writes an id, which is
+/// how the controllers and the document's reads name a layer or an effect; `null` where it names
+/// none of them. A stand-in reads a reference by the writing of each id it holds, so nothing here
+/// takes the engine's words for a reference apart.
+int? namedAmong(Object? named, Iterable<int> ids) {
+  for (final int id in ids) {
+    if (ItemReference.id(id).toJson() == plain(named)) return id;
+  }
+  return null;
+}
+
 /// The key [command] carries the key of its undo step under, and what [sent], its parameters,
 /// carries there; `null` for a command that takes none. The engine folds the calls that carry one
 /// such key into one step, and each command names it as its own key: these are the commands a

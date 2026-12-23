@@ -98,10 +98,12 @@ final class InspectorScene {
   static String _key(String tool, EngineJson arguments) =>
       '$tool ${jsonEncode(<String, Object?>{for (final String name in arguments.keys.toList()..sort()) name: arguments[name]})}';
 
-  static String _propertyKey(int layer, String path) => _key(
-    EngineTools.getProperty,
-    <String, Object?>{'comp': sceneComposition, 'layer': layer, 'path': path},
-  );
+  static String _propertyKey(int layer, String path) =>
+      _key(EngineTools.getProperty, <String, Object?>{
+        'comp': sceneComposition,
+        'layer': ItemReference.id(layer).toJson(),
+        'path': path,
+      });
 
   // -- What is read ---------------------------------------------------------------------------
 
@@ -160,7 +162,8 @@ final class InspectorScene {
   }
 
   StandInRefusal _unread(String tool, EngineJson arguments) {
-    final bool hasLayer = _trees(arguments['layer']! as int).isNotEmpty;
+    final int? layer = _layerNamed(arguments['layer']);
+    final bool hasLayer = layer != null && _trees(layer).isNotEmpty;
     final String command = switch (tool) {
       EngineTools.getLayer => EngineCommandIds.layerTree,
       EngineTools.getProperty => EngineCommandIds.propGet,
@@ -168,7 +171,7 @@ final class InspectorScene {
     };
     return StandInRefusal(
       'invalid parameters for `$command`: '
-      '${hasLayer ? 'no property `${arguments['path']}`' : 'no layer ${arguments['layer']}'}',
+      '${hasLayer ? 'no property `${arguments['path']}`' : 'no layer ${jsonEncode(arguments['layer'])}'}',
     );
   }
 
@@ -227,6 +230,20 @@ final class InspectorScene {
         value,
   ];
 
+  /// The layer [named] names, by its id alone as [ItemReference.id] writes it, which is how the
+  /// inspector and the document's reads name every layer; `null` where it names no layer of the
+  /// composition.
+  int? _layerNamed(Object? named) => namedAmong(named, <int>[
+    for (final Object? row in _composition['layers']! as List<Object?>)
+      (row! as EngineJson)['id']! as int,
+  ]);
+
+  /// The layer [named] names, in a call the scene makes no refusal of a layer for: no test sends
+  /// such a call naming a layer the scene does not hold.
+  int _layerIn(Object? named) =>
+      _layerNamed(named) ??
+      (throw StateError('a call names no layer of the scene: $named'));
+
   EngineJson get _composition =>
       _document[_key(EngineTools.getComp, <String, Object?>{
         'comp': sceneComposition,
@@ -276,8 +293,8 @@ final class InspectorScene {
     SentParams(<String, Object?>{
       PropSetKeys.path: path,
       PropSetKeys.value: value,
-      PropSetKeys.layer: layer,
-      EffectsEngine.compositionKey: sceneComposition,
+      PropSetKeys.layer: ItemReference.id(layer),
+      PropSetKeys.comp: sceneComposition,
     }),
   );
 
@@ -293,7 +310,7 @@ final class InspectorScene {
       PropAddKeyKeys.path: path,
       PropAddKeyKeys.time: time,
       PropAddKeyKeys.value: value,
-      PropAddKeyKeys.layer: layer,
+      PropAddKeyKeys.layer: ItemReference.id(layer),
       PropAddKeyKeys.comp: sceneComposition,
     }),
   );
@@ -305,7 +322,7 @@ final class InspectorScene {
               EngineCommandIds.effectApply,
               SentParams(<String, Object?>{
                 EffectApplyKeys.effect: name,
-                EffectApplyKeys.layers: <Object?>[sceneLayer],
+                EffectApplyKeys.layers: <Object?>[ItemReference.id(sceneLayer)],
                 EffectsEngine.compositionKey: sceneComposition,
               }),
             )!
@@ -317,10 +334,10 @@ final class InspectorScene {
   void moveEffect(int uid, int place) => command(
     EngineCommandIds.effectReorder,
     SentParams(<String, Object?>{
-      EffectReorderKeys.effect: uid,
+      EffectReorderKeys.effect: ItemReference.id(uid),
       EffectReorderKeys.index: place,
-      EffectReorderKeys.layer: sceneLayer,
-      EffectsEngine.compositionKey: sceneComposition,
+      EffectReorderKeys.layer: ItemReference.id(sceneLayer),
+      EffectReorderKeys.comp: sceneComposition,
     }),
   );
 
@@ -328,7 +345,7 @@ final class InspectorScene {
   void endLayer(double seconds) => command(
     EngineCommandIds.layerTiming,
     SentParams(<String, Object?>{
-      LayerTimingKeys.layers: <Object?>[sceneLayer],
+      LayerTimingKeys.layers: <Object?>[ItemReference.id(sceneLayer)],
       LayerTimingKeys.out: seconds,
     }),
   );
@@ -492,8 +509,10 @@ final class InspectorScene {
     required Object? path,
   }) {
     _inTheComposition(comp);
-    final int id = (layer! as num).toInt();
-    if (_trees(id).isEmpty) throw refusal(command, 'no layer $id');
+    final int? id = _layerNamed(layer);
+    if (id == null || _trees(id).isEmpty) {
+      throw refusal(command, 'no layer ${jsonEncode(layer)}');
+    }
     return _document[_propertyKey(id, '$path')] ??
         (throw refusal(command, 'no property `$path`'));
   }
@@ -610,7 +629,7 @@ final class InspectorScene {
       'count': keys.length,
       'layerTime': seconds,
       'time': seconds,
-      ..._warned((layer! as num).toInt(), seconds),
+      ..._warned(_layerIn(layer), seconds),
     };
   }
 
@@ -665,7 +684,7 @@ final class InspectorScene {
       'compTime': seconds,
       'layerTime': seconds,
       'time': seconds,
-      ..._warned((layer! as num).toInt(), seconds),
+      ..._warned(_layerIn(layer), seconds),
     };
   }
 
@@ -712,7 +731,7 @@ final class InspectorScene {
             }
             selected = keys[_nearest(keys, named['time'])];
             final EngineJson warned = _warned(
-              named['layer']! as int,
+              _layerIn(named['layer']),
               _timeOf(selected),
             );
             results.add(<String, Object?>{
@@ -720,7 +739,7 @@ final class InspectorScene {
               'keys': <Object?>[
                 <String, Object?>{
                   'compTime': selected['compTime'],
-                  'layer': named['layer'],
+                  'layer': _layerIn(named['layer']),
                   'layerTime': selected['layerTime'],
                   'prop': of['uid'],
                   'time': selected['time'],
@@ -777,9 +796,9 @@ final class InspectorScene {
       throw refusal(EngineCommandIds.effectApply, 'unknown effect `$named`');
     }
     return _step('Apply ${effect['name']}', null, () {
-      final int layer =
-          ((params[EffectApplyKeys.layers]! as List<Object?>).single! as num)
-              .toInt();
+      final int layer = _layerIn(
+        (params[EffectApplyKeys.layers]! as List<Object?>).single,
+      );
       final int place = _effects(layer).first.length + 1;
       final String path = 'effects/#$place';
       final int uid = _nextId();
@@ -842,7 +861,8 @@ final class InspectorScene {
   ];
 
   /// The uid of the effect a call of [command] names by [effect], an effect of [layer] in the
-  /// composition [comp]. The engine takes a number that is none for a place.
+  /// composition [comp], by its uid alone as [ItemReference.id] writes it, which is how the
+  /// inspector names every effect: one that names no effect of the layer is refused.
   int _effectOf(
     String command, {
     required Object? comp,
@@ -850,12 +870,8 @@ final class InspectorScene {
     required Object? effect,
   }) {
     _inTheComposition(comp);
-    final int named = (effect! as num).toInt();
-    final List<int> uids = effectUids(layer: (layer! as num).toInt());
-    if (uids.contains(named)) return named;
-    return named >= 1 && named <= uids.length
-        ? uids[named - 1]
-        : throw refusal(command, 'no such effect $named');
+    return namedAmong(effect, effectUids(layer: _layerIn(layer))) ??
+        (throw refusal(command, 'no such effect ${jsonEncode(effect)}'));
   }
 
   Object? _reorder(SentParams params) {
@@ -865,7 +881,7 @@ final class InspectorScene {
       layer: params[EffectReorderKeys.layer],
       effect: params[EffectReorderKeys.effect],
     );
-    final int layer = (params[EffectReorderKeys.layer]! as num).toInt();
+    final int layer = _layerIn(params[EffectReorderKeys.layer]);
     final int place = (params[EffectReorderKeys.index]! as num).toInt();
     _arrange(layer, (List<Object?> effects) {
       final int from = effects.indexWhere(
@@ -885,7 +901,7 @@ final class InspectorScene {
       effect: params[EffectRemoveKeys.effect],
     );
     _arrange(
-      (params[EffectRemoveKeys.layer]! as num).toInt(),
+      _layerIn(params[EffectRemoveKeys.layer]),
       (List<Object?> effects) => effects.removeWhere(
         (Object? effect) => (effect! as EngineJson)['uid'] == uid,
       ),
@@ -922,11 +938,12 @@ final class InspectorScene {
       final EngineJson named =
           jsonDecode(key.substring(EngineTools.getProperty.length))!
               as EngineJson;
-      final String? path = named['layer'] == layer
+      final int held = _layerIn(named['layer']);
+      final String? path = held == layer
           ? placed('${named['path']}')
           : '${named['path']}';
       if (path != null) {
-        arranged[_propertyKey(named['layer']! as int, path)] = value;
+        arranged[_propertyKey(held, path)] = value;
       }
     }
     _document
@@ -937,7 +954,7 @@ final class InspectorScene {
   Object? _trim(SentParams params) {
     for (final Object? named
         in params[LayerTimingKeys.layers]! as List<Object?>) {
-      final int layer = (named! as num).toInt();
+      final int layer = _layerIn(named);
       for (final EngineJson timed in <EngineJson>[
         ..._trees(layer),
         for (final Object? row in _composition['layers']! as List<Object?>)

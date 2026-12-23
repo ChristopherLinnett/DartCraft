@@ -1170,8 +1170,8 @@ final class DocumentCore {
         return true;
       case ReadFailed(:final CraftException failure, :final bool gone):
         if (gone && source is _LayerHeldSource<Object>) {
-          // The engine itself says there is no such layer or property, in words or by answering
-          // for another layer: the round no longer lists what the slice holds.
+          // The engine itself says there is no such layer or property: the round no longer lists
+          // what the slice holds.
           _close(source, changes);
         } else {
           changes.read(source.slices, failure);
@@ -1208,9 +1208,10 @@ final class DocumentCore {
   }
 
   /// Closes the slices that [answers], read in a round that knows no identity, show to be gone:
-  /// what a composition's listing no longer holds, and what the engine says there is no such layer
-  /// or property of, or answers another layer's for. Nothing is taken in, and nothing is kept of
-  /// what was read, so that the round that does read an identity reads it all again.
+  /// what a composition's listing no longer holds, what the engine says there is no such layer or
+  /// property of, and what it answers with another uid than the one a slice holds. Nothing is
+  /// taken in, and nothing is kept of what was read, so that the round that does read an identity
+  /// reads it all again.
   void _retire(
     List<_Source<Object>> sources,
     Map<_Source<Object>, ReadOutcome> answers,

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart' show recordingIndex;
+import 'package:effects_dart/effects_dart.dart' show ItemReference;
 import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -216,16 +217,16 @@ final class RecordedEngine {
   );
 
   /// Answers the read, [depth] groups deep, of the property tree of the layer [line] is the reply
-  /// of, by the id it holds, in the composition [comp].
+  /// of, by the id it holds, or of [id] when given, in the composition [comp].
   void layer(String line, {required int comp, required int depth, int? id}) =>
       answers('get_layer', <String, Object?>{
         'comp': comp,
-        'layer': id ?? jsonOf(line)['id'],
+        'layer': ItemReference.id(id ?? jsonOf(line)['id']! as int),
         'depth': depth,
       }, line);
 
-  /// Answers the read of the property at [path] of the layer [line] names, in the composition
-  /// [comp].
+  /// Answers the read of the property at [path] of the layer [line] names, or of [layer] when
+  /// given, in the composition [comp].
   void property(
     String line, {
     required int comp,
@@ -233,7 +234,7 @@ final class RecordedEngine {
     int? layer,
   }) => answers('get_property', <String, Object?>{
     'comp': comp,
-    'layer': layer ?? jsonOf(line)['layer'],
+    'layer': ItemReference.id(layer ?? jsonOf(line)['layer']! as int),
     'path': path,
   }, line);
 
