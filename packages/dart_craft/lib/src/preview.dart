@@ -54,11 +54,11 @@ enum PreviewState {
   /// surface's return: the preview can draw again, and the next frame drawn clears the error.
   ready,
 
-  /// The platform took the app off the screen, which has no error, or the feed lost its surface or device without
-  /// notice, which carries the typed error it lost them with. The last request is drawn again by itself when the
-  /// platform hands the surface back, with no call from Dart; a new request draws when it can. A play ends here
-  /// and is the app's to start again. Nothing is told while the app is suspended, so an app may hear `lost` and
-  /// `ready` together on its return.
+  /// The platform took the app off the screen, which has no error, or the feed lost its surface or device, which
+  /// carries the typed error it lost them with: on the GPU feed, the engine's own refusal of them, which says why. The
+  /// last request is drawn again by itself when the platform hands the surface back, with no call from Dart; a new
+  /// request draws when it can. A play ends here and is the app's to start again. Nothing is told while the app is
+  /// suspended, so an app may hear `lost` and `ready` together on its return.
   lost,
 
   /// The engine this preview draws from has ended.
@@ -475,8 +475,7 @@ final class PreviewController {
   /// Asks a texture size in physical pixels, at most [maxPreviewSide] a side and [maxPreviewPixels] in all: a larger
   /// size fails with an [InvalidParamsException] naming it and the limit, and the size in use is left as it was. The
   /// size in use is `handle.pixelSize`. The next frame is drawn at it into the same texture. Completes when the size
-  /// in use is set. On Android, a `gpu` feed whose engine has answered nothing for 30 seconds leaves the size as it
-  /// was, and this fails with a [GpuException], as a frame that waited as long does.
+  /// in use is set.
   Future<void> setPixelSize(Size pixelSize) async {
     _refuseDisposed();
     // One at a time, in the order they were asked: the native side answers a channel's calls on many threads,

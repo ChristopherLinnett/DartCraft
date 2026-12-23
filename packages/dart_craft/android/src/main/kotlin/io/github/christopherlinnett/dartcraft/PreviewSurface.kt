@@ -13,8 +13,8 @@ import java.nio.ByteBuffer
 /**
  * One preview's texture as its feed uses it: Flutter's surface producer on a device, and a stand-in in a test.
  *
- * [setCallback] and [release] are called on the main thread, where Flutter insists on them. [setSize], [post],
- * [window] and [forcedWindow] are called under the feed's lock, and [load] outside it.
+ * [setCallback] and [release] are called on the main thread, where Flutter insists on them. [setSize], [post] and
+ * [window] are called under the feed's lock, and [load] outside it.
  */
 interface PreviewSurface {
     /** What Dart hands to Flutter's own `Texture`; the same for the surface's whole life. */
@@ -42,15 +42,9 @@ interface PreviewSurface {
     /**
      * The window a GPU preview attaches this texture to, asked for afresh at every draw, because the producer
      * replaces its surface on a new size and when the platform takes it. The same object while the surface is the
-     * same, which is how whoever attached a window tells it is still the one being let go of.
+     * same, which is how the feed tells that the window its slot holds is still the surface's.
      */
     fun window(): PreviewWindow
-
-    /**
-     * A window the producer is forced to make afresh: after a write to [window]'s surface failed, only a window
-     * nothing has attached yet tells a replaced surface from a dead one.
-     */
-    fun forcedWindow(): PreviewWindow
 
     /** Lets the texture go. */
     fun release()
@@ -180,8 +174,6 @@ private class ProducerSurface(
         val current = producer.surface
         return attachable?.takeIf { it.surface === current } ?: PlatformWindow(current).also { attachable = it }
     }
-
-    override fun forcedWindow(): PreviewWindow = PlatformWindow(producer.getForcedNewSurface()).also { attachable = it }
 
     override fun release() = producer.release()
 

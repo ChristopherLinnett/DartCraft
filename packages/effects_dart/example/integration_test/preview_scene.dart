@@ -175,6 +175,17 @@ final class PreviewScene {
         solidHeight: _read.solidHeight,
       );
 
+  /// A composition [seconds] long of the scene's size that holds nothing, so all of it reads as
+  /// [nothing].
+  Future<ItemReference> emptyCompositionOf({int seconds = 3}) =>
+      makeComposition(
+        engine,
+        seconds,
+        name: 'Empty',
+        width: width,
+        height: height,
+      );
+
   /// The composition's own figures, as the document's `settings` slice reads them.
   Future<CompositionState> figuresOf(ItemReference comp) async {
     final Object? reply = await askTool(

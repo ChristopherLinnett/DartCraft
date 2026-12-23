@@ -195,17 +195,14 @@ Future<void> expectFinishedMovie(
 }
 
 /// Makes a composition named [name] in [engine], of [seconds] seconds at 30 frames a second and
-/// [width] by [height] pixels, with one solid of [color] in it, of [solidWidth] by [solidHeight]
-/// pixels when they are given and of the composition's size when not, and answers the composition.
-Future<ItemReference> makeSolidComposition(
+/// [width] by [height] pixels, with nothing in it, and answers the composition, which the engine
+/// makes the active one.
+Future<ItemReference> makeComposition(
   EffectsEngine engine,
   int seconds, {
   String name = 'Export',
   int width = 640,
   int height = 360,
-  CraftColor color = const RgbColor(0.2, 0.4, 0.6),
-  int? solidWidth,
-  int? solidHeight,
 }) async {
   final Object? made = await answered(
     engine.comp.new_(
@@ -217,6 +214,31 @@ Future<ItemReference> makeSolidComposition(
     ),
     'the made composition',
   );
+  return ItemReference.id(
+    ((made! as Map<String, Object?>)['comp']! as num).toInt(),
+  );
+}
+
+/// Makes a composition as [makeComposition] does, with one solid of [color] in it, of
+/// [solidWidth] by [solidHeight] pixels when they are given and of the composition's size when
+/// not, and answers the composition.
+Future<ItemReference> makeSolidComposition(
+  EffectsEngine engine,
+  int seconds, {
+  String name = 'Export',
+  int width = 640,
+  int height = 360,
+  CraftColor color = const RgbColor(0.2, 0.4, 0.6),
+  int? solidWidth,
+  int? solidHeight,
+}) async {
+  final ItemReference made = await makeComposition(
+    engine,
+    seconds,
+    name: name,
+    width: width,
+    height: height,
+  );
   await answered(
     engine.layer.newSolid(
       name: 'Fill',
@@ -226,9 +248,7 @@ Future<ItemReference> makeSolidComposition(
     ),
     'the added solid layer',
   );
-  return ItemReference.id(
-    ((made! as Map<String, Object?>)['comp']! as num).toInt(),
-  );
+  return made;
 }
 
 /// The control of [controls] named [name].

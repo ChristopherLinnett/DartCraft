@@ -106,6 +106,68 @@ void main() {
       },
       timeout: testLimit,
     );
+
+    boundedTestWidgets(
+      'two previews of one engine each draw into their own texture, and the '
+      'one left draws on once the other is disposed, with the engine\'s GPU '
+      '${gpu.name}',
+      (WidgetTester tester) async {
+        final PreviewScene scene = await PreviewScene.start(gpu);
+        final ItemReference solidComp = await scene.compositionOf();
+        final ItemReference emptyComp = await scene.emptyCompositionOf();
+        final PreviewController first = await scene.previewing();
+        final PreviewController second = await scene.previewing();
+        Future<Pixel> middleOf(PreviewController controller) async =>
+            (await textureOf(tester, controller)).middle;
+        Future<void> shows(
+          PreviewController controller,
+          ItemReference comp,
+          String what,
+        ) async => expect(
+          await answered(
+            controller.showComp(comp: comp, seconds: shownAt),
+            what,
+          ),
+          isNotNull,
+          reason: '$what is shown',
+        );
+
+        // A frame of the empty composition shown in the second preview leaves the first's texture as
+        // the first drew it, and the second's holds that frame.
+        await shows(first, solidComp, 'the first preview\'s solid');
+        await shows(second, emptyComp, 'the second preview\'s empty frame');
+        expectPixel(
+          await middleOf(first),
+          solidPixel,
+          'the first texture\'s middle',
+        );
+        expectPixel(
+          await middleOf(second),
+          nothing,
+          'the second texture\'s middle',
+        );
+        // The second draws the solid into its own texture.
+        await shows(second, solidComp, 'the second preview\'s solid');
+        expectPixel(
+          await middleOf(second),
+          solidPixel,
+          'the second texture\'s middle, solid',
+        );
+        // The first goes, and the second draws on: what it shows next is in its texture.
+        await answered(first.dispose(), 'the first preview disposed');
+        await shows(
+          second,
+          emptyComp,
+          'the second preview\'s empty frame again',
+        );
+        expectPixel(
+          await middleOf(second),
+          nothing,
+          'the second texture\'s middle, emptied',
+        );
+      },
+      timeout: testLimit,
+    );
   }
 
   boundedTestWidgets(
@@ -279,16 +341,7 @@ void main() {
       final ItemReference named = await scene.compositionOf();
       final CompositionState figures = await scene.figuresOf(named);
       // The active composition holds nothing, so a play of it would show nothing.
-      await answered(
-        scene.engine.comp.new_(
-          name: 'Active',
-          width: width,
-          height: height,
-          frameRate: 30,
-          duration: 3,
-        ),
-        'the made composition',
-      );
+      await scene.emptyCompositionOf();
       final PreviewController controller = await scene.previewing();
       final List<double> reported = <double>[];
       controller.handle.shown.addListener(() {
