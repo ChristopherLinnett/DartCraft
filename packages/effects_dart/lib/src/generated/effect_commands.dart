@@ -538,17 +538,20 @@ final class EffectCommands {
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect: index|uid|name
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> remove({
     Object? layer,
     required ItemReference effect,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'effect.remove', <String, Object?>{
         EffectRemoveKeys.layer: layer,
         EffectRemoveKeys.effect: effect,
+        EffectRemoveKeys.comp: comp,
       }, extra: extra);
 
   /// Remove Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -557,15 +560,18 @@ final class EffectCommands {
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect: index|uid|name
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeStep({
     Object? layer,
     required ItemReference effect,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.remove', <String, Object?>{
     EffectRemoveKeys.layer: layer,
     EffectRemoveKeys.effect: effect,
+    EffectRemoveKeys.comp: comp,
   }, extra: extra);
 
   /// Remove All.
@@ -573,16 +579,21 @@ final class EffectCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removeAll({
     List<ItemReference>? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
     'effect.removeAll',
-    <String, Object?>{EffectRemoveAllKeys.layers: layers},
+    <String, Object?>{
+      EffectRemoveAllKeys.layers: layers,
+      EffectRemoveAllKeys.comp: comp,
+    },
     extra: extra,
   );
 
@@ -591,13 +602,16 @@ final class EffectCommands {
   /// The engine describes its parameters as: {layers?}
   ///
   /// - [layers]: The key `layers`: layers?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeAllStep({
     List<ItemReference>? layers,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.removeAll', <String, Object?>{
     EffectRemoveAllKeys.layers: layers,
+    EffectRemoveAllKeys.comp: comp,
   }, extra: extra);
 
   /// Reorder Effect.
@@ -607,6 +621,7 @@ final class EffectCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect
   /// - [index]: The key `index`: index
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -614,6 +629,7 @@ final class EffectCommands {
     ItemReference? layer,
     required Object effect,
     required Object index,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -622,6 +638,7 @@ final class EffectCommands {
       EffectReorderKeys.layer: layer,
       EffectReorderKeys.effect: effect,
       EffectReorderKeys.index: index,
+      EffectReorderKeys.comp: comp,
     },
     extra: extra,
   );
@@ -633,17 +650,20 @@ final class EffectCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect
   /// - [index]: The key `index`: index
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep reorderStep({
     ItemReference? layer,
     required Object effect,
     required Object index,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.reorder', <String, Object?>{
     EffectReorderKeys.layer: layer,
     EffectReorderKeys.effect: effect,
     EffectReorderKeys.index: index,
+    EffectReorderKeys.comp: comp,
   }, extra: extra);
 
   /// Reset Effect.
@@ -689,6 +709,7 @@ final class EffectCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect
   /// - [label]: The key `label`: label: name|index 0-16 (None clears)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -696,6 +717,7 @@ final class EffectCommands {
     ItemReference? layer,
     required Object effect,
     required Object label,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -704,6 +726,7 @@ final class EffectCommands {
       EffectSetLabelKeys.layer: layer,
       EffectSetLabelKeys.effect: effect,
       EffectSetLabelKeys.label: label,
+      EffectSetLabelKeys.comp: comp,
     },
     extra: extra,
   );
@@ -715,17 +738,20 @@ final class EffectCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect
   /// - [label]: The key `label`: label: name|index 0-16 (None clears)
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setLabelStep({
     ItemReference? layer,
     required Object effect,
     required Object label,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.setLabel', <String, Object?>{
     EffectSetLabelKeys.layer: layer,
     EffectSetLabelKeys.effect: effect,
     EffectSetLabelKeys.label: label,
+    EffectSetLabelKeys.comp: comp,
   }, extra: extra);
 
   /// Swap Tint Colors.
@@ -781,6 +807,7 @@ final class EffectCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -788,12 +815,14 @@ final class EffectCommands {
     ItemReference? layer,
     required Object effect,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'effect.toggle', <String, Object?>{
         EffectToggleKeys.layer: layer,
         EffectToggleKeys.effect: effect,
         EffectToggleKeys.value: value,
+        EffectToggleKeys.comp: comp,
       }, extra: extra);
 
   /// Toggle Effect. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -803,17 +832,20 @@ final class EffectCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect
   /// - [value]: The key `value`: value?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep toggleStep({
     ItemReference? layer,
     required Object effect,
     Object? value,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.toggle', <String, Object?>{
     EffectToggleKeys.layer: layer,
     EffectToggleKeys.effect: effect,
     EffectToggleKeys.value: value,
+    EffectToggleKeys.comp: comp,
   }, extra: extra);
 
   /// Effect Warning.
@@ -823,6 +855,7 @@ final class EffectCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect?: index|uid|name (default: the selected effect)
   /// - [time]: The key `time`: time?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -830,6 +863,7 @@ final class EffectCommands {
     ItemReference? layer,
     ItemReference? effect,
     Object? time,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -838,6 +872,7 @@ final class EffectCommands {
       EffectWarningKeys.layer: layer,
       EffectWarningKeys.effect: effect,
       EffectWarningKeys.time: time,
+      EffectWarningKeys.comp: comp,
     },
     extra: extra,
   );
@@ -849,17 +884,20 @@ final class EffectCommands {
   /// - [layer]: The key `layer`: layer?
   /// - [effect]: The key `effect`: effect?: index|uid|name (default: the selected effect)
   /// - [time]: The key `time`: time?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep warningStep({
     ItemReference? layer,
     ItemReference? effect,
     Object? time,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.warning', <String, Object?>{
     EffectWarningKeys.layer: layer,
     EffectWarningKeys.effect: effect,
     EffectWarningKeys.time: time,
+    EffectWarningKeys.comp: comp,
   }, extra: extra);
 }
 

@@ -86,9 +86,7 @@ final class TimelineScope {
   ) async {
     if (of.isClosed) return reportStale();
     try {
-      if (!await edits.run(edit)) {
-        report('Another change is still being made.');
-      }
+      if (!await edits.run(edit)) report(anotherEdit);
     } on CraftException catch (failure) {
       report(failure.message);
     }

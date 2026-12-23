@@ -738,7 +738,7 @@ void main() {
       final VoidCallback stop = countRows(inRows);
       await tester.runAsync(
         () => document.engine.layer.timing(
-          layers: <ItemReference>[ItemReference.number(28)],
+          layers: <ItemReference>[ItemReference.id(28)],
           delta: 1,
         ),
       );
@@ -788,7 +788,7 @@ void main() {
       await show(tester);
       await tester.runAsync(
         () => document.engine.layer.timing(
-          layers: <ItemReference>[ItemReference.number(28)],
+          layers: <ItemReference>[ItemReference.id(28)],
           delta: 1,
         ),
       );
@@ -860,7 +860,7 @@ void main() {
       built.clear();
       await tester.runAsync(
         () => document.engine.layer.timing(
-          layers: <ItemReference>[ItemReference.number(fake.layers.last.id)],
+          layers: <ItemReference>[ItemReference.id(fake.layers.last.id)],
           delta: 1,
         ),
       );
@@ -1153,7 +1153,7 @@ void main() {
       // longer the one on top of the state it began from, so the engine will not undo it.
       await tester.runAsync(
         () => document.engine.layer.timing(
-          layers: <ItemReference>[ItemReference.number(4)],
+          layers: <ItemReference>[ItemReference.id(4)],
           delta: 1,
         ),
       );
@@ -1784,7 +1784,6 @@ void main() {
             .widget<TextButton>(find.widgetWithText(TextButton, 'Split'))
             .onPressed!;
         final Map<String, SemanticsNode> nodes = nodesOf(tester);
-        const String busy = 'Another change is still being made.';
         for (final VoidCallback press in <VoidCallback>[
           split,
           () => act(nodes['A']!, SemanticsAction.tap),
@@ -1801,7 +1800,7 @@ void main() {
           press();
           await tester.pump();
           await tester.pump(const Duration(seconds: 1));
-          expect(find.text(busy), findsOneWidget);
+          expect(find.text(anotherEdit), findsOneWidget);
           hold.giveBack();
           await settle(tester);
           ScaffoldMessenger.of(tester.element(find.byType(TimelinePane)))
@@ -1833,7 +1832,7 @@ void main() {
       expect(edits.value, isFalse, reason: 'it is lifted');
       act(reorder, SemanticsAction.customAction, 'Move up');
       await settle(tester);
-      expect(find.text('Another change is still being made.'), findsOneWidget);
+      expect(find.text(anotherEdit), findsOneWidget);
       expect(fake.commands, isEmpty);
       expect(carried, findsOneWidget);
       await finger.moveBy(const Offset(0, rowHeight * 0.75));

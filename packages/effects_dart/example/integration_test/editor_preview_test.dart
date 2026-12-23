@@ -74,6 +74,10 @@ typedef Place = ({int x, int y});
 /// the place is the frame it names and no other.
 const double placeTolerance = 0.5 / frameRate;
 
+/// How far two times of one place may lie apart: far under what lies between a frame and any other
+/// place a finger is put.
+const double samePlace = 1e-6;
+
 /// How far the bar's words may stand from the time they tell: they tell it to the hundredth of a
 /// second.
 const double barRounding = 0.006;
@@ -402,6 +406,14 @@ void main() {
     /// The seconds the document's playhead stands at in the composition this file makes.
     double documentAt() => document.playhead.value?.secondsOf(main) ?? -1;
 
+    /// The frame that stands in the preview's texture, as the preview reports it.
+    PreviewShown reported() => tester
+        .widget<PreviewPicture>(find.byType(PreviewPicture))
+        .preview
+        .handle
+        .shown
+        .value!;
+
     /// Whether the play button shows [icon] and may be pressed: a play holds the project's turn
     /// until the document has read where it left the playhead, and play is offered only then.
     bool offered(IconData icon) =>
@@ -521,7 +533,23 @@ void main() {
       () => (documentAt() - 2.1).abs() < placeTolerance,
       'the document\'s playhead at 2.1 s',
     );
-    await pictureFollows('the scrub from 2 s to 2.1 s', atTwo, 2.1);
+    final FrameData atTwoOne = await pictureFollows(
+      'the scrub from 2 s to 2.1 s',
+      atTwo,
+      2.1,
+    );
+    // A finger seldom lifts on a frame's own time: the engine puts the playhead on the frame nearest
+    // the place it left, and the picture ends on that frame and not on that place. The two pictures
+    // are too near each other for a read of the texture, so the preview's own report tells them apart.
+    await scrubTo(1.5 + 0.4 / frameRate, duration);
+    await turnFree();
+    expect(documentAt(), closeTo(1.5, samePlace));
+    await waitFor(
+      tester,
+      () => (reported().seconds - documentAt()).abs() < samePlace,
+      'the preview standing on the playhead\'s frame after a scrub that ended between two',
+    );
+    await pictureFollows('the scrub from 2.1 s to 1.5 s', atTwoOne, 1.5);
 
     // A play: the playhead of the timeline moves with it, a pause stops the picture there,
     // and a play again runs to the last frame and stands aside there by itself.
@@ -649,12 +677,7 @@ void main() {
       );
     }, 'the keyframe at the playhead');
     await pumpUntil(tester, () {
-      final PreviewShown now = tester
-          .widget<PreviewPicture>(find.byType(PreviewPicture))
-          .preview
-          .handle
-          .shown
-          .value!;
+      final PreviewShown now = reported();
       return now.presentedMicros > tappedAt &&
           (now.seconds - 1.2).abs() < barRounding;
     }, 'the preview drawing the playhead again after the keyframe');

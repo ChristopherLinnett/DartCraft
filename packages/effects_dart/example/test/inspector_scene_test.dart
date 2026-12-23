@@ -196,7 +196,7 @@ void main() {
       final EngineJson tree =
           scene.read(EngineTools.getLayer, <String, Object?>{
                 'comp': sceneComposition,
-                'layer': sceneLayer,
+                'layer': const ItemReference.id(sceneLayer),
                 'depth': 3,
               })!
               as EngineJson;
@@ -211,7 +211,7 @@ void main() {
       expect(
         (scene.read(EngineTools.getProperty, <String, Object?>{
               'comp': sceneComposition,
-              'layer': sceneLayer,
+              'layer': const ItemReference.id(sceneLayer),
               'path': positionPath,
             })!
             as EngineJson)['value'],
@@ -242,7 +242,7 @@ void main() {
             // written as the engine's description of the key spells them.
             KeysSelectKeys.keys: <Object?>[
               <String, Object?>{
-                'layer': sceneLayer,
+                'layer': const ItemReference.id(sceneLayer),
                 'path': path,
                 'time': time,
               },

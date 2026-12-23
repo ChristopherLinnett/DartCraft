@@ -44,9 +44,9 @@ import 'inspector_values.dart';
 /// again, and the slices then hold what the engine holds.
 ///
 /// **A layer is named by its composition's id and its own,** and a property by its path, as the
-/// layer's property tree gives it (`transform/opacity`, `effects/#1/blurriness`). The engine
-/// takes a number that is no layer's id for a layer's place in its composition, so an id is
-/// passed as the last round read it.
+/// layer's property tree gives it (`transform/opacity`, `effects/#1/blurriness`). The engine reads
+/// a layer's id as that id alone ([ItemReference.id]), so a call that names an id no layer of the
+/// composition has is refused, and changes nothing.
 ///
 /// **Every call is one undo step,** a whole drag too ([beginValue], [beginKeyframeMove]): one undo
 /// takes it back. A call that leaves the document as it was, such as a value set to the one the
@@ -100,10 +100,10 @@ final class InspectorController extends DocumentController {
     required Object? value,
   }) async => _valueSet(
     await engine.prop.set_(
-      layer: ItemReference.number(layer),
+      layer: ItemReference.id(layer),
       path: path,
       value: value ?? jsonNull,
-      extra: inComposition(composition),
+      comp: ItemReference.number(composition),
     ),
   );
 
@@ -131,11 +131,11 @@ final class InspectorController extends DocumentController {
       from: from,
       send: (Object value) async {
         await engine.prop.set_(
-          layer: ItemReference.number(layer),
+          layer: ItemReference.id(layer),
           path: path,
           value: value,
           merge: undoStep,
-          extra: inComposition(composition),
+          comp: ItemReference.number(composition),
         );
         // The engine has nothing to say of setting a value: it answers the words it warns a
         // move of a keyframe with, and a property that takes a value plainly says nothing.
@@ -165,7 +165,7 @@ final class InspectorController extends DocumentController {
     final ReplyValue reply = ReplyValue(
       EngineCommandIds.propAddKey,
       await engine.prop.addKey(
-        layer: ItemReference.number(layer),
+        layer: ItemReference.id(layer),
         path: path,
         time: time,
         // Always said: the engine answers where the keyframe is only to a call that names the
@@ -248,10 +248,10 @@ final class InspectorController extends DocumentController {
   /// keyframe it removed was.
   ///
   /// The engine removes the keyframes that are selected, and selects them in the active
-  /// composition alone, where it would take [layer] for a layer's place when it is no id of that
-  /// composition's. So the call opens [composition], selects the keyframe and removes it: a
-  /// composition that was not the active one is from then on, and stays so after an undo, as a
-  /// `TimelineController.split` leaves it, and the keyframes that were selected are no longer. The
+  /// composition alone, where [layer] names no layer when it is no id of that composition's. So
+  /// the call opens [composition], selects the keyframe and removes it: a composition that was not
+  /// the active one is from then on, and stays so after an undo, as a `TimelineController.split`
+  /// leaves it, and the keyframes that were selected are no longer. The
   /// engine selects the keyframe nearest to [time], so [time] is passed as the property's slice
   /// gives it, and the answer says which it was.
   ///
@@ -271,7 +271,11 @@ final class InspectorController extends DocumentController {
           // The model types the keyframes a selection names as JSON, so the fields of the one
           // named here are written by hand, as the engine's description of the key spells them.
           keys: <Object?>[
-            <String, Object?>{'layer': layer, 'path': path, 'time': time},
+            <String, Object?>{
+              'layer': ItemReference.id(layer),
+              'path': path,
+              'time': time,
+            },
           ],
           timeBase: clock._toSelect,
         ),
@@ -307,7 +311,7 @@ final class InspectorController extends DocumentController {
       EngineCommandIds.effectApply,
       await engine.effect.apply(
         effect: ItemReference.name(effect),
-        layers: <int>[layer],
+        layers: <ItemReference>[ItemReference.id(layer)],
         extra: inComposition(composition),
       ),
     );
@@ -322,9 +326,9 @@ final class InspectorController extends DocumentController {
   /// layer's effects, counted from one at the top. A place beyond the last is the last.
   ///
   /// [effect] is the instance's uid, as [addEffect] answers it and as the layer's property tree
-  /// gives its group. The engine takes a number that is no effect's uid on the layer for an
-  /// effect's place among them, so a uid is passed as the last round read it. The paths of the
-  /// layer's effects, and of their properties, are their places, and change with the order.
+  /// gives its group. The engine reads it as that uid alone ([ItemReference.id]), so a uid that no
+  /// effect of the layer has is refused, and changes nothing. The paths of the layer's effects,
+  /// and of their properties, are their places, and change with the order.
   ///
   /// Throws whatever the engine refuses the call with, such as an effect the layer does not hold.
   Future<void> reorderEffect({
@@ -334,10 +338,10 @@ final class InspectorController extends DocumentController {
     required int index,
   }) async {
     await engine.effect.reorder(
-      layer: ItemReference.number(layer),
-      effect: effect,
+      layer: ItemReference.id(layer),
+      effect: ItemReference.id(effect),
       index: index,
-      extra: inComposition(composition),
+      comp: ItemReference.number(composition),
     );
   }
 
@@ -351,9 +355,9 @@ final class InspectorController extends DocumentController {
     required int effect,
   }) async {
     await engine.effect.remove(
-      layer: layer,
-      effect: ItemReference.number(effect),
-      extra: inComposition(composition),
+      layer: ItemReference.id(layer),
+      effect: ItemReference.id(effect),
+      comp: ItemReference.number(composition),
     );
   }
 
@@ -372,7 +376,7 @@ final class InspectorController extends DocumentController {
     required String expression,
   }) async => _expressionAnswer(
     await engine.prop.setExpression(
-      layer: ItemReference.number(layer),
+      layer: ItemReference.id(layer),
       path: path,
       expression: expression,
       comp: ItemReference.number(composition),
@@ -395,7 +399,7 @@ final class InspectorController extends DocumentController {
     required bool enabled,
   }) async => _expressionAnswer(
     await engine.prop.setExpression(
-      layer: ItemReference.number(layer),
+      layer: ItemReference.id(layer),
       path: path,
       enabled: enabled,
       comp: ItemReference.number(composition),
@@ -420,13 +424,13 @@ final class InspectorController extends DocumentController {
     ReplyValue(
       EngineCommandIds.keysSet,
       await engine.keys.set_(
-        layer: ItemReference.number(layer),
+        layer: ItemReference.id(layer),
         path: path,
         time: from,
         newTime: to,
         timeBase: clock._toSet,
         merge: undoStep,
-        extra: inComposition(composition),
+        comp: ItemReference.number(composition),
       ),
     ),
   );

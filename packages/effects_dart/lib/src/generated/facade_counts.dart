@@ -10,7 +10,7 @@ abstract final class FacadeCounts {
   static const int methods = 731;
 
   /// The number of keys the facade types, those of every method.
-  static const int parameters = 2257;
+  static const int parameters = 2279;
 
   /// The number of open enum types the facade declares.
   static const int enums = 183;

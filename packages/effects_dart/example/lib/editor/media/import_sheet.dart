@@ -60,10 +60,14 @@ class _ImportSheetState extends State<ImportSheet> {
     // Taken now: the sheet may be dismissed while the engine reads the file, and the person is told
     // how the import ended all the same.
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    try {
-      await importMedia(widget.session, offer);
-    } on Object catch (failure) {
-      _sayFailed(messenger, wordsOf(failure));
+    // The copy and the call are one edit, made in the project's turn, which the importer leaves to
+    // whoever calls it.
+    final String? notImported = await editInTurn(
+      widget.session,
+      () => importMedia(widget.session, offer),
+    );
+    if (notImported != null) {
+      _sayFailed(messenger, notImported);
       return;
     }
     messenger.showSnackBar(SnackBar(content: Text('Imported ${offer.name}')));

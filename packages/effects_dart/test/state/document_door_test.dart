@@ -535,8 +535,8 @@ void main() {
           'get_project {}',
           'get_comp {"comp":177}',
           'get_comp {"comp":1}',
-          'get_layer {"comp":1,"layer":91,"depth":1}',
-          'get_property {"comp":1,"layer":91,"path":"transform/position"}',
+          'get_layer {"comp":1,"layer":"@91","depth":1}',
+          'get_property {"comp":1,"layer":"@91","path":"transform/position"}',
         ],
       ]);
       expect(

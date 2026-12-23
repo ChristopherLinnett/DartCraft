@@ -13,7 +13,6 @@ import 'opened_template.dart';
 import 'slice_view.dart';
 import 'template_card.dart';
 import 'template_offers.dart';
-import 'text_calls.dart';
 
 /// The templates that can be opened, the one way the shell has of taking a file by its path, and the
 /// cards of the ones that have been opened.

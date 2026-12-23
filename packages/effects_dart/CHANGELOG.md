@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0
+
+- Built against CraftBridge `bfa111171ca3`, moved from `339724981905`. The API surface changed: 23 added, 0 removed, 12 changed, 0 breaking.
+- `InspectorController.setValue`, `beginValue`, `moveKeyframe`, `beginKeyframeMove`, `reorderEffect` and `removeEffect`, and `TimelineController.reorder`, name their composition through the `comp` the facade now types for `prop.set`, `keys.set`, `effect.reorder`, `effect.remove` and `layer.arrange`, and send what they sent before.
+- The controllers and the document name a layer by its id alone, `ItemReference.id`, which the engine is sent as `"@"` and the id: every call of `TimelineController` and `InspectorController` that names a layer, the effect `InspectorController.reorderEffect` and `removeEffect` name by its uid, and the document's reads of a layer's property tree and of a property. The engine refuses an id that no layer of the composition has, or a uid no effect of the layer has, in its own words (`prop.set: no layer "@4"`), as the typed error of its kind, and changes nothing: it no longer answers a layer that is gone with the layer that stands at the place its id names, and the call no longer lands there. A layer's slices close on that refusal, as on any answer that the layer is gone. A caller passes the ids it holds: one need no longer be the id the last round read. A composition is still named by its number, which the engine reads as its id: the id form is a composition's name to it. An engine an app stands in with, behind its own `EngineTransport`, reads a layer that the controllers or the document name as `ItemReference.id` writes it, where it read a number.
+- The example editor's preview ends a scrub on the frame where the playhead stands. A finger's last place may lie between two frames, and the engine puts the playhead on the nearest: the picture was left on the place the finger was lifted at, and is now asked for where the document says the playhead stands.
+
 ## 0.17.0
 
 - Built against CraftBridge `339724981905`, moved from `7a83ac3e56cd`. The API surface changed: 0 added, 0 removed, 328 changed, 324 breaking; the next release is a major version.
