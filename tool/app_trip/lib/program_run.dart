@@ -29,8 +29,17 @@ final class ProgramRun {
   /// Every line the program printed.
   final List<String> printed = <String>[];
 
+  /// Told each line as the program prints it.
+  void Function(String line)? onPrinted;
+
   /// The rows' file, whether or not the program has begun it.
   File get rows => File('${_temporary.path}/$rowsFile');
+
+  /// The names of the files the program keeps, and of the folders it made.
+  Set<String> get files => <String>{
+    for (final FileSystemEntity kept in _temporary.listSync())
+      kept.uri.pathSegments.lastWhere((String part) => part.isNotEmpty),
+  };
 
   /// Every line the program kept in its rows' file.
   List<String> get kept => rows.readAsLinesSync();
@@ -40,7 +49,10 @@ final class ProgramRun {
     () => runZoned(
       program,
       zoneSpecification: ZoneSpecification(
-        print: (_, _, _, String line) => printed.add(line),
+        print: (_, _, _, String line) {
+          printed.add(line);
+          onPrinted?.call(line);
+        },
       ),
     ),
     getSystemTempDirectory: () => _temporary,
@@ -82,18 +94,27 @@ void testFixedProgram(
   tearDown(() => host.uninstall());
 
   /// Holds that the program, begun over an older run's rows, ends as one whose exit is 0, with the row [row] of [kind]
-  /// and then the line [last], and that what it kept is what it printed of its rows.
+  /// and then the line [last], and that what it kept is what it printed of its rows. And that it exits in the turn of
+  /// the event loop it says that line in: an answer comes in a turn of its own, so none reaches a program that has
+  /// ended.
   Future<void> endsWith(
     String kind,
     Map<String, Object?> row,
     String last,
   ) async {
     program.rows.writeAsStringSync('a row of an older run\n');
+    bool turned = false;
+    program.onPrinted = (String line) {
+      if (line == '$name $last') {
+        Timer.run(() => turned = true);
+      }
+    };
     expect(
       await exitCodeAfter(program.of(() => measure(limit: heldRunLimit)))
           .timeout(heldRunLimit * 10),
       0,
     );
+    expect(turned, isFalse);
     final Object? written = ends == null
         ? <String, Object?>{'part': kind, ...row}
         : ends(kind, row);

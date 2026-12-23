@@ -9,7 +9,8 @@
 // answer as a line `CORE56 <json>` and writes the same lines to `core56_rows.jsonl` in its temporary folder,
 // with a line `BEGIN <command>` before each command runs, and ends itself after the line `DONE`. One deadline,
 // [scriptLimit], bounds the whole script, so a command that never answers ends the program too, with an `overdue`
-// row naming that command ([endMeasuring]). `DONE` is its last line: no row comes after it, whatever answers late.
+// row naming that command ([endMeasuring]). `DONE` is its last line: whatever answers late, no row comes after it, no
+// command begins after it and no picture is kept.
 //
 // The commands, each with its parameters as a query:
 // - `engine` (`gpu=cpu`): starts the stand-in engine every later preview is made of.
@@ -130,7 +131,7 @@ void main() {
     }
   });
   binding.addTimingsCallback((timings) => _flutterFrames += timings.length);
-  runApp(const _Screen());
+  runApp(const MeasuringScreen());
   // A phone that locks its screen suspends the app.
   unawaited(keepScreenOn());
   unawaited(_start());
@@ -206,8 +207,15 @@ Future<void> followScript(String script, {Duration limit = scriptLimit}) {
         // Said before the step runs: whoever watches the rows acts on a step that waits for them.
         run.row(_begin, {'step': step});
         try {
-          final answer = await run.on(step, () => _answerTo(step));
-          run.row('step', {'step': step, 'ok': true, ...answer});
+          final uri = Uri.parse(step);
+          final answer = await run.on(
+            step,
+            () => _run(uri.path, uri.queryParameters),
+          );
+          // One in flight at the deadline may answer before the program exits, and a file of it would be of a step the
+          // rows call overdue.
+          if (run.ended) return;
+          run.row('step', {'step': step, 'ok': true, ..._kept(uri, answer)});
         } on Object catch (error) {
           run.row('step', {'step': step, 'ok': false, 'error': '$error'});
         }
@@ -225,12 +233,10 @@ Future<void> followScript(String script, {Duration limit = scriptLimit}) {
 /// The kind of the one row that is no JSON: the line said before a command runs.
 const _begin = 'begin';
 
-/// Runs [step] and answers what its row says of it: a picture is kept as a file, and the row says how long it is.
-Future<Map<String, Object?>> _answerTo(String step) async {
-  final uri = Uri.parse(step);
-  final answer = await _run(uri.path, uri.queryParameters);
+/// What the row of [step] says of its [answer]: a picture is kept as a file, and the row says how long it is.
+Map<String, Object?> _kept(Uri step, Object? answer) {
   if (answer case final List<int> bytes) {
-    final name = uri.queryParameters['name'] ?? 'shot';
+    final name = step.queryParameters['name'] ?? 'shot';
     File('${Directory.systemTemp.path}/core56_$name.png')
         .writeAsBytesSync(bytes, flush: true);
     return {'bytes': bytes.length};
@@ -814,8 +820,9 @@ Future<List<int>> _shot() async {
 
 /// The measuring screen: the app's own widgets around Flutter's `Texture`, in each of the ways an app lays a
 /// preview out.
-class _Screen extends StatelessWidget {
-  const _Screen();
+class MeasuringScreen extends StatelessWidget {
+  /// The screen, which shows what the program's own state says.
+  const MeasuringScreen({super.key});
 
   @override
   Widget build(BuildContext context) => Directionality(
