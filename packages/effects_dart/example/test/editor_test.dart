@@ -1197,7 +1197,7 @@ void main() {
       fake.run(
         EngineCommandIds.layerTiming,
         SentParams(<String, Object?>{
-          LayerTimingKeys.layers: <int>[4],
+          LayerTimingKeys.layers: <ItemReference>[ItemReference.id(4)],
           LayerTimingKeys.start: 1.0,
         }),
       );
@@ -1744,7 +1744,7 @@ void main() {
       expect(scrolled, greaterThan(0), reason: 'the rows really scrolled');
       await tester.runAsync(() async {
         await session.document.engine.layer.select(
-          layers: <ItemReference>[const ItemReference.number(28)],
+          layers: <ItemReference>[const ItemReference.id(28)],
         );
         await session.document.refresh();
       });

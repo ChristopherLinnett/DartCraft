@@ -114,7 +114,7 @@ void main() {
       await expectMadeBy(sent, (EffectsEngine engine, _) async {
         for (final double amount in <double>[first, second - first]) {
           await engine.layer.timing(
-            layers: <ItemReference>[ItemReference.number(layerId)],
+            layers: <ItemReference>[ItemReference.id(layerId)],
             inDelta: inPoints ? amount : null,
             outDelta: inPoints ? null : amount,
             merge: undoStep,

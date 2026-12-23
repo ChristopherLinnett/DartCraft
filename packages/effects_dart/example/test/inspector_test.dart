@@ -351,7 +351,7 @@ void main() {
           rig.scene.asked,
           contains(
             '${EngineTools.getLayer} '
-            '${jsonEncode(<String, Object?>{'comp': 1, 'layer': 4, 'depth': 3})}',
+            '${jsonEncode(<String, Object?>{'comp': 1, 'layer': const ItemReference.id(4), 'depth': 3})}',
           ),
         );
         expect(tester.takeException(), isNull);
@@ -382,7 +382,7 @@ void main() {
         await type(tester, cell('100'), '50');
         expect(rig.sentOf(EngineCommandIds.propSet), <EngineJson>[
           <String, Object?>{
-            PropSetKeys.layer: 4,
+            PropSetKeys.layer: ItemReference.id(4).toJson(),
             PropSetKeys.path: opacityPath,
             PropSetKeys.value: 50,
             PropSetKeys.comp: 1,
@@ -484,7 +484,7 @@ void main() {
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.propAddKey), <EngineJson>[
         <String, Object?>{
-          PropAddKeyKeys.layer: 4,
+          PropAddKeyKeys.layer: ItemReference.id(4).toJson(),
           PropAddKeyKeys.path: positionPath,
           PropAddKeyKeys.time: 1.5,
           PropAddKeyKeys.timeBase: 'comp',
@@ -557,7 +557,10 @@ void main() {
         await scrub(tester, find.text('1 s: 100').first, pixelsPerSecond * 0.5);
         final List<SentParams> moves = rig.sentOf(EngineCommandIds.keysSet);
         expect(moves, isNotEmpty);
-        expect(moves.first[KeysSetKeys.layer], kindsLayer);
+        expect(
+          moves.first[KeysSetKeys.layer],
+          ItemReference.id(kindsLayer).toJson(),
+        );
         expect(rig.scene.keyTimes(opacityPath, layer: kindsLayer), <Matcher>[
           moreOrLessEquals(
             (moves.last[KeysSetKeys.newTime]! as num).toDouble(),
@@ -757,7 +760,7 @@ void main() {
             // as the engine's description of the key spells them.
             KeysSelectKeys.keys: <Object?>[
               <String, Object?>{
-                'layer': sceneLayer,
+                'layer': ItemReference.id(sceneLayer).toJson(),
                 'path': opacityPath,
                 'time': 1,
               },
@@ -796,7 +799,9 @@ void main() {
       final SentParams applied = rig
           .sentOf(EngineCommandIds.effectApply)
           .single;
-      expect(applied[EffectApplyKeys.layers], <Object?>[4]);
+      expect(applied[EffectApplyKeys.layers], <Object?>[
+        ItemReference.id(4).toJson(),
+      ]);
       expect(applied.composition, 1);
       expect(applied[EffectApplyKeys.effect], 'ec.channel.invert');
       expect(find.byType(AddEffectSheet), findsNothing);
@@ -817,8 +822,8 @@ void main() {
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.effectReorder), <EngineJson>[
         <String, Object?>{
-          EffectReorderKeys.layer: 4,
-          EffectReorderKeys.effect: invert,
+          EffectReorderKeys.layer: ItemReference.id(4).toJson(),
+          EffectReorderKeys.effect: ItemReference.id(invert).toJson(),
           EffectReorderKeys.index: 1,
           EffectReorderKeys.comp: 1,
         },
@@ -845,7 +850,7 @@ void main() {
         rig
             .sentOf(EngineCommandIds.effectRemove)
             .single[EffectRemoveKeys.effect],
-        27,
+        ItemReference.id(27).toJson(),
       );
       expect(find.text('Gaussian Blur'), findsNothing);
       expect(find.text('No effects'), findsOneWidget);
@@ -1536,7 +1541,7 @@ void main() {
       await settle(tester);
       // A call that takes no turn, made through the document as an app's own may be.
       await rig.document.engine.prop.set_(
-        layer: ItemReference.number(sceneLayer),
+        layer: const ItemReference.id(sceneLayer),
         path: blurrinessPath,
         value: 5,
         comp: ItemReference.number(sceneComposition),
@@ -2171,7 +2176,7 @@ void main() {
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.propSet), <EngineJson>[
         <String, Object?>{
-          PropSetKeys.layer: kindsLayer,
+          PropSetKeys.layer: ItemReference.id(kindsLayer).toJson(),
           PropSetKeys.path: 'text/sourceText',
           PropSetKeys.value: 'Three\nother\nlines',
           PropSetKeys.comp: sceneComposition,
@@ -2247,7 +2252,7 @@ void main() {
         );
         await pick('Fill');
         expect(rig.sentOf(EngineCommandIds.propSet).last, <String, Object?>{
-          PropSetKeys.layer: kindsLayer,
+          PropSetKeys.layer: ItemReference.id(kindsLayer).toJson(),
           PropSetKeys.path: 'effects/#1/layer',
           PropSetKeys.value: sceneLayer,
           PropSetKeys.comp: sceneComposition,
@@ -2637,9 +2642,10 @@ void main() {
       expect(held.value, same(other.value));
       rig.scene.misread =
           (String tool, EngineJson arguments, EngineJson reply) {
-            if (arguments['layer'] == kindsLayer) {
-              throw const StandInRefusal(
-                'invalid parameters for `layer.tree`: no layer $kindsLayer',
+            if (namedAmong(arguments['layer'], <int>[kindsLayer]) != null) {
+              throw StandInRefusal(
+                'invalid parameters for `layer.tree`: no layer '
+                '${jsonEncode(arguments['layer'])}',
               );
             }
           };
@@ -2674,7 +2680,7 @@ void main() {
       );
       expect(
         rig.sentOf(EngineCommandIds.propSet).single[PropSetKeys.layer],
-        sceneLayer,
+        ItemReference.id(sceneLayer).toJson(),
       );
     });
   });
@@ -2740,7 +2746,7 @@ void main() {
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.propSet), <EngineJson>[
         <String, Object?>{
-          PropSetKeys.layer: sceneLayer,
+          PropSetKeys.layer: ItemReference.id(sceneLayer).toJson(),
           PropSetKeys.path: opacityPath,
           PropSetKeys.value: 99,
           PropSetKeys.comp: sceneComposition,
@@ -2754,7 +2760,7 @@ void main() {
       await settle(tester);
       expect(rig.sentOf(EngineCommandIds.keysSet), <EngineJson>[
         <String, Object?>{
-          KeysSetKeys.layer: sceneLayer,
+          KeysSetKeys.layer: ItemReference.id(sceneLayer).toJson(),
           KeysSetKeys.path: opacityPath,
           KeysSetKeys.time: 1,
           KeysSetKeys.newTime: 1 + keyframeStep,

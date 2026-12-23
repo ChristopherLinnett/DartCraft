@@ -195,6 +195,19 @@ Map<String, Object?> compAnswer({
   };
 }
 
+/// The ids of the layers [compAnswer] lists for [textNames].
+List<int> listedIds(List<String> textNames) => <int>[
+  for (final Object? row
+      in compAnswer(textNames: textNames)['layers']! as List<Object?>)
+    (row! as Map<String, Object?>)['id']! as int,
+];
+
+/// The layer of [ids] that a read of a layer, called with [arguments], names: by its id alone, as
+/// the document's reads name one.
+int layerRead(Map<String, Object?> arguments, Iterable<int> ids) =>
+    namedAmong(arguments['layer'], ids) ??
+    (throw TestFailure('a read of no layer the stand-in lists: $arguments'));
+
 /// What an engine answers the properties of the layer [layer], called [name]: [text] as its text,
 /// which is all this pane shows of the tree, and a position beside it, [across] from the left, that
 /// the pane shows nothing of.
@@ -711,15 +724,20 @@ void main() {
         EngineTools.getLayer =>
           failLayer
               ? <String, Object?>{'nothing': 'to read'}
-              : layerAnswer(
-                  layer: (arguments['layer']! as num).toInt(),
-                  name:
-                      textNames.elementAtOrNull(
-                        (arguments['layer']! as num).toInt() - 2,
-                      ) ??
-                      refusing('no layer ${arguments['layer']}'),
-                  text: engineText,
-                ),
+              // The composition lists its text layers first, from the id 2, and its solid last.
+              : switch (namedAmong(
+                  arguments['layer'],
+                  listedIds(textNames).take(textNames.length),
+                )) {
+                  final int layer => layerAnswer(
+                    layer: layer,
+                    name: textNames[layer - 2],
+                    text: engineText,
+                  ),
+                  null => refusing(
+                    'no layer ${jsonEncode(arguments['layer'])}',
+                  ),
+                },
         _ => null,
       },
     );
@@ -774,9 +792,9 @@ void main() {
                   ],
                 },
                 EngineTools.getLayer => layerAnswer(
-                  layer: (arguments['layer']! as num).toInt(),
-                  name: texts[(arguments['layer']! as num).toInt()]!,
-                  text: texts[(arguments['layer']! as num).toInt()]!,
+                  layer: layerRead(arguments, texts.keys),
+                  name: texts[layerRead(arguments, texts.keys)]!,
+                  text: texts[layerRead(arguments, texts.keys)]!,
                 ),
                 _ => null,
               },
@@ -837,7 +855,7 @@ void main() {
           ),
           EngineTools.getComp => compAnswer(textNames: names),
           EngineTools.getLayer => layerAnswer(
-            layer: (arguments['layer']! as num).toInt(),
+            layer: layerRead(arguments, listedIds(names)),
             name: 'Text',
           ),
           _ => null,
@@ -1024,7 +1042,10 @@ void main() {
         paramsOf(engine, EngineCommandIds.layerSetText).single,
         allOf(
           containsPair(LayerSetTextKeys.text, 'Big news, then'),
-          containsPair(LayerSetTextKeys.layer, textLayer),
+          containsPair(
+            LayerSetTextKeys.layer,
+            ItemReference.id(textLayer).toJson(),
+          ),
           containsPair(LayerSetTextKeys.comp, openComp),
           isNot(contains(LayerSetTextKeys.range)),
         ),
@@ -1905,7 +1926,7 @@ void main() {
         await show(tester, session);
         await tester.enterText(fieldOf(textLayer + 2), 'For the third');
         await tester.pump();
-        // The engine takes the number of a layer that is not there for a place in the composition.
+        // The engine lists the composition without the layer the field stands under.
         textNames = <String>['Big news'];
         final VoidCallback check = checkOf(
           tester,
@@ -2017,10 +2038,10 @@ void main() {
                   ],
                 },
                 EngineTools.getLayer => layerAnswer(
-                  layer: (arguments['layer']! as num).toInt(),
-                  name: 'Layer ${arguments['layer']}',
+                  layer: layerRead(arguments, texts.keys),
+                  name: 'Layer ${layerRead(arguments, texts.keys)}',
                   across: across,
-                  text: texts[(arguments['layer']! as num).toInt()],
+                  text: texts[layerRead(arguments, texts.keys)],
                 ),
                 _ => null,
               },
@@ -2442,7 +2463,10 @@ void main() {
       expect(writes.single, contains('Half writ'));
       expect(
         paramsOf(engine, EngineCommandIds.layerSetText).single,
-        containsPair(LayerSetTextKeys.layer, textLayer),
+        containsPair(
+          LayerSetTextKeys.layer,
+          ItemReference.id(textLayer).toJson(),
+        ),
       );
       // The dirty query — the reading of the project that answered it changed, the one
       // that opened the dialog — stands recorded apart from the write, in the line
@@ -2563,7 +2587,7 @@ void main() {
       );
       expect(
         paramsOf(engine, EngineCommandIds.layerSetText).single,
-        containsPair(LayerSetTextKeys.layer, 3),
+        containsPair(LayerSetTextKeys.layer, ItemReference.id(3).toJson()),
         reason: 'the held write named no layer, or another field\'s',
       );
       await tester.binding.handlePopRoute();
@@ -3015,7 +3039,7 @@ void main() {
         },
         EngineTools.getComp => compAnswer(textNames: textNames),
         EngineTools.getLayer => layerAnswer(
-          layer: (arguments['layer']! as num).toInt(),
+          layer: layerRead(arguments, listedIds(textNames)),
           name: 'A text',
         ),
         _ => null,

@@ -14,10 +14,14 @@ import '../support/document_harness.dart';
 import '../support/recorded_engine.dart';
 import '../support/recorded_session.dart';
 
-/// The command the case `move by` of the timeline's session recorded, and its parameters.
+/// The command the case `move by` of the timeline's session recorded, and its parameters, which
+/// name each layer by its id alone, as the controller does.
 const String moveCommand = EngineCommandIds.layerTiming;
 const Map<String, Object?> moveParams = <String, Object?>{
-  LayerTimingKeys.layers: <int>[4, 28],
+  LayerTimingKeys.layers: <ItemReference>[
+    ItemReference.id(4),
+    ItemReference.id(28),
+  ],
   LayerTimingKeys.delta: 1.5,
   LayerTimingKeys.comp: 1,
 };
@@ -25,7 +29,10 @@ const Map<String, Object?> moveParams = <String, Object?>{
 /// The parameters of the first call of the case `drag a move`, with [key] as its step's key.
 Map<String, Object?> dragParams(String key, {double delta = 0.2}) =>
     <String, Object?>{
-      LayerTimingKeys.layers: <int>[4, 28],
+      LayerTimingKeys.layers: <ItemReference>[
+        ItemReference.id(4),
+        ItemReference.id(28),
+      ],
       LayerTimingKeys.delta: delta,
       LayerTimingKeys.merge: key,
       LayerTimingKeys.comp: 1,
@@ -118,7 +125,7 @@ void main() {
     final Future<Object?> refused = document.engine.exec(
       moveCommand,
       params: <String, Object?>{
-        LayerTimingKeys.layers: <int>[999],
+        LayerTimingKeys.layers: <ItemReference>[ItemReference.id(999)],
         LayerTimingKeys.delta: 1,
         LayerTimingKeys.comp: 1,
       },
@@ -214,7 +221,7 @@ void main() {
       document.engine.exec(
         moveCommand,
         params: <String, Object?>{
-          LayerTimingKeys.layers: <int>[999],
+          LayerTimingKeys.layers: <ItemReference>[ItemReference.id(999)],
           LayerTimingKeys.delta: 1,
           LayerTimingKeys.comp: 1,
         },
