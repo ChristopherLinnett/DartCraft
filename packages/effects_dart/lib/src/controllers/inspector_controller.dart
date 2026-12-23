@@ -103,7 +103,7 @@ final class InspectorController extends DocumentController {
       layer: ItemReference.id(layer),
       path: path,
       value: value ?? jsonNull,
-      extra: inComposition(composition),
+      comp: ItemReference.id(composition),
     ),
   );
 
@@ -135,7 +135,7 @@ final class InspectorController extends DocumentController {
           path: path,
           value: value,
           merge: undoStep,
-          extra: inComposition(composition),
+          comp: ItemReference.id(composition),
         );
         // The engine has nothing to say of setting a value: it answers the words it warns a
         // move of a keyframe with, and a property that takes a value plainly says nothing.
@@ -337,7 +337,7 @@ final class InspectorController extends DocumentController {
       layer: ItemReference.id(layer),
       effect: effect,
       index: index,
-      extra: inComposition(composition),
+      comp: ItemReference.id(composition),
     );
   }
 
@@ -353,7 +353,7 @@ final class InspectorController extends DocumentController {
     await engine.effect.remove(
       layer: layer,
       effect: ItemReference.id(effect),
-      extra: inComposition(composition),
+      comp: ItemReference.id(composition),
     );
   }
 
@@ -426,7 +426,7 @@ final class InspectorController extends DocumentController {
         newTime: to,
         timeBase: clock._toSet,
         merge: undoStep,
-        extra: inComposition(composition),
+        comp: ItemReference.id(composition),
       ),
     ),
   );

@@ -132,9 +132,7 @@ Future<String?> writeText(
   await document.engine.layer.setText(
     layer: ItemReference.id(layer),
     text: text,
-    extra: <String, Object?>{
-      EffectsEngine.compositionKey: ItemReference.id(comp),
-    },
+    comp: ItemReference.id(comp),
   );
   final DocumentSlice<LayerPropertiesState> tree = treeOf(
     document,

@@ -952,6 +952,7 @@ final class KeysCommands {
   /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
   /// - [value]: The key `value`: value?
   /// - [merge]: The key `merge`: merge?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -964,6 +965,7 @@ final class KeysCommands {
     KeysSetTimeBase? timeBase,
     Object? value,
     Object? merge,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.set', <String, Object?>{
     KeysSetKeys.layer: layer,
@@ -974,6 +976,7 @@ final class KeysCommands {
     KeysSetKeys.timeBase: timeBase,
     KeysSetKeys.value: value,
     KeysSetKeys.merge: merge,
+    KeysSetKeys.comp: comp,
   }, extra: extra);
 
   /// Edit Keyframe. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -988,6 +991,7 @@ final class KeysCommands {
   /// - [timeBase]: The key `timeBase`: timeBase?: layer|comp
   /// - [value]: The key `value`: value?
   /// - [merge]: The key `merge`: merge?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setStep({
@@ -999,6 +1003,7 @@ final class KeysCommands {
     KeysSetTimeBase? timeBase,
     Object? value,
     Object? merge,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.set', <String, Object?>{
     KeysSetKeys.layer: layer,
@@ -1009,6 +1014,7 @@ final class KeysCommands {
     KeysSetKeys.timeBase: timeBase,
     KeysSetKeys.value: value,
     KeysSetKeys.merge: merge,
+    KeysSetKeys.comp: comp,
   }, extra: extra);
 
   /// Set Keyframe Ease.
@@ -1024,6 +1030,7 @@ final class KeysCommands {
   /// - [speed]: The key `speed`: speed?
   /// - [influence]: The key `influence`: influence? %
   /// - [merge]: The key `merge`: merge?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -1037,6 +1044,7 @@ final class KeysCommands {
     Object? speed,
     Object? influence,
     Object? merge,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'keys.setEase', <String, Object?>{
@@ -1049,6 +1057,7 @@ final class KeysCommands {
         KeysSetEaseKeys.speed: speed,
         KeysSetEaseKeys.influence: influence,
         KeysSetEaseKeys.merge: merge,
+        KeysSetEaseKeys.comp: comp,
       }, extra: extra);
 
   /// Set Keyframe Ease. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
@@ -1064,6 +1073,7 @@ final class KeysCommands {
   /// - [speed]: The key `speed`: speed?
   /// - [influence]: The key `influence`: influence? %
   /// - [merge]: The key `merge`: merge?
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setEaseStep({
@@ -1076,6 +1086,7 @@ final class KeysCommands {
     Object? speed,
     Object? influence,
     Object? merge,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.setEase', <String, Object?>{
     KeysSetEaseKeys.layer: layer,
@@ -1087,6 +1098,7 @@ final class KeysCommands {
     KeysSetEaseKeys.speed: speed,
     KeysSetEaseKeys.influence: influence,
     KeysSetEaseKeys.merge: merge,
+    KeysSetEaseKeys.comp: comp,
   }, extra: extra);
 
   /// Keyframe Label.

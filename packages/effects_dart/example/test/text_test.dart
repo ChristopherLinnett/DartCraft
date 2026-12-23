@@ -1025,7 +1025,7 @@ void main() {
         allOf(
           containsPair(LayerSetTextKeys.text, 'Big news, then'),
           containsPair(LayerSetTextKeys.layer, textLayer),
-          containsPair(EffectsEngine.compositionKey, openComp),
+          containsPair(LayerSetTextKeys.comp, openComp),
           isNot(contains(LayerSetTextKeys.range)),
         ),
       );

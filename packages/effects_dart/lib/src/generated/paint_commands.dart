@@ -334,12 +334,14 @@ final class PaintCommands {
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [point]: The key `point`: point: \[x,y\]
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setCloneSource({
     Object? layer,
     required Vec2 point,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -347,6 +349,7 @@ final class PaintCommands {
     <String, Object?>{
       PaintSetCloneSourceKeys.layer: layer,
       PaintSetCloneSourceKeys.point: point,
+      PaintSetCloneSourceKeys.comp: comp,
     },
     extra: extra,
   );
@@ -357,15 +360,18 @@ final class PaintCommands {
   ///
   /// - [layer]: The key `layer`: layer?
   /// - [point]: The key `point`: point: \[x,y\]
+  /// - [comp]: The key `comp`: the composition to act in, by id or name; the active composition when it is left out
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setCloneSourceStep({
     Object? layer,
     required Vec2 point,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('paint.setCloneSource', <String, Object?>{
     PaintSetCloneSourceKeys.layer: layer,
     PaintSetCloneSourceKeys.point: point,
+    PaintSetCloneSourceKeys.comp: comp,
   }, extra: extra);
 
   /// Paint Stroke.

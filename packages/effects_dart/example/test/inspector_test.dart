@@ -385,7 +385,7 @@ void main() {
             PropSetKeys.layer: 4,
             PropSetKeys.path: opacityPath,
             PropSetKeys.value: 50,
-            EffectsEngine.compositionKey: 1,
+            PropSetKeys.comp: 1,
           },
         ]);
         expect(find.byType(TextField), findsNothing);
@@ -820,7 +820,7 @@ void main() {
           EffectReorderKeys.layer: 4,
           EffectReorderKeys.effect: invert,
           EffectReorderKeys.index: 1,
-          EffectsEngine.compositionKey: 1,
+          EffectReorderKeys.comp: 1,
         },
       ]);
       expect(scene.effectUids(), <int>[invert, blur]);
@@ -1539,9 +1539,7 @@ void main() {
         layer: ItemReference.id(sceneLayer),
         path: blurrinessPath,
         value: 5,
-        extra: <String, Object?>{
-          EffectsEngine.compositionKey: sceneComposition,
-        },
+        comp: ItemReference.id(sceneComposition),
       );
       await settle(tester);
       expect(rig.scene.steps, <String>['Change Property', 'Change Property']);
@@ -2176,7 +2174,7 @@ void main() {
           PropSetKeys.layer: kindsLayer,
           PropSetKeys.path: 'text/sourceText',
           PropSetKeys.value: 'Three\nother\nlines',
-          EffectsEngine.compositionKey: sceneComposition,
+          PropSetKeys.comp: sceneComposition,
         },
       ]);
       expect(find.text('Three\nother\nlines'), findsOneWidget);
@@ -2252,7 +2250,7 @@ void main() {
           PropSetKeys.layer: kindsLayer,
           PropSetKeys.path: 'effects/#1/layer',
           PropSetKeys.value: sceneLayer,
-          EffectsEngine.compositionKey: sceneComposition,
+          PropSetKeys.comp: sceneComposition,
         });
         await pick('None');
         expect(
@@ -2745,7 +2743,7 @@ void main() {
           PropSetKeys.layer: sceneLayer,
           PropSetKeys.path: opacityPath,
           PropSetKeys.value: 99,
-          EffectsEngine.compositionKey: sceneComposition,
+          PropSetKeys.comp: sceneComposition,
         },
       ]);
       final FinderBase<SemanticsNode> keyframe = find.semantics.byLabel(
@@ -2761,7 +2759,7 @@ void main() {
           KeysSetKeys.time: 1,
           KeysSetKeys.newTime: 1 + keyframeStep,
           KeysSetKeys.timeBase: 'comp',
-          EffectsEngine.compositionKey: sceneComposition,
+          KeysSetKeys.comp: sceneComposition,
         },
       ]);
       tester.semantics.decrease(keyframe);
