@@ -670,8 +670,8 @@ void main() {
           engine.essential.instance(instance: card.instance),
           'the instance read',
         );
-        final num source = switch (read) {
-          {'comp': final num comp} => comp,
+        final ItemReference source = switch (read) {
+          {'comp': final num comp} => ItemReference.id(comp.toInt()),
           _ => fail('the instance names no source composition: $read'),
         };
         await answered(

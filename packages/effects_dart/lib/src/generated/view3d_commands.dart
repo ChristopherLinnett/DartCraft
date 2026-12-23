@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -22,7 +23,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> activeCamera({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -39,7 +40,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep activeCameraStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.activeCamera', <String, Object?>{
     View3dActiveCameraKeys.comp: comp,
@@ -54,7 +55,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> back({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -71,7 +72,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep backStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.back', <String, Object?>{
     View3dBackKeys.comp: comp,
@@ -86,7 +87,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> bottom({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -103,7 +104,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep bottomStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.bottom', <String, Object?>{
     View3dBottomKeys.comp: comp,
@@ -118,7 +119,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> custom1({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -135,7 +136,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep custom1Step({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.custom1', <String, Object?>{
     View3dCustom1Keys.comp: comp,
@@ -150,7 +151,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> custom2({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -167,7 +168,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep custom2Step({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.custom2', <String, Object?>{
     View3dCustom2Keys.comp: comp,
@@ -182,7 +183,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> custom3({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -199,7 +200,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep custom3Step({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.custom3', <String, Object?>{
     View3dCustom3Keys.comp: comp,
@@ -214,7 +215,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> default_({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -231,7 +232,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep defaultStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.default', <String, Object?>{
     View3dDefaultKeys.comp: comp,
@@ -246,7 +247,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> front({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -263,7 +264,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep frontStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.front', <String, Object?>{
     View3dFrontKeys.comp: comp,
@@ -278,7 +279,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> last({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -295,7 +296,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep lastStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.last', <String, Object?>{
     View3dLastKeys.comp: comp,
@@ -310,7 +311,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> left({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -327,7 +328,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep leftStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.left', <String, Object?>{
     View3dLeftKeys.comp: comp,
@@ -342,7 +343,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> right({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -359,7 +360,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep rightStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.right', <String, Object?>{
     View3dRightKeys.comp: comp,
@@ -374,7 +375,7 @@ final class View3dCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> top({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.3d.top', <String, Object?>{
     View3dTopKeys.comp: comp,
@@ -388,7 +389,7 @@ final class View3dCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep topStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.3d.top', <String, Object?>{
     View3dTopKeys.comp: comp,

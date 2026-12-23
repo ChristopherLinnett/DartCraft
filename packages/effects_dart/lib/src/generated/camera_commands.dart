@@ -27,7 +27,7 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> analyze({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -52,7 +52,7 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep analyzeStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -102,7 +102,7 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> create({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
@@ -120,7 +120,7 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep createStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.create', <String, Object?>{
@@ -146,7 +146,7 @@ final class CameraCommands {
     Object? points,
     Object? target,
     Object? multiple,
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -180,7 +180,7 @@ final class CameraCommands {
     Object? points,
     Object? target,
     Object? multiple,
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.createFromSolve', <String, Object?>{
@@ -205,7 +205,7 @@ final class CameraCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> deletePoints({
     Object? points,
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -233,7 +233,7 @@ final class CameraCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep deletePointsStep({
     Object? points,
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -390,7 +390,7 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> fromModel({
-    Object? comp,
+    ItemReference? comp,
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -412,7 +412,7 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep fromModelStep({
-    Object? comp,
+    ItemReference? comp,
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.fromModel', <String, Object?>{
@@ -429,7 +429,7 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> fromView({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -446,7 +446,7 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep fromViewStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.fromView', <String, Object?>{
     CameraFromViewKeys.comp: comp,
@@ -463,8 +463,8 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> linkFocusToLayer({
-    Object? comp,
-    Object? camera,
+    ItemReference? comp,
+    ItemReference? camera,
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -488,8 +488,8 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep linkFocusToLayerStep({
-    Object? comp,
-    Object? camera,
+    ItemReference? comp,
+    ItemReference? camera,
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.linkFocusToLayer', <String, Object?>{
@@ -508,7 +508,7 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> linkFocusToPoi({
-    Object? comp,
+    ItemReference? comp,
     Object? camera,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -530,7 +530,7 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep linkFocusToPoiStep({
-    Object? comp,
+    ItemReference? comp,
     Object? camera,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.linkFocusToPoi', <String, Object?>{
@@ -626,7 +626,7 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> orbitNull({
-    Object? comp,
+    ItemReference? comp,
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -648,7 +648,7 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep orbitNullStep({
-    Object? comp,
+    ItemReference? comp,
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.orbitNull', <String, Object?>{
@@ -732,7 +732,7 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> points({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -753,7 +753,7 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep pointsStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -820,8 +820,8 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setFocusToLayer({
-    Object? comp,
-    Object? camera,
+    ItemReference? comp,
+    ItemReference? camera,
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -845,8 +845,8 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setFocusToLayerStep({
-    Object? comp,
-    Object? camera,
+    ItemReference? comp,
+    ItemReference? camera,
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.setFocusToLayer', <String, Object?>{
@@ -867,7 +867,7 @@ final class CameraCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setGroundPlane({
     Object? points,
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -892,7 +892,7 @@ final class CameraCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setGroundPlaneStep({
     Object? points,
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('camera.setGroundPlane', <String, Object?>{
@@ -956,7 +956,7 @@ final class CameraCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stereoRig({
-    Object? comp,
+    ItemReference? comp,
     CameraStereoRigConfiguration? configuration,
     Object? sceneDepth,
     bool? convergence,
@@ -993,7 +993,7 @@ final class CameraCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep stereoRigStep({
-    Object? comp,
+    ItemReference? comp,
     CameraStereoRigConfiguration? configuration,
     Object? sceneDepth,
     bool? convergence,

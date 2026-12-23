@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -25,7 +26,7 @@ final class LightCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> controlWithCamera({
-    Object? comp,
+    ItemReference? comp,
     Object? layers,
     Object? camera,
     bool? on,
@@ -53,7 +54,7 @@ final class LightCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep controlWithCameraStep({
-    Object? comp,
+    ItemReference? comp,
     Object? layers,
     Object? camera,
     bool? on,
@@ -75,7 +76,7 @@ final class LightCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> environmentBackground({
-    Object? comp,
+    ItemReference? comp,
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -97,7 +98,7 @@ final class LightCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep environmentBackgroundStep({
-    Object? comp,
+    ItemReference? comp,
     Object? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
@@ -119,7 +120,7 @@ final class LightCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> fromModel({
-    Object? comp,
+    ItemReference? comp,
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -141,7 +142,7 @@ final class LightCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep fromModelStep({
-    Object? comp,
+    ItemReference? comp,
     Object? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('light.fromModel', <String, Object?>{

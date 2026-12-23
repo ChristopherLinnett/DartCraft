@@ -44,7 +44,7 @@ final class ViewCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> activatePane({
     required Object position,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -66,7 +66,7 @@ final class ViewCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep activatePaneStep({
     required Object position,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.activatePane', <String, Object?>{
     ViewActivatePaneKeys.position: position,
@@ -178,7 +178,7 @@ final class ViewCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> assign3dShortcut({
     required ViewAssign3dShortcutSlot slot,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -200,7 +200,7 @@ final class ViewCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep assign3dShortcutStep({
     required ViewAssign3dShortcutSlot slot,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.assign3dShortcut', <String, Object?>{
     ViewAssign3dShortcutKeys.slot: slot,
@@ -236,7 +236,7 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> clearGuides({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -253,7 +253,7 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep clearGuidesStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.clearGuides', <String, Object?>{
     ViewClearGuidesKeys.comp: comp,
@@ -300,7 +300,7 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> convertGuides({
-    Object? comp,
+    ItemReference? comp,
     ViewConvertGuidesTo? to,
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -325,7 +325,7 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep convertGuidesStep({
-    Object? comp,
+    ItemReference? comp,
     ViewConvertGuidesTo? to,
     Object? index,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -658,7 +658,7 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> get3D({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'view.get3D', <String, Object?>{
     ViewGet3DKeys.comp: comp,
@@ -672,7 +672,7 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep get3DStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.get3D', <String, Object?>{
     ViewGet3DKeys.comp: comp,
@@ -870,7 +870,7 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> lookAtAll({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -887,7 +887,7 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep lookAtAllStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.lookAtAll', <String, Object?>{
     ViewLookAtAllKeys.comp: comp,
@@ -903,8 +903,8 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> lookAtSelected({
-    Object? comp,
-    Object? layers,
+    ItemReference? comp,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -925,8 +925,8 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep lookAtSelectedStep({
-    Object? comp,
-    Object? layers,
+    ItemReference? comp,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.lookAtSelected', <String, Object?>{
     ViewLookAtSelectedKeys.comp: comp,
@@ -945,7 +945,7 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> moveGuide({
-    Object? comp,
+    ItemReference? comp,
     required Object index,
     required Object position,
     Object? merge,
@@ -973,7 +973,7 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep moveGuideStep({
-    Object? comp,
+    ItemReference? comp,
     required Object index,
     required Object position,
     Object? merge,
@@ -1095,7 +1095,7 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removeGuide({
-    Object? comp,
+    ItemReference? comp,
     required Object index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -1117,7 +1117,7 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeGuideStep({
-    Object? comp,
+    ItemReference? comp,
     required Object index,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.removeGuide', <String, Object?>{
@@ -1134,7 +1134,7 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> reset3DView({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -1151,7 +1151,7 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep reset3DViewStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.reset3DView', <String, Object?>{
     ViewReset3DViewKeys.comp: comp,
@@ -1227,7 +1227,7 @@ final class ViewCommands {
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> set3DView({
     required ViewSet3DViewView view,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -1249,7 +1249,7 @@ final class ViewCommands {
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep set3DViewStep({
     required ViewSet3DViewView view,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.set3DView', <String, Object?>{
     ViewSet3DViewKeys.view: view,
@@ -1323,7 +1323,7 @@ final class ViewCommands {
     Object? pane,
     Object? position,
     required ViewSetPaneViewView view,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -1351,7 +1351,7 @@ final class ViewCommands {
     Object? pane,
     Object? position,
     required ViewSetPaneViewView view,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.setPaneView', <String, Object?>{
     ViewSetPaneViewKeys.pane: pane,
@@ -1656,7 +1656,7 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> splitLockedViewer({
-    Object? comp,
+    ItemReference? comp,
     Object? view,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -1678,7 +1678,7 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep splitLockedViewerStep({
-    Object? comp,
+    ItemReference? comp,
     Object? view,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.splitLockedViewer', <String, Object?>{
@@ -1696,7 +1696,7 @@ final class ViewCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> takeSnapshot({
-    Object? comp,
+    ItemReference? comp,
     Object? scale,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -1718,7 +1718,7 @@ final class ViewCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep takeSnapshotStep({
-    Object? comp,
+    ItemReference? comp,
     Object? scale,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.takeSnapshot', <String, Object?>{

@@ -162,7 +162,7 @@ final class FileCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> close({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'file.close', <String, Object?>{
     FileCloseKeys.comp: comp,
@@ -176,7 +176,7 @@ final class FileCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep closeStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('file.close', <String, Object?>{
     FileCloseKeys.comp: comp,

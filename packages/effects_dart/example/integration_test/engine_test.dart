@@ -229,13 +229,21 @@ void main() {
       expect(await matteValue(), isNull);
 
       await answered(
-        engine.prop.set_(layer: matted, path: matteLayer, value: source),
+        engine.prop.set_(
+          layer: ItemReference.id(matted),
+          path: matteLayer,
+          value: source,
+        ),
         'the matte layer set to the source',
       );
       expect(await matteValue(), source);
 
       await answered(
-        engine.prop.set_(layer: matted, path: matteLayer, value: jsonNull),
+        engine.prop.set_(
+          layer: ItemReference.id(matted),
+          path: matteLayer,
+          value: jsonNull,
+        ),
         'the matte layer set to none',
       );
       expect(await matteValue(), isNull);
@@ -249,7 +257,7 @@ void main() {
       await expectLater(
         answered(
           engine.prop.set_(
-            layer: matted,
+            layer: ItemReference.id(matted),
             path: 'transform/opacity',
             value: jsonNull,
           ),
@@ -351,7 +359,7 @@ void main() {
 
       // What the engine itself answers of the composition, asked directly.
       final Object? own = await answered(
-        document.engine.comp.info(comp: comp),
+        document.engine.comp.info(comp: ItemReference.id(comp)),
         'the composition info',
       );
       expect(
@@ -444,7 +452,7 @@ void main() {
 
         // Each against what the engine answers when asked directly.
         final Object? own = await answered(
-          engine.comp.info(comp: comp),
+          engine.comp.info(comp: ItemReference.id(comp)),
           'the composition info',
         );
         expect(composition.settings.value!.width, valueIn<int>(own, 'width'));
@@ -1007,7 +1015,7 @@ void main() {
       );
       final Map<String, Object?> info =
           (await answered(
-                engine.comp.info(comp: comp),
+                engine.comp.info(comp: ItemReference.id(comp)),
                 'the composition info',
               ))!
               as Map<String, Object?>;

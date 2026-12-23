@@ -3,6 +3,7 @@
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -23,7 +24,7 @@ final class ExprCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> errors({
-    Object? comp,
+    ItemReference? comp,
     num? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'expr.errors', <String, Object?>{
@@ -40,7 +41,7 @@ final class ExprCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep errorsStep({
-    Object? comp,
+    ItemReference? comp,
     num? time,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('expr.errors', <String, Object?>{

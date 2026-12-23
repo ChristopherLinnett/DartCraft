@@ -29,7 +29,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> activateRecent({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -46,7 +46,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep activateRecentStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.activateRecent', <String, Object?>{
     CompActivateRecentKeys.comp: comp,
@@ -107,7 +107,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> close({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'comp.close', <String, Object?>{
     CompCloseKeys.comp: comp,
@@ -121,7 +121,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep closeStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.close', <String, Object?>{
     CompCloseKeys.comp: comp,
@@ -138,7 +138,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> copyFrame({
-    Object? comp,
+    ItemReference? comp,
     Object? time,
     Object? scale,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -163,7 +163,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep copyFrameStep({
-    Object? comp,
+    ItemReference? comp,
     Object? time,
     Object? scale,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -183,7 +183,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> cropToLayerBounds({
-    Object? layers,
+    List<ItemReference>? layers,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -205,7 +205,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep cropToLayerBoundsStep({
-    Object? layers,
+    List<ItemReference>? layers,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.cropToLayerBounds', <String, Object?>{
@@ -222,7 +222,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> cropToRegionOfInterest({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -239,7 +239,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep cropToRegionOfInterestStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'comp.cropToRegionOfInterest',
@@ -256,7 +256,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> deleteAllMarkers({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -273,7 +273,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep deleteAllMarkersStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.deleteAllMarkers', <String, Object?>{
     CompDeleteAllMarkersKeys.comp: comp,
@@ -350,7 +350,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> info({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'comp.info', <String, Object?>{
     CompInfoKeys.comp: comp,
@@ -364,7 +364,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep infoStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.info', <String, Object?>{
     CompInfoKeys.comp: comp,
@@ -569,7 +569,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> openInEssentialGraphics({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -586,7 +586,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep openInEssentialGraphicsStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'comp.openInEssentialGraphics',
@@ -709,7 +709,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> revealInProject({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -726,7 +726,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep revealInProjectStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.revealInProject', <String, Object?>{
     CompRevealInProjectKeys.comp: comp,
@@ -964,7 +964,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> scale({
-    Object? comp,
+    ItemReference? comp,
     Object? factor,
     Object? width,
     Object? height,
@@ -987,7 +987,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep scaleStep({
-    Object? comp,
+    ItemReference? comp,
     Object? factor,
     Object? width,
     Object? height,
@@ -1103,7 +1103,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> settings({
-    Object? comp,
+    ItemReference? comp,
     Object? name,
     Object? width,
     Object? height,
@@ -1169,7 +1169,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep settingsStep({
-    Object? comp,
+    ItemReference? comp,
     Object? name,
     Object? width,
     Object? height,
@@ -1218,7 +1218,7 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> trimToWorkArea({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -1235,7 +1235,7 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep trimToWorkAreaStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('comp.trimToWorkArea', <String, Object?>{
     CompTrimToWorkAreaKeys.comp: comp,
@@ -1293,8 +1293,8 @@ final class CompCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> workAreaToSelection({
-    Object? comp,
-    Object? layers,
+    ItemReference? comp,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -1315,8 +1315,8 @@ final class CompCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep workAreaToSelectionStep({
-    Object? comp,
-    Object? layers,
+    ItemReference? comp,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.step('comp.workAreaToSelection', <String, Object?>{

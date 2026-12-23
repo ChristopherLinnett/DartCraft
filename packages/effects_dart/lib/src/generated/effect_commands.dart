@@ -148,7 +148,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> cryptomatteAt({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     required Object x,
     required Object y,
@@ -185,7 +185,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep cryptomatteAtStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     required Object x,
     required Object y,
@@ -213,7 +213,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> duplicate({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -235,7 +235,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep duplicateStep({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.duplicate', <String, Object?>{
@@ -401,7 +401,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> pickColor({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     required Object param,
     required Object x,
@@ -438,7 +438,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep pickColorStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     required Object param,
     required Object x,
@@ -472,7 +472,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> pickCryptomatte({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     required Object x,
     required Object y,
@@ -512,7 +512,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep pickCryptomatteStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     required Object x,
     required Object y,
@@ -577,7 +577,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removeAll({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -594,7 +594,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeAllStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.removeAll', <String, Object?>{
     EffectRemoveAllKeys.layers: layers,
@@ -611,7 +611,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> reorder({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     required Object index,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -636,7 +636,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep reorderStep({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     required Object index,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -656,7 +656,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> reset({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
@@ -674,7 +674,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep resetStep({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.reset', <String, Object?>{
@@ -693,7 +693,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setLabel({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     required Object label,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -718,7 +718,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setLabelStep({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     required Object label,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -739,8 +739,8 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> swapTintColors({
-    Object? comp,
-    Object? layer,
+    ItemReference? comp,
+    ItemReference? layer,
     ItemReference? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -764,8 +764,8 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep swapTintColorsStep({
-    Object? comp,
-    Object? layer,
+    ItemReference? comp,
+    ItemReference? layer,
     ItemReference? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('effect.swapTintColors', <String, Object?>{
@@ -785,7 +785,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> toggle({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -806,7 +806,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep toggleStep({
-    Object? layer,
+    ItemReference? layer,
     required Object effect,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -827,7 +827,7 @@ final class EffectCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> warning({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -852,7 +852,7 @@ final class EffectCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep warningStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     Object? time,
     Map<String, Object?> extra = const <String, Object?>{},

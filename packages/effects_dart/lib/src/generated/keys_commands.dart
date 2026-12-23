@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -24,7 +25,7 @@ final class KeysCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> audioToKeyframes({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -41,7 +42,7 @@ final class KeysCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep audioToKeyframesStep({
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.audioToKeyframes', <String, Object?>{
     KeysAudioToKeyframesKeys.comp: comp,
@@ -90,7 +91,7 @@ final class KeysCommands {
   Future<Object?> delete({
     Object? keys,
     KeysDeleteTimeBase? timeBase,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.delete', <String, Object?>{
     KeysDeleteKeys.keys: keys,
@@ -110,7 +111,7 @@ final class KeysCommands {
   static RunStep deleteStep({
     Object? keys,
     KeysDeleteTimeBase? timeBase,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.delete', <String, Object?>{
     KeysDeleteKeys.keys: keys,
@@ -326,7 +327,7 @@ final class KeysCommands {
     Object? roving,
     Object? keys,
     KeysInterpolationTimeBase? timeBase,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -372,7 +373,7 @@ final class KeysCommands {
     Object? roving,
     Object? keys,
     KeysInterpolationTimeBase? timeBase,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.interpolation', <String, Object?>{
     KeysInterpolationKeys.interpolation: interpolation,
@@ -729,7 +730,7 @@ final class KeysCommands {
     Object? add,
     bool? toggle,
     bool? selectProperties,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'keys.select', <String, Object?>{
     KeysSelectKeys.keys: keys,
@@ -758,7 +759,7 @@ final class KeysCommands {
     Object? add,
     bool? toggle,
     bool? selectProperties,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.select', <String, Object?>{
     KeysSelectKeys.keys: keys,
@@ -779,7 +780,7 @@ final class KeysCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> selectAll({
-    Object? layers,
+    List<ItemReference>? layers,
     Object? visible,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -801,7 +802,7 @@ final class KeysCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep selectAllStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Object? visible,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.selectAll', <String, Object?>{
@@ -955,7 +956,7 @@ final class KeysCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> set_({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object time,
@@ -990,7 +991,7 @@ final class KeysCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object time,
@@ -1027,7 +1028,7 @@ final class KeysCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setEase({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object time,
@@ -1066,7 +1067,7 @@ final class KeysCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setEaseStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object time,
@@ -1168,7 +1169,7 @@ final class KeysCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setSpatialTangents({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object time,
@@ -1208,7 +1209,7 @@ final class KeysCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setSpatialTangentsStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object time,
@@ -1468,7 +1469,7 @@ final class KeysCommands {
     Object? continuous,
     Object? keys,
     KeysVelocityTimeBase? timeBase,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'keys.velocity', <String, Object?>{
@@ -1504,7 +1505,7 @@ final class KeysCommands {
     Object? continuous,
     Object? keys,
     KeysVelocityTimeBase? timeBase,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('keys.velocity', <String, Object?>{
     KeysVelocityKeys.inSpeed: inSpeed,

@@ -35,7 +35,11 @@ void main() {
     });
 
     test('writes jsonNull as null for a required key', () async {
-      await engine.prop.set_(layer: 4, path: 'a/b', value: jsonNull);
+      await engine.prop.set_(
+        layer: ItemReference.id(4),
+        path: 'a/b',
+        value: jsonNull,
+      );
       expect(sentParams(transport), <String, Object?>{
         PropSetKeys.layer: 4,
         PropSetKeys.path: 'a/b',
@@ -44,7 +48,7 @@ void main() {
     });
 
     test('writes jsonNull as null for an optional key', () async {
-      await engine.prop.addKey(layer: 4, value: jsonNull);
+      await engine.prop.addKey(layer: ItemReference.id(4), value: jsonNull);
       expect(sentParams(transport), <String, Object?>{
         PropAddKeyKeys.layer: 4,
         PropAddKeyKeys.value: null,
@@ -52,7 +56,7 @@ void main() {
     });
 
     test('leaves out an optional key that is Dart null', () async {
-      await engine.prop.addKey(layer: 4, value: null);
+      await engine.prop.addKey(layer: ItemReference.id(4), value: null);
       expect(sentParams(transport), <String, Object?>{PropAddKeyKeys.layer: 4});
     });
 
@@ -67,7 +71,11 @@ void main() {
         const Vec2(1, 2),
       ]) {
         transport.requests.clear();
-        await engine.prop.set_(layer: 4, path: 'a/b', value: value);
+        await engine.prop.set_(
+          layer: ItemReference.id(4),
+          path: 'a/b',
+          value: value,
+        );
         expect(
           sentParams(transport)[PropSetKeys.value],
           jsonDecode(jsonEncode(value)),

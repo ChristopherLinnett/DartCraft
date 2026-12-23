@@ -25,7 +25,7 @@ final class WarpCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> analyze({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -46,7 +46,7 @@ final class WarpCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep analyzeStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},

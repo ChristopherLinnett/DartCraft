@@ -312,14 +312,17 @@ void main() {
     await session.step(
       'Front parented to the null',
       () => answered(
-        engine.layer.setParent(layers: <int>[front], parent: handle),
+        engine.layer.setParent(
+          layers: <ItemReference>[ItemReference.id(front)],
+          parent: handle,
+        ),
         'the parent set',
       ),
     );
     await session.step(
       'Back renamed',
       () => answered(
-        engine.layer.rename(layer: back, name: 'Backdrop'),
+        engine.layer.rename(layer: ItemReference.id(back), name: 'Backdrop'),
         'the renamed layer',
       ),
     );
@@ -679,7 +682,7 @@ void main() {
       await session.step(
         'the title made to say "$words"',
         () => answered(
-          engine.layer.setText(layer: title, text: words),
+          engine.layer.setText(layer: ItemReference.id(title), text: words),
           'the text set',
         ),
       );
@@ -692,7 +695,10 @@ void main() {
     await session.step(
       'the caption made to say something else',
       () => answered(
-        engine.layer.setText(layer: caption, text: 'Every slice'),
+        engine.layer.setText(
+          layer: ItemReference.id(caption),
+          text: 'Every slice',
+        ),
         'the text set',
       ),
     );

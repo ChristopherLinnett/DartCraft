@@ -30,7 +30,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> analyze({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     TrackAnalyzeDirection? direction,
     num? start,
@@ -60,7 +60,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep analyzeStep({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     TrackAnalyzeDirection? direction,
     num? start,
@@ -87,7 +87,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> apply({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     TrackApplyDimensions? dimensions,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -107,7 +107,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep applyStep({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     TrackApplyDimensions? dimensions,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -133,7 +133,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> camera({
-    Object? layer,
+    ItemReference? layer,
     TrackCameraShotType? shotType,
     Object? aov,
     TrackCameraSolveMethod? solveMethod,
@@ -169,7 +169,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep cameraStep({
-    Object? layer,
+    ItemReference? layer,
     TrackCameraShotType? shotType,
     Object? aov,
     TrackCameraSolveMethod? solveMethod,
@@ -199,7 +199,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> delete({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
@@ -217,7 +217,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep deleteStep({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.delete', <String, Object?>{
@@ -264,7 +264,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> extractFaceMeasurements({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -281,7 +281,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep extractFaceMeasurementsStep({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step(
     'track.extractFaceMeasurements',
@@ -304,7 +304,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> mask({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? mask,
     TrackMaskMethod? method,
     TrackMaskDirection? direction,
@@ -336,7 +336,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep maskStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? mask,
     TrackMaskMethod? method,
     TrackMaskDirection? direction,
@@ -395,7 +395,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> motion({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -412,7 +412,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep motionStep({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.motion', <String, Object?>{
     TrackMotionKeys.layer: layer,
@@ -432,7 +432,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> new_({
-    Object? layer,
+    ItemReference? layer,
     TrackNewKind? kind,
     Object? position,
     Object? rotation,
@@ -461,7 +461,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep newStep({
-    Object? layer,
+    ItemReference? layer,
     TrackNewKind? kind,
     Object? position,
     Object? rotation,
@@ -496,7 +496,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> options({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     Object? name,
     TrackOptionsChannel? channel,
@@ -541,7 +541,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep optionsStep({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     Object? name,
     TrackOptionsChannel? channel,
@@ -607,7 +607,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> property({
-    Object? layer,
+    ItemReference? layer,
     Object? source,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -629,7 +629,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep propertyStep({
-    Object? layer,
+    ItemReference? layer,
     Object? source,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.property', <String, Object?>{
@@ -647,7 +647,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> reset({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'track.reset', <String, Object?>{
@@ -664,7 +664,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep resetStep({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.reset', <String, Object?>{
@@ -682,7 +682,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> select({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
@@ -700,7 +700,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep selectStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? tracker,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.select', <String, Object?>{
@@ -726,7 +726,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setPoint({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     required num point,
     Vec2? center,
@@ -772,7 +772,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setPointStep({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     required num point,
     Vec2? center,
@@ -807,7 +807,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setTarget({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     required Object target,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -832,7 +832,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setTargetStep({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     required Object target,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -856,7 +856,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setType({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     TrackSetTypeKind? kind,
     Object? position,
@@ -886,7 +886,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setTypeStep({
-    Object? layer,
+    ItemReference? layer,
     Object? tracker,
     TrackSetTypeKind? kind,
     Object? position,
@@ -911,7 +911,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stabilize({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -928,7 +928,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep stabilizeStep({
-    Object? layer,
+    ItemReference? layer,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.stabilize', <String, Object?>{
     TrackStabilizeKeys.layer: layer,
@@ -1010,7 +1010,7 @@ final class TrackCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> warpStabilizer({
-    Object? layer,
+    ItemReference? layer,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -1032,7 +1032,7 @@ final class TrackCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep warpStabilizerStep({
-    Object? layer,
+    ItemReference? layer,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('track.warpStabilizer', <String, Object?>{

@@ -27,7 +27,7 @@ final class TextCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addSelector({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? animator,
     required TextAddSelectorKind kind,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -52,7 +52,7 @@ final class TextCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addSelectorStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? animator,
     required TextAddSelectorKind kind,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -73,7 +73,7 @@ final class TextCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> animatorFontAxes({
-    Object? layer,
+    ItemReference? layer,
     Object? axis,
     ItemReference? animator,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -98,7 +98,7 @@ final class TextCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep animatorFontAxesStep({
-    Object? layer,
+    ItemReference? layer,
     Object? axis,
     ItemReference? animator,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -151,7 +151,7 @@ final class TextCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> delete({
-    Object? layer,
+    ItemReference? layer,
     TextDeleteDirection? direction,
     Object? word,
     Object? range,
@@ -177,7 +177,7 @@ final class TextCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep deleteStep({
-    Object? layer,
+    ItemReference? layer,
     TextDeleteDirection? direction,
     Object? word,
     Object? range,
@@ -204,7 +204,7 @@ final class TextCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> deleteSurrounding({
-    Object? layer,
+    ItemReference? layer,
     Object? before,
     Object? after,
     Object? bytes,
@@ -235,7 +235,7 @@ final class TextCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep deleteSurroundingStep({
-    Object? layer,
+    ItemReference? layer,
     Object? before,
     Object? after,
     Object? bytes,
@@ -261,7 +261,7 @@ final class TextCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> edit({
-    Object? layer,
+    ItemReference? layer,
     Object? select,
     Object? caret,
     Object? created,
@@ -284,7 +284,7 @@ final class TextCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep editStep({
-    Object? layer,
+    ItemReference? layer,
     Object? select,
     Object? caret,
     Object? created,
@@ -337,7 +337,7 @@ final class TextCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> fontFeatures({
-    Object? layer,
+    ItemReference? layer,
     Object? font,
     Object? style,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -362,7 +362,7 @@ final class TextCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep fontFeaturesStep({
-    Object? layer,
+    ItemReference? layer,
     Object? font,
     Object? style,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -425,7 +425,7 @@ final class TextCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> insert({
-    Object? layer,
+    ItemReference? layer,
     required Object text,
     Object? range,
     Object? merge,
@@ -448,7 +448,7 @@ final class TextCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep insertStep({
-    Object? layer,
+    ItemReference? layer,
     required Object text,
     Object? range,
     Object? merge,
@@ -539,7 +539,7 @@ final class TextCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removeAllAnimators({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -556,7 +556,7 @@ final class TextCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeAllAnimatorsStep({
-    Object? layers,
+    List<ItemReference>? layers,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('text.removeAllAnimators', <String, Object?>{
     TextRemoveAllAnimatorsKeys.layers: layers,
@@ -573,7 +573,7 @@ final class TextCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setSelection({
-    Object? layer,
+    ItemReference? layer,
     required Object start,
     Object? end,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -598,7 +598,7 @@ final class TextCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setSelectionStep({
-    Object? layer,
+    ItemReference? layer,
     required Object start,
     Object? end,
     Map<String, Object?> extra = const <String, Object?>{},

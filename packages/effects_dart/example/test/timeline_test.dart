@@ -735,7 +735,10 @@ void main() {
       final Set<int> inRows = <int>{};
       final VoidCallback stop = countRows(inRows);
       await tester.runAsync(
-        () => document.engine.layer.timing(layers: <int>[28], delta: 1),
+        () => document.engine.layer.timing(
+          layers: <ItemReference>[ItemReference.id(28)],
+          delta: 1,
+        ),
       );
       await settle(tester);
       stop();
@@ -782,7 +785,10 @@ void main() {
         'a row does not show builds one', (WidgetTester tester) async {
       await show(tester);
       await tester.runAsync(
-        () => document.engine.layer.timing(layers: <int>[28], delta: 1),
+        () => document.engine.layer.timing(
+          layers: <ItemReference>[ItemReference.id(28)],
+          delta: 1,
+        ),
       );
       await settle(tester);
       built.clear();
@@ -852,7 +858,7 @@ void main() {
       built.clear();
       await tester.runAsync(
         () => document.engine.layer.timing(
-          layers: <int>[fake.layers.last.id],
+          layers: <ItemReference>[ItemReference.id(fake.layers.last.id)],
           delta: 1,
         ),
       );
@@ -1144,7 +1150,10 @@ void main() {
       // Another part of the app makes a call while the drag goes on: the step the drag made is no
       // longer the one on top of the state it began from, so the engine will not undo it.
       await tester.runAsync(
-        () => document.engine.layer.timing(layers: <int>[4], delta: 1),
+        () => document.engine.layer.timing(
+          layers: <ItemReference>[ItemReference.id(4)],
+          delta: 1,
+        ),
       );
       await settle(tester);
 

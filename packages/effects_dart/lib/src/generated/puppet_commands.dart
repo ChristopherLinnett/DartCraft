@@ -35,7 +35,7 @@ final class PuppetCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addPin({
-    Object? layer,
+    ItemReference? layer,
     PuppetAddPinKind? kind,
     required Vec2 position,
     Object? time,
@@ -80,7 +80,7 @@ final class PuppetCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addPinStep({
-    Object? layer,
+    ItemReference? layer,
     PuppetAddPinKind? kind,
     required Vec2 position,
     Object? time,
@@ -120,7 +120,7 @@ final class PuppetCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> follow({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? leader,
     Object? pins,
     Object? delay,
@@ -150,7 +150,7 @@ final class PuppetCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep followStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? leader,
     Object? pins,
     Object? delay,
@@ -177,7 +177,7 @@ final class PuppetCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> info({
-    Object? layer,
+    ItemReference? layer,
     Object? time,
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -197,7 +197,7 @@ final class PuppetCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep infoStep({
-    Object? layer,
+    ItemReference? layer,
     Object? time,
     Object? frame,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -421,7 +421,7 @@ final class PuppetCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> recordPin({
-    Object? layer,
+    ItemReference? layer,
     required ItemReference pin,
     required Object samples,
     Object? pins,
@@ -458,7 +458,7 @@ final class PuppetCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep recordPinStep({
-    Object? layer,
+    ItemReference? layer,
     required ItemReference pin,
     required Object samples,
     Object? pins,
@@ -487,7 +487,7 @@ final class PuppetCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removePin({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? pin,
     Object? pins,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -512,7 +512,7 @@ final class PuppetCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removePinStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? pin,
     Object? pins,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -534,7 +534,7 @@ final class PuppetCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> selectPins({
-    Object? layer,
+    ItemReference? layer,
     required Object pins,
     Object? add,
     Object? toggle,
@@ -562,7 +562,7 @@ final class PuppetCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep selectPinsStep({
-    Object? layer,
+    ItemReference? layer,
     required Object pins,
     Object? add,
     Object? toggle,

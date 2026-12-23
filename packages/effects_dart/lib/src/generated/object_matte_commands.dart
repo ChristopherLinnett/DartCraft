@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -31,7 +32,7 @@ final class ObjectMatteCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> apply({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     required Vec2 point,
     Object? box,
@@ -71,7 +72,7 @@ final class ObjectMatteCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep applyStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     required Vec2 point,
     Object? box,
@@ -102,7 +103,7 @@ final class ObjectMatteCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> freeze({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -127,7 +128,7 @@ final class ObjectMatteCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep freezeStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Object? wait,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -149,7 +150,7 @@ final class ObjectMatteCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> propagate({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     ObjectMattePropagateDirection? direction,
     Object? wait,
@@ -177,7 +178,7 @@ final class ObjectMatteCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep propagateStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     ObjectMattePropagateDirection? direction,
     Object? wait,
@@ -239,7 +240,7 @@ final class ObjectMatteCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> unfreeze({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -261,7 +262,7 @@ final class ObjectMatteCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep unfreezeStep({
-    Object? layer,
+    ItemReference? layer,
     Object? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('objectMatte.unfreeze', <String, Object?>{

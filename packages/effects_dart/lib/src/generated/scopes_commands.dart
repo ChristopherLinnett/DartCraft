@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 
@@ -31,7 +32,7 @@ final class ScopesCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> analyze({
-    Object? comp,
+    ItemReference? comp,
     Object? time,
     Object? frame,
     ScopesAnalyzeScope? scope,
@@ -71,7 +72,7 @@ final class ScopesCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep analyzeStep({
-    Object? comp,
+    ItemReference? comp,
     Object? time,
     Object? frame,
     ScopesAnalyzeScope? scope,

@@ -298,7 +298,7 @@ final class PaintCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removeStroke({
-    Object? layer,
+    ItemReference? layer,
     required ItemReference stroke,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -320,7 +320,7 @@ final class PaintCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeStrokeStep({
-    Object? layer,
+    ItemReference? layer,
     required ItemReference stroke,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('paint.removeStroke', <String, Object?>{
@@ -404,7 +404,7 @@ final class PaintCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stroke({
-    Object? layer,
+    ItemReference? layer,
     PaintStrokeKind? kind,
     required Object points,
     Object? time,
@@ -500,7 +500,7 @@ final class PaintCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep strokeStep({
-    Object? layer,
+    ItemReference? layer,
     PaintStrokeKind? kind,
     required Object points,
     Object? time,

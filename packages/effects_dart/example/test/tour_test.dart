@@ -20,7 +20,9 @@ Object? answerTour(
   Map<String, Object?> params,
 ) => switch (params) {
   {'command': EngineCommandIds.layerAddMask, 'params': final Object? sent}
-      when SentParams(sent! as Map<String, Object?>)[LayerAddMaskKeys.layer] ==
+      when plain(
+            SentParams(sent! as Map<String, Object?>)[LayerAddMaskKeys.layer],
+          ) ==
           absentLayer =>
     throw const NotFoundException(noSuchLayer, message: noSuchLayer),
   {'command': EngineCommandIds.compNew} => <String, Object?>{'comp': 1},

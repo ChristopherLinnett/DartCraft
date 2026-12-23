@@ -563,22 +563,23 @@ final class FakeComposition {
 
   _Answer _select(_Held held, SentParams arguments) {
     // The engine selects what it can read and drops the rest, measured: an id written
-    // otherwise, or of no layer, names no layer to select. A typed call names each layer by a
-    // reference, read as the id it names.
+    // otherwise, or of no layer, names no layer to select.
     final List<int> ids = <int>[
-      for (final Object? named in _idsOf(arguments[LayerSelectKeys.layers]))
-        if (plain(named) case final int one
-            when held.layers.any((FakeLayer layer) => layer.id == one))
+      for (final Object? one in _idsOf(arguments[LayerSelectKeys.layers]))
+        if (one is int && held.layers.any((FakeLayer layer) => layer.id == one))
           one,
     ];
     return (said: ids, held: held._again(selected: ids));
   }
 
   /// The ids [named], what a command names its layers by, holds: a lone id reads as the
-  /// one-element list the engine was measured to read it as.
+  /// one-element list the engine was measured to read it as, and a typed call's reference as the
+  /// JSON it sends.
   static List<Object?> _idsOf(Object? named) => switch (named) {
-    final List<Object?> ones => ones,
-    final Object? one => <Object?>[one],
+    final List<Object?> ones => <Object?>[
+      for (final Object? one in ones) plain(one),
+    ],
+    final Object? one => <Object?>[plain(one)],
   };
 
   /// The layers a strict command names by [named], each id read whole as the engine reads one:

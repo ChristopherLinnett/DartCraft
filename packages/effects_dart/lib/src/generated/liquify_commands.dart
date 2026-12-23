@@ -26,7 +26,7 @@ final class LiquifyCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> clear({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
@@ -44,7 +44,7 @@ final class LiquifyCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep clearStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('liquify.clear', <String, Object?>{
@@ -70,7 +70,7 @@ final class LiquifyCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> stroke({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     LiquifyStrokeTool? tool,
     required Object points,
@@ -116,7 +116,7 @@ final class LiquifyCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep strokeStep({
-    Object? layer,
+    ItemReference? layer,
     ItemReference? effect,
     LiquifyStrokeTool? tool,
     required Object points,

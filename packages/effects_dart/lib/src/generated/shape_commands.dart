@@ -5,6 +5,7 @@ import 'package:dart_craft/dart_craft.dart';
 
 import '../command_entry.dart';
 import '../effects_engine.dart';
+import '../item_reference.dart';
 import '../run_step.dart';
 import 'command_keys.dart';
 import 'shape_dashes_commands.dart';
@@ -38,7 +39,7 @@ final class ShapeCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> fillStroke({
-    Object? layers,
+    List<ItemReference>? layers,
     ShapeFillStrokeFillType? fillType,
     Object? strokeType,
     Object? fill,
@@ -75,7 +76,7 @@ final class ShapeCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep fillStrokeStep({
-    Object? layers,
+    List<ItemReference>? layers,
     ShapeFillStrokeFillType? fillType,
     Object? strokeType,
     Object? fill,
@@ -236,7 +237,7 @@ final class ShapeCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> newShape({
-    Object? layer,
+    ItemReference? layer,
     ShapeNewShapeKind? kind,
     Object? size,
     Vec2? position,
@@ -297,7 +298,7 @@ final class ShapeCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep newShapeStep({
-    Object? layer,
+    ItemReference? layer,
     ShapeNewShapeKind? kind,
     Object? size,
     Vec2? position,

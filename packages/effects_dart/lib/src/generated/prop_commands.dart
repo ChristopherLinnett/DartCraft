@@ -31,7 +31,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> addKey({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? time,
@@ -63,7 +63,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep addKeyStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? time,
@@ -93,7 +93,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> convertExpressionToKeyframes({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     ItemReference? comp,
@@ -121,7 +121,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep convertExpressionToKeyframesStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     ItemReference? comp,
@@ -148,7 +148,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> deselect({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -169,7 +169,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep deselectStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -189,7 +189,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> duplicateGroup({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -211,7 +211,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep duplicateGroupStep({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.duplicateGroup', <String, Object?>{
@@ -231,10 +231,10 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> editGradient({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
     _engine,
@@ -259,10 +259,10 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep editGradientStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
-    Object? comp,
+    ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.editGradient', <String, Object?>{
     PropEditGradientKeys.layer: layer,
@@ -284,7 +284,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> get_({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? time,
@@ -310,7 +310,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep getStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? time,
@@ -336,7 +336,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> moveGroup({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     Object? parent,
     required Object index,
@@ -364,7 +364,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep moveGroupStep({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     Object? parent,
     required Object index,
@@ -391,7 +391,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> pickWhip({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object target,
@@ -424,7 +424,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep pickWhipStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object target,
@@ -452,7 +452,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> removeGroup({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -474,7 +474,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep removeGroupStep({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('prop.removeGroup', <String, Object?>{
@@ -493,7 +493,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> renameGroup({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -518,7 +518,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep renameGroupStep({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     required Object name,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -541,7 +541,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> reset({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? default_,
@@ -567,7 +567,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep resetStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? default_,
@@ -594,7 +594,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> select({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? add,
@@ -620,7 +620,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep selectStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? add,
@@ -645,7 +645,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> separateDimensions({
-    Object? layer,
+    ItemReference? layer,
     Object? value,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -670,7 +670,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep separateDimensionsStep({
-    Object? layer,
+    ItemReference? layer,
     Object? value,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -702,7 +702,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> set_({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object value,
@@ -755,7 +755,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     required Object value,
@@ -802,7 +802,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setExpression({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? expression,
@@ -839,7 +839,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setExpressionStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? expression,
@@ -868,7 +868,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> setGroupEnabled({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -893,7 +893,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep setGroupEnabledStep({
-    Object? layer,
+    ItemReference? layer,
     required Object prop,
     Object? value,
     Map<String, Object?> extra = const <String, Object?>{},
@@ -918,7 +918,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> toggleAnimation({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? value,
@@ -955,7 +955,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep toggleAnimationStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? value,
@@ -986,7 +986,7 @@ final class PropCommands {
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> toggleKey({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? selected,
@@ -1017,7 +1017,7 @@ final class PropCommands {
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep toggleKeyStep({
-    Object? layer,
+    ItemReference? layer,
     Object? path,
     Object? prop,
     Object? selected,
