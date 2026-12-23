@@ -129,8 +129,7 @@ Future<Object?> probe(
       },
     ),
     // A command whose typed call takes no composition is given it among its extra keys.
-    LayerCommands.arrangeStep(
-      to: LayerArrangeTo.front,
+    LayerCommands.newTextStep(
       extra: <String, Object?>{EffectsEngine.compositionKey: 1},
     ),
     KeysCommands.selectStep(
@@ -285,7 +284,7 @@ Future<void> sends(EffectsEngine engine) async {
   await engine.layer.timing(extra: inComposition(1));
   await engine.layer.timing(extra: named(1));
   await engine.layer.timing(extra: place);
-  await engine.layer.arrange(to: LayerArrangeTo.front, extra: constant(1));
+  await engine.layer.newText(extra: constant(1));
   await engine.layer.timing(extra: typed(1));
   await engine.exec(EngineCommandIds.layerTiming, params: moved);
   await engine.request('props', request(1));
@@ -361,8 +360,7 @@ Future<List<RunStep>> calls(EffectsEngine engine) async {
     delta: 1,
     extra: <String, Object?>{EffectsEngine.compositionKey: 1}, // marked
   );
-  await engine.layer.arrange(
-    to: LayerArrangeTo.front,
+  await engine.layer.newText(
     extra: <String, Object?>{EffectsEngine.compositionKey: 1},
   );
   return <RunStep>[
@@ -377,20 +375,12 @@ Future<List<RunStep>> calls(EffectsEngine engine) async {
       EngineCommandIds.timeStart,
       params: <String, Object?>{EffectsEngine.compositionKey: 1}, // marked
     ),
-    LayerCommands.arrangeStep(
-      to: LayerArrangeTo.front,
+    LayerCommands.newTextStep(
       extra: <String, Object?>{EffectsEngine.compositionKey: 1},
     ),
   ];
 }
 ''';
-
-/// The parent's facade model, as the built parent of the pin holds it.
-Map<String, Object?> parentModel() =>
-    jsonDecode(
-          File(p.join(builtParent().path, facadeModelFile)).readAsStringSync(),
-        )!
-        as Map<String, Object?>;
 
 /// The held sources that name a key in [renamed], by its class and constant, or that hand a
 /// facade's call or step the parameter that sends it, by the class and method that take it and the

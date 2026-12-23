@@ -668,29 +668,6 @@ void main() {
       ], (LayerPropertiesState tree) => tree);
     });
 
-    test(
-      'says whose it is by its layer\'s id, read by name: the engine '
-      'answers a number that is no layer\'s id with the layer at that place',
-      () {
-        ReplyValue reply(String line) =>
-            ReplyValue(read.tool, jsonDecode(textOf(line)));
-        expect(read.answersAnotherLayer(reply(line)), isFalse);
-        expect(
-          const ReadLayerProperties(1, 4, 16).answersAnotherLayer(reply(line)),
-          isTrue,
-        );
-        expect(
-          () => read.answersAnotherLayer(reply(renamed(line, <Object>['id']))),
-          throwsA(
-            internalError(
-              '`get_layer`: the engine replied with nothing for `id` where a '
-              'whole number was expected',
-            ),
-          ),
-        );
-      },
-    );
-
     test('reads a group the tree was not read deep enough to open as '
         'truncated, as the engine writes one', () {
       final String shallow = truncatedAt(line, 1);
@@ -922,9 +899,7 @@ void main() {
         (<String, Object?>{'at': double.infinity}, '{at: Infinity}'),
       ]) {
         expect(
-          readKeyframeWarning(
-            ReplyValue('get_property', <String, Object?>{'warning': given}),
-          ),
+          readKeyframeWarning(ReplyValue(EngineTools.getProperty, given)),
           'The engine gave a warning this package does not read: $told',
           reason: '$given',
         );
@@ -982,42 +957,6 @@ void main() {
         <Object>['keys', 0, 'out']: 'text',
         <Object>['expression']: 'text',
       });
-    });
-
-    test('says whose it is by its layer\'s id, read by name', () {
-      ReplyValue reply(String line) =>
-          ReplyValue(read.tool, jsonDecode(textOf(line)));
-      expect(read.answersAnotherLayer(reply(line)), isFalse);
-      expect(
-        const ReadProperty(
-          1,
-          4,
-          'transform/position',
-        ).answersAnotherLayer(reply(line)),
-        isTrue,
-      );
-      expect(
-        () => read.answersAnotherLayer(reply(renamed(line, <Object>['layer']))),
-        throwsA(
-          internalError(
-            '`get_property`: the engine replied with nothing for `layer` '
-            'where a whole number was expected',
-          ),
-        ),
-      );
-    });
-
-    test('a read of what no layer holds is never another layer\'s', () {
-      const ReplyValue anything = ReplyValue('a.tool', <String, Object?>{});
-      for (final DocumentRead<Object> other in const <DocumentRead<Object>>[
-        ReadJobs(),
-        ReadState(),
-        ReadHistory(),
-        ReadProject(),
-        ReadComposition(1),
-      ]) {
-        expect(other.answersAnotherLayer(anything), isFalse);
-      }
     });
 
     test('holds an expression, which the recordings never hold', () {
@@ -1431,7 +1370,7 @@ void main() {
       );
     });
     expect(
-      () => const ReadState().parse(const ReplyValue('get_state', 7)),
+      () => const ReadState().parse(const ReplyValue(EngineTools.getState, 7)),
       throwsA(
         internalError(
           '`get_state`: the engine replied with a number where an object was '
@@ -1442,7 +1381,7 @@ void main() {
     expect(
       () => const ReadState().parse(
         ReplyValue(
-          'get_state',
+          EngineTools.getState,
           jsonDecode(
             textOf(
               withField(

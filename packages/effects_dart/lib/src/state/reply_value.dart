@@ -25,8 +25,14 @@ final class ReplyValue {
   /// The value as JSON, or [absentFromReply] for a field the reply does not hold.
   final Object? value;
 
+  /// Whether the reply does not hold the value at all, which is not the same as `null`.
+  bool get isAbsent => identical(value, absentFromReply);
+
   /// Whether the value is JSON's `null`.
   bool get isNull => value == null;
+
+  /// What [read] makes of the value, or `null` for JSON's `null`.
+  T? nullOr<T>(T Function(ReplyValue value) read) => isNull ? null : read(this);
 
   /// The value as a whole number.
   int get integer => switch (value) {
@@ -47,9 +53,6 @@ final class ReplyValue {
       number.toInt(),
     _ => throw _not('a whole number'),
   };
-
-  /// The value as a whole number, or `null` for JSON's `null`.
-  int? get integerOrNull => isNull ? null : integer;
 
   /// The value as a number.
   double get number => switch (value) {
@@ -73,9 +76,7 @@ final class ReplyValue {
   };
 
   /// The value as any JSON, frozen so that the state that holds it cannot change.
-  Object? get json => identical(value, absentFromReply)
-      ? throw _not('a value')
-      : frozenJson(value);
+  Object? get json => isAbsent ? throw _not('a value') : frozenJson(value);
 
   /// The field [key] of the value, which must be an object. A field the object does not hold is
   /// answered as one that is absent, for the getter that reads it to refuse.
@@ -103,6 +104,17 @@ final class ReplyValue {
       for (int index = 0; index < list.length; index++)
         item(ReplyValue(read, list[index], '$path[$index]')),
     ]);
+  }
+
+  /// What [item] reads from each item of the value, which must be a list of [count], or the refusal
+  /// of a list of any other length as not [expected].
+  List<T> exactly<T>(
+    int count,
+    T Function(ReplyValue item) item,
+    String expected,
+  ) {
+    final List<T> items = each(item);
+    return items.length == count ? items : throw _not(expected);
   }
 
   /// What [entry] reads from each entry of the value, which must be an object whose keys are whole

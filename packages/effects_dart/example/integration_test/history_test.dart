@@ -1,7 +1,8 @@
 // The editor's history over a running EffectCraft engine: edits made through the editor's screens,
 // taken back, brought forward and jumped to by the bar and by the list, with the editor's other
-// parts following, and what an undo asked during a drag, and one asked while the app knows an
-// export to be running, take back and say. Nothing in this file asks which platform it runs on.
+// parts following; what an undo asked during a drag, and one asked while the app knows an export to
+// be running, take back and say; and what a cancelled drag, and one whose later call the engine
+// refuses, leave on the history. Nothing in this file asks which platform it runs on.
 
 import 'dart:async';
 import 'dart:io';
@@ -17,7 +18,17 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_steps.dart';
+import 'every_slice.dart' show opacity;
 import 'support.dart';
+
+/// What a test of a drag opens: a new project's document, a composition made in it, the one
+/// solid in that composition, and the composition's slices.
+typedef SolidScene = ({
+  EffectsDocument document,
+  int composition,
+  int layer,
+  CompositionSlices slices,
+});
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -182,6 +193,32 @@ void main() {
     return ((made! as Map<Object?, Object?>)['comp']! as num).toInt();
   }
 
+  /// Listens to [slice] for the rest of the test, so that every round of its document reads it.
+  T listened<T extends Listenable>(T slice) {
+    void listener() {}
+    slice.addListener(listener);
+    addTearDown(() => slice.removeListener(listener));
+    return slice;
+  }
+
+  /// Opens a new project called [name] and makes a composition of four seconds with a solid in
+  /// it, and answers them once the document has read them. Every round reads the composition's
+  /// layers and the history, whichever panes are shown.
+  Future<SolidScene> openWithSolid(WidgetTester tester, String name) async {
+    final EffectsDocument document = await openNew(tester, name);
+    final int composition = await makeComposition(tester, document, 4);
+    final CompositionSlices slices = document.composition(composition);
+    listened(slices.layers);
+    listened(document.history);
+    await answered(document.refresh(), 'the document read again');
+    return (
+      document: document,
+      composition: composition,
+      layer: slices.layers.value!.layers.single.id,
+      slices: slices,
+    );
+  }
+
   boundedTestWidgets(
     'edits are undone, redone and jumped to by the bar and the list, '
     'with the media and the Save button following, and an edit after an '
@@ -284,21 +321,14 @@ void main() {
     'an undo while a drag runs is the engine\'s: it takes back the '
     'drag\'s step so far, and the drag goes on in a step of its own',
     (WidgetTester tester) async {
-      final EffectsDocument document = await openNew(tester, 'Drag');
-      final int comp = await makeComposition(tester, document, 4);
-      final CompositionSlices slices = document.composition(comp);
-      void listener() {}
-      slices.layers.addListener(listener);
-      addTearDown(() => slices.layers.removeListener(listener));
-      await answered(document.refresh(), 'the document read again');
-      final int layer = slices.layers.value!.layers.single.id;
-      final TimelineController timeline = TimelineController(document);
+      final SolidScene scene = await openWithSolid(tester, 'Drag');
+      final TimelineController timeline = TimelineController(scene.document);
       addTearDown(timeline.dispose);
       await showPane(tester, 'History');
 
       final DocumentGesture<double> drag = timeline.beginMove(
-        composition: comp,
-        layers: <int>[layer],
+        composition: scene.composition,
+        layers: <int>[scene.layer],
         frameRate: 30,
       )..update(0.5);
       await waitFor(
@@ -330,6 +360,148 @@ void main() {
         find.descendant(of: branchRow, matching: find.text('on a branch')),
         findsOneWidget,
         reason: 'the step the undo took back is left behind by the drag\'s own',
+      );
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
+    'a drag cancelled after two calls the engine took leaves its step as the '
+    'one step ahead of the history, which the bar\'s Redo brings back with '
+    'the value the drag had reached',
+    (WidgetTester tester) async {
+      final SolidScene scene = await openWithSolid(tester, 'Cancel');
+      final TimelineController timeline = TimelineController(scene.document);
+      addTearDown(timeline.dispose);
+      await showPane(tester, 'History');
+      double inPoint() => scene.slices.layers.value!.layers.single.inPoint;
+      final double began = inPoint();
+
+      final DocumentGesture<double> drag = timeline.beginMove(
+        composition: scene.composition,
+        layers: <int>[scene.layer],
+        frameRate: 30,
+      )..update(0.5);
+      await waitFor(
+        tester,
+        () => drag.answered == 1,
+        'the drag\'s first call, answered',
+      );
+      drag.update(1);
+      await waitFor(
+        tester,
+        () => drag.answered == 2,
+        'the drag\'s second call, answered',
+      );
+      expect(
+        await answered(drag.cancel(), 'the cancel of the drag'),
+        isTrue,
+        reason: 'the cancel took the drag\'s step back',
+      );
+      // A cancel ends once a round has read every slice, so they hold what the engine does.
+      final HistoryState cancelled = scene.document.history.value!;
+      expect(cancelled.currentStep.label, 'New Solid');
+      expect(
+        <String>[
+          for (final HistoryStep step in cancelled.steps)
+            if (step.isFuture) step.label,
+        ],
+        <String>['Layer Timing'],
+        reason: 'one step stands ahead of the cursor: the drag\'s',
+      );
+      expect(inPoint(), began);
+
+      await press(tester, redo, 'Redone: Layer Timing');
+      await answered(scene.document.refresh(), 'the document read again');
+      expect(
+        inPoint(),
+        began + 1,
+        reason: 'the redo brings back where the drag had moved the layer to',
+      );
+      expect(scene.document.history.value!.canRedo, isFalse);
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
+    'a drag whose third call the engine refuses, after two it took, keeps '
+    'what the engine took as one step at the history\'s cursor with none '
+    'ahead, which the bar\'s one Undo takes back, and its end throws the '
+    'refusal in the engine\'s words',
+    (WidgetTester tester) async {
+      final SolidScene scene = await openWithSolid(tester, 'Refused');
+      final DocumentSlice<PropertyState> held = listened(
+        scene.document
+            .composition(scene.composition)
+            .layer(scene.layer)
+            .property(opacity),
+      );
+      await answered(scene.document.refresh(), 'the opacity read');
+      double value() => (held.value!.value! as num).toDouble();
+      final double began = value();
+      final int steps = scene.document.history.value!.steps.length;
+      final InspectorController inspector = InspectorController(scene.document);
+      addTearDown(inspector.dispose);
+      await showPane(tester, 'History');
+
+      final DocumentGesture<Object> drag = inspector.beginValue(
+        composition: scene.composition,
+        layer: scene.layer,
+        path: opacity,
+        from: began,
+      )..update(40);
+      await waitFor(
+        tester,
+        () => drag.answered == 1,
+        'the drag\'s first call, answered',
+      );
+      drag.update(60);
+      await waitFor(
+        tester,
+        () => drag.answered == 2,
+        'the drag\'s second call, answered',
+      );
+      // A drag of a value is given none as it is given any other value, and a property that
+      // holds a number cannot hold none: the engine refuses that call, `prop.set`, as it comes.
+      drag.update(jsonNull);
+      final CraftException refusal = await refusalOf<CraftException>(
+        drag.end(),
+        'the end of the drag whose third call the engine refused',
+      );
+      expect(drag.error.value, same(refusal));
+      expect(drag.answered, 2);
+
+      // An end ends once a round has read every slice, so they hold what the engine does.
+      final HistoryState refused = scene.document.history.value!;
+      expect(
+        refused.steps,
+        hasLength(steps + 1),
+        reason: 'the two calls the engine took are one step',
+      );
+      expect(refused.currentStep.label, 'Change Property');
+      expect(
+        refused.canRedo,
+        isFalse,
+        reason: 'nothing of the drag was taken back, so none of it is ahead',
+      );
+      expect(value(), 60, reason: 'the last value the engine took stands');
+
+      await press(tester, undo, 'Undone: Change Property');
+      await answered(scene.document.refresh(), 'the document read again');
+      expect(value(), began, reason: 'one undo takes the whole drag back');
+      expect(scene.document.history.value!.currentStep.label, 'New Solid');
+
+      // The words are the engine's: those it refuses the same value with when it is asked alone.
+      expect(
+        refusal.message,
+        (await refusalOf<CraftException>(
+          scene.document.engine.prop.set_(
+            layer: ItemReference.id(scene.layer),
+            path: opacity,
+            value: jsonNull,
+          ),
+          'the same value, asked of the engine alone',
+        )).message,
       );
     },
     timeout: testLimit,

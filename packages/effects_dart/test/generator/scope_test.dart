@@ -11,7 +11,8 @@ import '../support/workbench.dart';
 void main() {
   group('the scope the generator reads from the package\'s own source', () {
     test('holds the public instance members of the engine, those of Object '
-        'among them, and no private one', () async {
+        'among them, and those a view of a reply has of its own, and no '
+        'private one', () async {
       final GenerationScope scope = await readRepositoryScope();
       expect(
         scope.engineMembers,
@@ -41,6 +42,7 @@ void main() {
         'toString',
         'noSuchMethod',
       });
+      expect(scope.viewMembers, <String>{'undescribed', 'json'});
     });
 
     test('holds the names the generated files import, and none a generated '

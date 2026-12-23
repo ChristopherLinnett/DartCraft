@@ -20,9 +20,10 @@ import '../../tool/generator/docs.dart';
 import '../../tool/generator/emit.dart' show keysFile;
 import '../../tool/generator/key_types.dart' show referenceFile, referenceType;
 import '../../tool/generator/model.dart';
-import '../../tool/generator/plan.dart' show keysClassOf;
+import '../../tool/generator/plan.dart' show fileNameOf, keysClassOf, prefixOf;
 import '../support/doc_checks.dart';
 import '../support/built_parent.dart';
+import '../support/declared_constants.dart';
 import '../support/hand_written_keys.dart' show keysDeclared;
 import '../support/model_builder.dart';
 import '../support/workbench.dart';
@@ -96,6 +97,10 @@ Map<String, String> filesIn(Directory folder) => <String, String>{
       p.relative(entity.path, from: folder.path): entity.readAsStringSync(),
 };
 
+/// The facade the repository holds, each file of it by its name.
+Map<String, String> heldFacade() =>
+    filesIn(Directory(p.join(repositoryRoot.path, 'lib', 'src', 'generated')));
+
 /// The names of the constructors the class [name] of the Dart [source] declares, in their order.
 List<String> constructorsOf(String source, String name) => <String>[
   for (final ClassMember member
@@ -108,6 +113,14 @@ List<String> constructorsOf(String source, String name) => <String>[
           .members)
     if (member is ConstructorDeclaration) ?member.name?.lexeme,
 ];
+
+/// The constants of the Dart [source] that are another constant of their class, by the names
+/// [constantsOf] gives them, each with that one's name: the aliases of the enums' words.
+Map<String, String> aliasesOf(String source) => <String, String>{
+  for (final MapEntry<String, String> constant in constantsOf(source).entries)
+    if (RegExp(r'^[a-z]\w*$').hasMatch(constant.value))
+      constant.key: constant.value,
+};
 
 /// The module of the parent's Swift SDK that declares its own item reference, in the built parent.
 const String swiftEffectsModule =
@@ -228,10 +241,7 @@ void main() {
         clock.stop();
         expect(result.exitCode, 0, reason: '${result.stderr}');
         printOnFailure('generated in ${clock.elapsedMilliseconds} ms');
-        final Directory held = Directory(
-          p.join(repositoryRoot.path, 'lib', 'src', 'generated'),
-        );
-        expect(filesIn(place), filesIn(held));
+        expect(filesIn(place), heldFacade());
       },
       skip: runWithoutParent(),
     );
@@ -264,12 +274,8 @@ void main() {
     );
 
     test('the facade says it was written from this model: its numbers, its '
-        'engine and its pin, whatever they are at this pin', () {
-      final FacadeModel model = FacadeModel.fromJson(
-        jsonDecode(
-          File(p.join(builtParent().path, facadeModelFile)).readAsStringSync(),
-        ),
-      );
+        'engine, its pin and its tick, whatever they are at this pin', () {
+      final FacadeModel model = FacadeModel.fromJson(parentModel());
       expect(FacadeCounts.namespaces, model.namespaces.length);
       expect(FacadeCounts.methods, model.methodCount);
       expect(FacadeCounts.parameters, model.paramCount);
@@ -285,6 +291,14 @@ void main() {
       expect(FacadeCounts.tableMethods, model.table.length);
       expect(FacadeCounts.engineVersion, model.engineVersion);
       expect(FacadeCounts.pin, model.pin);
+      expect(
+        FacadeCounts.ticksPerSecond,
+        Surface.fromJson(
+          jsonDecode(
+            File(p.join(builtParent().path, surfaceFile)).readAsStringSync(),
+          ),
+        ).ticksPerSecond,
+      );
       expect(FacadeCounts.schemaVersion, knownSchemaVersion);
     }, skip: runWithoutParent());
 
@@ -292,15 +306,8 @@ void main() {
         'keys each takes in theirs, the methods that change nothing and the '
         'methods that report progress; and the tools that change nothing are '
         'the surface\'s', () {
-      final Directory parent = builtParent();
-      final FacadeModel model = FacadeModel.fromJson(
-        jsonDecode(
-          File(p.join(parent.path, facadeModelFile)).readAsStringSync(),
-        ),
-      );
-      final Surface surface = Surface.fromJson(
-        jsonDecode(File(p.join(parent.path, surfaceFile)).readAsStringSync()),
-      );
+      final FacadeModel model = FacadeModel.fromJson(parentModel());
+      final Surface surface = Surface.fromJson(parentSurface());
       expect(EngineMethods.all, <String>[
         for (final TableMethodModel method in model.table) method.name,
       ]);
@@ -333,11 +340,7 @@ void main() {
         'takes a key a class of exactly its keys, in the order of its '
         'parameters, each named as its parameter and holding the key as the '
         'engine spells it, and no class beside', () {
-      final FacadeModel model = FacadeModel.fromJson(
-        jsonDecode(
-          File(p.join(builtParent().path, facadeModelFile)).readAsStringSync(),
-        ),
-      );
+      final FacadeModel model = FacadeModel.fromJson(parentModel());
       expect(
         keysDeclared(
           File(p.join(repositoryRoot.path, 'lib', 'src', 'generated', keysFile))
@@ -355,6 +358,72 @@ void main() {
       );
     }, skip: runWithoutParent());
 
+    test('the aliases of the enums are the model\'s: beside the word each '
+        'stands for a constant of its name, and none beside', () {
+      final FacadeModel model = FacadeModel.fromJson(parentModel());
+      final Map<String, String> held = heldFacade();
+      expect(
+        <String, String>{
+          for (final String source in held.values) ...aliasesOf(source),
+        },
+        <String, String>{
+          for (final NamespaceModel namespace in model.namespaces)
+            for (final EnumModel each in namespace.enums)
+              for (final AliasModel alias in each.aliases)
+                '${prefixOf(namespace.typeName)}${each.name}'
+                    '.${escapeName(alias.name)}': escapeName(
+                  each.cases
+                      .singleWhere((CaseModel one) => one.value == alias.of)
+                      .name,
+                ),
+        },
+      );
+    }, skip: runWithoutParent());
+
+    test('an alias the model gains is in its enum on the next generate, with '
+        'nothing else edited and nothing else changed', () async {
+      final Map<String, Object?> json = parentModel();
+      List<Map<String, Object?>> listed(Map<String, Object?> of, String key) =>
+          (of[key]! as List<Object?>).cast<Map<String, Object?>>();
+      final (
+        Map<String, Object?> namespace,
+        Map<String, Object?> gaining,
+      ) = <(Map<String, Object?>, Map<String, Object?>)>[
+        for (final Map<String, Object?> namespace in listed(json, 'namespaces'))
+          for (final Map<String, Object?> each in listed(namespace, 'enums'))
+            if (!each.containsKey('aliases')) (namespace, each),
+      ].first;
+      final Map<String, Object?> word = listed(gaining, 'cases').last;
+      gaining['aliases'] = <Object?>[
+        <String, Object?>{'name': 'aliasAddedHere', 'of': word['value']},
+      ];
+      writeModelFile(standIn, facadeModelFile, json);
+      writeModelFile(standIn, surfaceFile, parentSurface());
+      final ProcessResult result = await generate(<String>[
+        standIn.path,
+        place.path,
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      final Map<String, String> held = heldFacade();
+      final Map<String, String> written = filesIn(place);
+      expect(written.keys.toSet(), held.keys.toSet());
+      final String typeName = namespace['typeName']! as String;
+      final String file = fileNameOf(typeName);
+      expect(
+        <String>[
+          for (final String each in held.keys)
+            if (written[each] != held[each]) each,
+        ],
+        <String>[file],
+      );
+      expect(aliasesOf(written[file]!), <String, String>{
+        ...aliasesOf(held[file]!),
+        '${prefixOf(typeName)}${gaining['name']}.aliasAddedHere': escapeName(
+          word['name']! as String,
+        ),
+      });
+    }, skip: runWithoutParent());
+
     test(
       'the item reference is the model\'s and the Swift SDK\'s: a '
       'constructor for each form of the model, in its order, named as the '
@@ -363,9 +432,7 @@ void main() {
         final Directory parent = builtParent();
         final List<String> forms = <String>[
           for (final ReferenceFormModel form in FacadeModel.fromJson(
-            jsonDecode(
-              File(p.join(parent.path, facadeModelFile)).readAsStringSync(),
-            ),
+            parentModel(),
           ).referenceForms)
             form.form,
         ];
@@ -415,15 +482,8 @@ void main() {
 
     test('escapes every doc sentence of the model, and every tool\'s, so that '
         'no reference is made and a reader is shown the engine\'s words', () {
-      final Directory parent = builtParent();
-      final FacadeModel model = FacadeModel.fromJson(
-        jsonDecode(
-          File(p.join(parent.path, facadeModelFile)).readAsStringSync(),
-        ),
-      );
-      final Surface surface = Surface.fromJson(
-        jsonDecode(File(p.join(parent.path, surfaceFile)).readAsStringSync()),
-      );
+      final FacadeModel model = FacadeModel.fromJson(parentModel());
+      final Surface surface = Surface.fromJson(parentSurface());
       final List<String> sentences = <String>[
         for (final SurfaceTool tool in surface.tools) tool.description,
         model.extraDoc,

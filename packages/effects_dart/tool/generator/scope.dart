@@ -36,6 +36,7 @@ Future<GenerationScope> readScope(Directory root, {String? sdkPath}) async {
     'generated',
   );
   final Set<String> imported = <String>{};
+  final Set<String> view = <String>{};
   Set<String>? engine;
   Set<String>? object;
   for (final String source in importedSources) {
@@ -59,6 +60,8 @@ Future<GenerationScope> readScope(Directory root, {String? sdkPath}) async {
           if (!p.isWithin(generated, used.firstFragment.source.fullName))
             ...used.exportNamespace.definedNames2.keys,
       ]);
+    final ExtensionTypeElement? views = library.getExtensionType(viewType);
+    if (views != null) view.addAll(_instanceMembers(views));
     final ClassElement? found = library.getClass(engineClass);
     if (found != null) {
       // The calls written by hand as extensions of the engine are members an app calls on it as any
@@ -77,6 +80,7 @@ Future<GenerationScope> readScope(Directory root, {String? sdkPath}) async {
     objectMembers: object,
     importedNames: imported,
     writtenCalls: calls,
+    viewMembers: view.difference(object),
   );
 }
 

@@ -13,12 +13,13 @@ import '../../tool/generator/key_types.dart';
 import '../../tool/generator/model.dart';
 import '../../tool/generator/plan.dart';
 import '../../tool/generator/refusal.dart';
+import '../support/declared_constants.dart';
 import '../support/hand_written_keys.dart' show keysDeclared;
 import '../support/model_builder.dart';
 import '../support/workbench.dart';
 
-/// A model with one method of every key type, the words Dart reserves, text no literal may break on, a
-/// namespace below another, a method that is the call of one, a namespace the engine holds and two
+/// A model with one method of every key type, the words Dart reserves, text no literal may break on, an
+/// enum with aliases, two of one word and one of a name Dart reserves among them, a namespace below another, a method that is the call of one, a namespace the engine holds and two
 /// parameters named as types a key takes, and a command the batch refuses as a step.
 List<Map<String, Object?>> everything() => <Map<String, Object?>>[
   namespaceJson(
@@ -59,6 +60,12 @@ List<Map<String, Object?>> everything() => <Map<String, Object?>>[
         'mode',
         <String>['ellipse', 'it\'s "x" \$y \\ z', 'default', 'new'],
         names: <String>['ellipse', 'odd', 'default', 'new'],
+        aliases: <(String, String)>[
+          ('oval', 'ellipse'),
+          ('strange', 'it\'s "x" \$y \\ z'),
+          ('in', 'default'),
+          ('round', 'ellipse'),
+        ],
       ),
       enumJson('ChildHow', 'k.child', 'how', <String>['up', 'down']),
     ],
@@ -96,6 +103,19 @@ Set<String> memberLikeTypesOf(CompilationUnit unit, String name) {
       .accept(types);
   return memberLike(types.found);
 }
+
+/// Each getter of each extension type of the Dart [source], as the type's name, a dot and the
+/// getter's, with the type it answers and the source of what it answers.
+Map<String, String> gettersOf(String source) => <String, String>{
+  for (final ExtensionTypeDeclaration each in parseString(
+    content: source,
+  ).unit.declarations.whereType<ExtensionTypeDeclaration>())
+    for (final MethodDeclaration getter
+        in each.body.members.whereType<MethodDeclaration>())
+      '${each.namePart.typeName.lexeme}.${getter.name.lexeme}':
+          '${getter.returnType!.toSource()} '
+          '${(getter.body as ExpressionFunctionBody).expression.toSource()}',
+};
 
 /// The doc comment of the member [name] of a class of the Dart [source], line by line.
 List<String> docOf(String source, String name) {
@@ -199,6 +219,42 @@ List<Map<String, Object?>> everyForm() => <Map<String, Object?>>[
   },
 ];
 
+/// The replies of the facade written from [everything]: one that holds a value of every kind Dart
+/// reads, each kind a reply may leave out or answer `null` among them, and a tree.
+Map<String, Object?> everyReply() {
+  Map<String, Object?> number({bool optional = false}) =>
+      shapeJson(<String>['number'], optional: optional);
+  return <String, Object?>{
+    'get_thing': shapeJson(
+      <String>['object'],
+      fields: <String, Object?>{
+        'active_comp': shapeJson(<String>['null', 'number']),
+        'in': shapeJson(<String>['string']),
+        'dirty': shapeJson(<String>['boolean'], optional: true),
+        'path': shapeJson(<String>['null', 'string'], optional: true),
+        'any': shapeJson(<String>['array', 'number'], items: number()),
+        'matte': shapeJson(<String>['null']),
+        'keys': shapeJson(<String>['array'], items: <String, Object?>{}),
+        'sizes': shapeJson(<String>[
+          'array',
+        ], items: shapeJson(<String>['array'], items: number())),
+        'times': shapeJson(<String>['object'], entries: number()),
+        'others': shapeJson(<String>['object']),
+        'tree': shapeJson(
+          <String>['null', 'object'],
+          fields: <String, Object?>{
+            'children': shapeJson(
+              <String>['array'],
+              optional: true,
+              items: <String, Object?>{'recursive': true},
+            ),
+          },
+        ),
+      },
+    ),
+  };
+}
+
 /// The program that calls the facade written from [everything]. The workbench runs it from its
 /// `test/` folder, so it names the package's files by their paths from there.
 const String driver = r'''
@@ -293,6 +349,8 @@ Future<void> main() async {
     need: 1,
     targets: const <ItemReference>[ItemReference.id(5), ItemReference.odd(7)],
   );
+  await engine.k.everything(flag: true, need: 1, mode: KEverythingMode.round);
+  await engine.k.everything(flag: true, need: 1, mode: const KEverythingMode('strange'));
   print(jsonEncode(transport.sent));
 
   // Each command's call and its step, given the same arguments. A step needs no engine.
@@ -362,6 +420,18 @@ Future<void> main() async {
     NumRoundKeys.num,
     NumRoundKeys.bool,
   ]));
+
+  // Each alias: whether its constant is the word's, whether a value made from its text is equal to
+  // that constant, and what each of the two is sent as.
+  print(jsonEncode(<Object?>[
+    for (final (String text, KEverythingMode alias, KEverythingMode word) in const <(String, KEverythingMode, KEverythingMode)>[
+      ('oval', KEverythingMode.oval, KEverythingMode.ellipse),
+      ('round', KEverythingMode.round, KEverythingMode.ellipse),
+      ('strange', KEverythingMode.strange, KEverythingMode.odd),
+      ('in', KEverythingMode.in_, KEverythingMode.default_),
+    ])
+      <Object?>[identical(alias, word), KEverythingMode(text) == alias, alias, KEverythingMode(text)],
+  ]));
 }
 ''';
 
@@ -402,6 +472,7 @@ void main() {
     late List<Object?> steps;
     late List<Object?> stepsCalled;
     late List<Object?> keysRead;
+    late List<Object?> aliasesRead;
     late (int, String) analysis;
 
     setUpAll(() async {
@@ -410,8 +481,9 @@ void main() {
         planOf(
           everything(),
           scope,
-          tools: <String>['get_state'],
+          tools: <String>['get_thing'],
           referenceForms: everyForm(),
+          replies: everyReply(),
         ),
         generator: 'test-facade',
         language: Version(3, 14, 0),
@@ -422,11 +494,12 @@ void main() {
         driver,
       );
       expect(code, 0, reason: output);
-      expect(printed, hasLength(4), reason: output);
+      expect(printed, hasLength(5), reason: output);
       sent = jsonDecode(printed[0]) as List<Object?>;
       steps = jsonDecode(printed[1]) as List<Object?>;
       stepsCalled = jsonDecode(printed[2]) as List<Object?>;
       keysRead = jsonDecode(printed[3]) as List<Object?>;
+      aliasesRead = jsonDecode(printed[4]) as List<Object?>;
     });
 
     tearDownAll(() => bench.dispose());
@@ -457,8 +530,9 @@ void main() {
           planOf(
             everything(),
             scope,
-            tools: <String>['get_state'],
+            tools: <String>['get_thing'],
             referenceForms: everyForm(),
+            replies: everyReply(),
           ),
           generator: 'test-facade',
           language: Version(3, 14, 0),
@@ -524,6 +598,55 @@ void main() {
       }
     });
 
+    test('writes a view of each object of a described reply, with a getter '
+        'for each field that answers it as it is described', () {
+      expect(gettersOf(files[repliesFile]!), <String, String>{
+        'GetThingReply.activeComp':
+            "ReplyNumber? _reply['active_comp'].nullOr((ReplyValue value) => "
+            'ReplyNumber(value))',
+        'GetThingReply.in_': "String _reply['in'].text",
+        'GetThingReply.dirty':
+            "ReplyOptional<bool> ReplyOptional<bool>(_reply['dirty'], "
+            '(ReplyValue value) => value.flag)',
+        'GetThingReply.path':
+            "ReplyOptional<String?> ReplyOptional<String?>(_reply['path'], "
+            '(ReplyValue value) => value.nullOr((ReplyValue value) => '
+            'value.text))',
+        'GetThingReply.any': "ReplyValue _reply['any']",
+        'GetThingReply.matte': "ReplyValue _reply['matte']",
+        'GetThingReply.keys': "ReplyValue _reply['keys']",
+        'GetThingReply.sizes':
+            'ReplyList<ReplyList<ReplyNumber>> '
+            "ReplyList<ReplyList<ReplyNumber>>(_reply['sizes'], "
+            '(ReplyValue value) => ReplyList<ReplyNumber>(value, '
+            '(ReplyValue value) => ReplyNumber(value)))',
+        'GetThingReply.times':
+            "ReplyEntries<ReplyNumber> ReplyEntries<ReplyNumber>(_reply['times'], "
+            '(ReplyValue value) => ReplyNumber(value))',
+        'GetThingReply.others': "ReplyValue _reply['others']",
+        'GetThingReply.tree':
+            "GetThingReplyTree? _reply['tree'].nullOr((ReplyValue value) => "
+            'GetThingReplyTree(value))',
+        'GetThingReplyTree.children':
+            'ReplyOptional<ReplyList<GetThingReplyTree?>> '
+            "ReplyOptional<ReplyList<GetThingReplyTree?>>(_reply['children'], "
+            '(ReplyValue value) => ReplyList<GetThingReplyTree?>(value, '
+            '(ReplyValue value) => value.nullOr((ReplyValue value) => '
+            'GetThingReplyTree(value))))',
+      });
+      final String source = files[repliesFile]!;
+      for (final String doc in <String>[
+        '/// What `get_thing` answers, under `tree`.',
+        '/// The field `active_comp`: a number, or `null`.',
+        '/// The field `dirty`: true or false, which a reply may leave out.',
+        '/// The field `sizes`: a list, each item a list, each item a number.',
+        '/// The field `times`: an object keyed by ids, each entry a number.',
+        '/// The field `any`: a value the surface describes no one shape of.',
+      ]) {
+        expect(source, contains('$doc\n'));
+      }
+    });
+
     test('writes a file for each namespace, the barrel, and the constants', () {
       expect(files.keys.toSet(), <String>{
         'kcommands.dart',
@@ -537,11 +660,13 @@ void main() {
         keysFile,
         methodsFile,
         referenceFile,
+        repliesFile,
       });
       expect(files[barrelFile], contains("export '$referenceFile';"));
       expect(files[barrelFile], isNot(contains(countsFile)));
       expect(files[barrelFile], isNot(contains(keysFile)));
       expect(files[barrelFile], isNot(contains(methodsFile)));
+      expect(files[barrelFile], isNot(contains(repliesFile)));
       expect(files[barrelFile], contains("export 'kcommands.dart';"));
     });
 
@@ -789,6 +914,53 @@ void main() {
       expect(params(4)['mode'], 'default');
     });
 
+    test('enum: names each alias beside the word it stands for, as that '
+        'word\'s value, and says which word it is and what its text makes', () {
+      final String text = files['kcommands.dart']!;
+      expect(
+        <(String, String)>[
+          for (final MapEntry<String, String> constant in constantsOf(
+            text,
+          ).entries)
+            if (constant.key.startsWith('KEverythingMode.'))
+              (constant.key.split('.').last, constant.value),
+        ],
+        <(String, String)>[
+          ('ellipse', "KEverythingMode('ellipse')"),
+          ('oval', 'ellipse'),
+          ('round', 'ellipse'),
+          ('odd', r"""KEverythingMode('it\'s "x" \$y \\ z')"""),
+          ('strange', 'odd'),
+          ('default_', "KEverythingMode('default')"),
+          ('in_', 'default_'),
+          ('new_', "KEverythingMode('new')"),
+        ],
+      );
+      expect(
+        text,
+        contains(
+          '  /// The alias `in` of the word `default`: the same value, sent as '
+          'that word. A value made from the text of the alias, '
+          "`KEverythingMode('in')`, is sent as written and is not equal to "
+          'this one.\n'
+          '  static const KEverythingMode in_ = default_;\n',
+        ),
+      );
+    });
+
+    test('enum: an alias\'s constant is its word\'s value and is sent as that '
+        'word, and a value made from its text is another and is sent as '
+        'written', () {
+      expect(aliasesRead, <Object?>[
+        <Object?>[true, false, 'ellipse', 'oval'],
+        <Object?>[true, false, 'ellipse', 'round'],
+        <Object?>[true, false, 'it\'s "x" \$y \\ z', 'strange'],
+        <Object?>[true, false, 'default', 'in'],
+      ]);
+      expect(params(27)['mode'], 'ellipse');
+      expect(params(28)['mode'], 'strange');
+    });
+
     test('vec2: sends [x, y]', () => expect(params(5)['pos'], <Object?>[1, 2]));
 
     test('vec3: sends [x, y, z]', () {
@@ -969,19 +1141,6 @@ void main() {
       );
     });
 
-    /// Each static constant of each class of [source], as the class's name, a dot and the
-    /// constant's, with the source of what it holds as the analyzer prints it.
-    Map<String, String> constantsOf(String source) => <String, String>{
-      for (final ClassDeclaration each in parseString(
-        content: source,
-      ).unit.declarations.whereType<ClassDeclaration>())
-        for (final ClassMember member in each.body.members)
-          if (member is FieldDeclaration && member.isStatic)
-            for (final VariableDeclaration constant in member.fields.variables)
-              '${each.namePart.typeName.lexeme}.${constant.name.lexeme}':
-                  constant.initializer!.toSource(),
-    };
-
     test('holds a constant for each method, the list of them, the keys each '
         'takes through the class of its keys, and the two sets of the '
         'marks, and imports nothing', () {
@@ -1030,6 +1189,19 @@ void main() {
         constantsOf(written[toolsFile]!)['EngineTools.changingNothing'],
         '<String>{getThing}',
       );
+    });
+
+    test('holds the engine\'s tick, and no view where the surface describes '
+        'no reply', () {
+      expect(
+        constantsOf(written[countsFile]!)['FacadeCounts.ticksPerSecond'],
+        '600',
+      );
+      final CompilationUnit replies = parseString(
+        content: written[repliesFile]!,
+      ).unit;
+      expect(replies.declarations, isEmpty);
+      expect(replies.directives, isEmpty);
     });
 
     test('counts the methods it names', () {

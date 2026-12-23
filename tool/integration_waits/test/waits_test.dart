@@ -82,6 +82,59 @@ void main() {
     },
   );
 
+  test('a reading of where the waited-for thing stands that fails adds its '
+      'failure to the wait\'s words, and does not take their place', () async {
+    Object? unreadable() => throw StateError('nothing to read');
+    const within = Duration(milliseconds: 50);
+    const unread = 'could not be read: Bad state: nothing to read';
+    final told = await _caught(
+      nextChangeOf(
+        ChangeNotifier(),
+        what: 'the word that never came',
+        standsAt: unreadable,
+        within: within,
+      ),
+    );
+    expect(
+      told.message,
+      endsWith(
+        'the word that never came told nothing within $within; '
+        'what it stood at $unread',
+      ),
+    );
+    final asked = await _caught(
+      waitUntil(
+        () => false,
+        'the truth that never came',
+        standsAt: unreadable,
+        within: within,
+      ),
+    );
+    expect(
+      asked.message,
+      endsWith(
+        'the truth that never came had not come within $within; '
+        'what it stood at $unread',
+      ),
+    );
+    final pumped = await _caught(
+      pumpUntil(
+        _Screen(draws: true, scheduled: false),
+        () => false,
+        'the screen that never came',
+        standsAt: unreadable,
+        within: within,
+      ),
+    );
+    expect(
+      pumped.message,
+      endsWith(
+        'the screen that never came had not come within $within; '
+        'what it says $unread',
+      ),
+    );
+  });
+
   test('a spent span says what it spent, and ends with those words when the '
       'clock does not move as asked', () async {
     final started = Stopwatch()..start();
@@ -133,10 +186,17 @@ void main() {
       final said = (await _plantRun('off_screen.dart'))
           .replaceAll(RegExp(r'\s+'), ' ');
       expect(said, contains('the frame of an app off the screen had not come'));
-      expect(said, contains('the app had not drawn the frame asked of it'));
+      // The screen is read once the frame has ended, and the words say so in that order.
+      expect(
+        said,
+        contains(
+          'the app had not drawn the frame asked of it; it was drawn only once the wait had '
+          'given up on it; it says [the only text]',
+        ),
+      );
       expect(said, contains('+1 -1: Some tests failed'));
       expect(said, isNot(contains('Failed assertion')));
-      expect(said, isNot(contains('guarded function')));
+      expect(said, isNot(contains(_guardRefused)));
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );
@@ -686,7 +746,7 @@ void main() {
     expect(said, contains('the frame after a long step did not come within'));
     expect(said, contains('+1 -1: Some tests failed'));
     expect(said, isNot(contains('Failed assertion')));
-    expect(said, isNot(contains('guarded function')));
+    expect(said, isNot(contains(_guardRefused)));
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('on the live binding, a frame neither the app nor the warm-up draws loses the binding: '
@@ -697,9 +757,13 @@ void main() {
         .replaceAll(RegExp(r'\s+'), ' ');
     expect(
       said,
-      contains('first: the frame held in the binding did not come within'),
+      contains('first: the frame held in the binding had not come within'),
     );
     expect(said, contains('it still stands asked, and the binding is lost'));
+    // The frame never ended, so the screen was never read.
+    expect(said, contains('what the screen says was not read'));
+    expect(said, isNot(contains('it says')));
+    expect(said, isNot(contains(_guardRefused)));
     expect(
       said,
       contains(
@@ -797,6 +861,10 @@ void main() {
     timeout: const Timeout(Duration(seconds: 20)),
   );
 }
+
+/// What Flutter's test framework says where a call of the tester meets one still running, a pump
+/// among them, or one that was never waited for.
+final RegExp _guardRefused = RegExp('guarded function', caseSensitive: false);
 
 /// The failure [awaiting] ends with, caught the moment it is thrown so one test can read what
 /// the wait said while failing another shape of test on purpose.
