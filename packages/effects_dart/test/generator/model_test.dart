@@ -514,7 +514,7 @@ void main() {
       final Surface surface = Surface.fromJson(
         surfaceJson(
           <String>[],
-          refused: <String>['jobs.list'],
+          refused: <String>['things.list'],
           tools: <String>['get_thing', 'set_thing'],
           replies: <String, Object?>{
             'get_thing': shapeJson(
@@ -523,7 +523,7 @@ void main() {
                 'size': shapeJson(<String>['null', 'number'], optional: true),
               },
             ),
-            'jobs.list': shapeJson(<String>['object']),
+            'things.list': shapeJson(<String>['object']),
           },
         ),
       );
@@ -531,7 +531,7 @@ void main() {
         <String>[
           for (final DescribedReply reply in surface.replies) reply.name,
         ],
-        <String>['get_thing', 'jobs.list'],
+        <String>['get_thing', 'things.list'],
       );
       final ReplyShape size = surface.replies.first.shape.fields['size']!;
       expect(size.types, <JsonType>{JsonType.null_, JsonType.number});
@@ -541,7 +541,8 @@ void main() {
     });
 
     test('refuses a tick that is no whole number above zero, a type and a key '
-        'of a description it does not know, naming each', () {
+        'of a description it does not know, and a recursive value described '
+        'by anything else, naming each', () {
       Map<String, Object?> describing(Map<String, Object?> field) =>
           surfaceJson(
             <String>[],
@@ -572,6 +573,25 @@ void main() {
         '$where: a description holds `format`, which this generator does not '
         'know',
       );
+      for (final MapEntry<String, Object?> beside in <String, Object?>{
+        'types': <String>['null', 'object'],
+        'optional': true,
+        'words': <String>['A'],
+        'fields': <String, Object?>{},
+        'entries': <String, Object?>{},
+        'items': <String, Object?>{},
+      }.entries) {
+        expect(
+          surfaceRefusal(
+            describing(<String, Object?>{
+              'recursive': true,
+              beside.key: beside.value,
+            }),
+          ),
+          '$where: a recursive value is described by `${beside.key}` as well, '
+          'which this generator does not know',
+        );
+      }
     });
 
     test('refuses a tool with no mark, naming it', () {

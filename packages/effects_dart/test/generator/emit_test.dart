@@ -218,7 +218,7 @@ Map<String, Object?> everyReply() {
   Map<String, Object?> number({bool optional = false}) =>
       shapeJson(<String>['number'], optional: optional);
   return <String, Object?>{
-    'get_state': shapeJson(
+    'get_thing': shapeJson(
       <String>['object'],
       fields: <String, Object?>{
         'active_comp': shapeJson(<String>['null', 'number']),
@@ -234,7 +234,7 @@ Map<String, Object?> everyReply() {
         'times': shapeJson(<String>['object'], entries: number()),
         'others': shapeJson(<String>['object']),
         'tree': shapeJson(
-          <String>['object'],
+          <String>['null', 'object'],
           fields: <String, Object?>{
             'children': shapeJson(
               <String>['array'],
@@ -459,7 +459,7 @@ void main() {
         planOf(
           everything(),
           scope,
-          tools: <String>['get_state'],
+          tools: <String>['get_thing'],
           referenceForms: everyForm(),
           replies: everyReply(),
         ),
@@ -507,7 +507,7 @@ void main() {
           planOf(
             everything(),
             scope,
-            tools: <String>['get_state'],
+            tools: <String>['get_thing'],
             referenceForms: everyForm(),
             replies: everyReply(),
           ),
@@ -578,40 +578,42 @@ void main() {
     test('writes a view of each object of a described reply, with a getter '
         'for each field that answers it as it is described', () {
       expect(gettersOf(files[repliesFile]!), <String, String>{
-        'GetStateReply.activeComp':
+        'GetThingReply.activeComp':
             "ReplyNumber? _reply['active_comp'].nullOr((ReplyValue value) => "
             'ReplyNumber(value))',
-        'GetStateReply.in_': "String _reply['in'].text",
-        'GetStateReply.dirty':
+        'GetThingReply.in_': "String _reply['in'].text",
+        'GetThingReply.dirty':
             "ReplyOptional<bool> ReplyOptional<bool>(_reply['dirty'], "
             '(ReplyValue value) => value.flag)',
-        'GetStateReply.path':
+        'GetThingReply.path':
             "ReplyOptional<String?> ReplyOptional<String?>(_reply['path'], "
             '(ReplyValue value) => value.nullOr((ReplyValue value) => '
             'value.text))',
-        'GetStateReply.any': "ReplyValue _reply['any']",
-        'GetStateReply.matte': "ReplyValue _reply['matte']",
-        'GetStateReply.keys': "ReplyValue _reply['keys']",
-        'GetStateReply.sizes':
+        'GetThingReply.any': "ReplyValue _reply['any']",
+        'GetThingReply.matte': "ReplyValue _reply['matte']",
+        'GetThingReply.keys': "ReplyValue _reply['keys']",
+        'GetThingReply.sizes':
             'ReplyList<ReplyList<ReplyNumber>> '
             "ReplyList<ReplyList<ReplyNumber>>(_reply['sizes'], "
             '(ReplyValue value) => ReplyList<ReplyNumber>(value, '
             '(ReplyValue value) => ReplyNumber(value)))',
-        'GetStateReply.times':
+        'GetThingReply.times':
             "ReplyEntries<ReplyNumber> ReplyEntries<ReplyNumber>(_reply['times'], "
             '(ReplyValue value) => ReplyNumber(value))',
-        'GetStateReply.others': "ReplyValue _reply['others']",
-        'GetStateReply.tree':
-            "GetStateReplyTree GetStateReplyTree(_reply['tree'])",
-        'GetStateReplyTree.children':
-            'ReplyOptional<ReplyList<GetStateReplyTree>> '
-            "ReplyOptional<ReplyList<GetStateReplyTree>>(_reply['children'], "
-            '(ReplyValue value) => ReplyList<GetStateReplyTree>(value, '
-            '(ReplyValue value) => GetStateReplyTree(value)))',
+        'GetThingReply.others': "ReplyValue _reply['others']",
+        'GetThingReply.tree':
+            "GetThingReplyTree? _reply['tree'].nullOr((ReplyValue value) => "
+            'GetThingReplyTree(value))',
+        'GetThingReplyTree.children':
+            'ReplyOptional<ReplyList<GetThingReplyTree?>> '
+            "ReplyOptional<ReplyList<GetThingReplyTree?>>(_reply['children'], "
+            '(ReplyValue value) => ReplyList<GetThingReplyTree?>(value, '
+            '(ReplyValue value) => value.nullOr((ReplyValue value) => '
+            'GetThingReplyTree(value))))',
       });
       final String source = files[repliesFile]!;
       for (final String doc in <String>[
-        '/// What `get_state` answers, under `tree`.',
+        '/// What `get_thing` answers, under `tree`.',
         '/// The field `active_comp`: a number, or `null`.',
         '/// The field `dirty`: true or false, which a reply may leave out.',
         '/// The field `sizes`: a list, each item a list, each item a number.',

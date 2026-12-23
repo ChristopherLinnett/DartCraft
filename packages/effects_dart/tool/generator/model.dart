@@ -697,7 +697,7 @@ final class ReplyShape {
   final ReplyShape? items;
 
   /// Whether the value is, again, the object that holds the field it lies
-  /// under.
+  /// under: it is described as that object is, and by nothing of its own.
   final bool recursive;
 }
 
@@ -728,11 +728,18 @@ const Set<String> _shapeKeys = <String>{
 };
 
 ReplyShape _shape(_Object json) {
+  final bool recursive = json.has('recursive') && json.boolean('recursive');
   for (final String key in json.keys) {
     if (!_shapeKeys.contains(key)) {
       throw Refusal(
         '${json.where}: a description holds `$key`, which this generator '
         'does not know',
+      );
+    }
+    if (recursive && key != 'recursive') {
+      throw Refusal(
+        '${json.where}: a recursive value is described by `$key` as well, '
+        'which this generator does not know',
       );
     }
   }
@@ -756,7 +763,7 @@ ReplyShape _shape(_Object json) {
     },
     entries: json.has('entries') ? _shape(json.object('entries')) : null,
     items: json.has('items') ? _shape(json.object('items')) : null,
-    recursive: json.has('recursive') && json.boolean('recursive'),
+    recursive: recursive,
   );
 }
 

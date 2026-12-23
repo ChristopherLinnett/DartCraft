@@ -697,8 +697,9 @@ List<PlannedView> _planViews(Surface surface, GenerationScope scope) {
 }
 
 /// How [shape] is read, with the view of each object in it added to [views]:
-/// its own named [name] and documented as [doc]. [holder] is the view of the
-/// object whose field it lies under, which a recursive node stands for.
+/// its own named [name] and documented as [doc]. [holder] is how the object
+/// whose field it lies under is read, `null` where that may be, and so is a
+/// recursive node, which stands for it.
 ///
 /// A value the surface gives no type, `null` alone or several is
 /// [ReadingKind.open], and so is a list, or an object keyed by ids, of such
@@ -707,15 +708,14 @@ PlannedReading _planReading(
   ReplyShape shape,
   String name,
   String doc,
-  String? holder,
+  PlannedReading? holder,
   List<PlannedView> views,
   GenerationScope scope,
 ) {
   const PlannedReading open = PlannedReading(ReadingKind.open);
   if (shape.recursive) {
-    return holder == null
-        ? throw Refusal('$doc: a recursive value lies under no field')
-        : PlannedReading(ReadingKind.object, view: holder);
+    return holder ??
+        (throw Refusal('$doc: a recursive value lies under no field'));
   }
   final Set<JsonType> types = shape.types.difference(<JsonType>{
     JsonType.null_,
@@ -747,8 +747,13 @@ PlannedReading _planReading(
       final ReplyShape? items = shape.items;
       return items == null ? open : eachOf(ReadingKind.list, items, 'item');
     case JsonType.object when shape.fields.isNotEmpty:
-      _planView(shape, name, doc, views, scope);
-      return PlannedReading(ReadingKind.object, view: name, nullable: nullable);
+      final PlannedReading reading = PlannedReading(
+        ReadingKind.object,
+        view: name,
+        nullable: nullable,
+      );
+      _planView(shape, reading, name, doc, views, scope);
+      return reading;
     case JsonType.object:
       final ReplyShape? entries = shape.entries;
       return entries == null
@@ -759,10 +764,11 @@ PlannedReading _planReading(
   }
 }
 
-/// Adds the view of [shape], an object of named fields, to [views], and those
-/// of the objects inside it after it.
+/// Adds the view of [shape], an object of named fields that is read as
+/// [reading], to [views], and those of the objects inside it after it.
 void _planView(
   ReplyShape shape,
+  PlannedReading reading,
   String name,
   String doc,
   List<PlannedView> views,
@@ -790,7 +796,7 @@ void _planView(
           field,
           '$name${_upperFirst(joined)}',
           '$doc, under `$key`',
-          name,
+          reading,
           views,
           scope,
         ),

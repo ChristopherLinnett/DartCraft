@@ -10,6 +10,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:craft_gate/craft_gate.dart' show runWithoutParent;
+import 'package:effects_dart/effects_dart.dart' show EngineTools;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
@@ -189,6 +190,10 @@ Future<Map<String, String>> generatedFrom(Map<String, Object?> replies) async {
   };
 }
 
+/// The fields of [shape], an object of named fields.
+Map<String, Object?> fieldsOf(Object? shape) =>
+    (shape! as Map<String, Object?>)['fields']! as Map<String, Object?>;
+
 /// [shape] with every field that lies [depth] fields below its top renamed.
 Object? renamedAt(Object? shape, int depth) => switch (shape) {
   final Map<String, Object?> node => <String, Object?>{
@@ -304,15 +309,15 @@ void main() {
       'breaks no reader',
       () async {
         final Map<String, Object?> replies = describedReplies();
-        Map<String, Object?> fieldsOf(Object? shape) =>
-            (shape! as Map<String, Object?>)['fields']! as Map<String, Object?>;
-        final Map<String, Object?> property = fieldsOf(replies['get_property']);
+        final Map<String, Object?> property = fieldsOf(
+          replies[EngineTools.getProperty],
+        );
         property['evaluated'] = shapeJson(<String>[
           'array',
           'number',
         ], optional: true);
         final Map<String, Object?> node = fieldsOf(
-          fieldsOf(replies['get_layer'])['properties'],
+          fieldsOf(replies[EngineTools.getLayer])['properties'],
         );
         final Map<String, Object?> option = fieldsOf(
           (node['options']! as Map<String, Object?>)['items'],
@@ -326,7 +331,8 @@ void main() {
 
     test(
       'renames a field fails every line that reads it, by the field\'s '
-      'name: each field the document reads, in turn with those as deep',
+      'name: each described field the document reads, in turn with those as '
+      'deep',
       () async {
         final Map<String, Object?> replies = describedReplies();
         final Set<String> errors = <String>{};
@@ -356,10 +362,7 @@ void main() {
       'another kind of value fails the line that reads it',
       () async {
         final Map<String, Object?> replies = describedReplies();
-        final Map<String, Object?> fields =
-            (replies['get_comp']! as Map<String, Object?>)['fields']!
-                as Map<String, Object?>;
-        fields
+        fieldsOf(replies[EngineTools.getComp])
           ..remove('frameRate')
           ..['height'] = shapeJson(<String>['number'], optional: true)
           ..['width'] = shapeJson(<String>['string']);

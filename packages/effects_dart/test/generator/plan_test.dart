@@ -712,9 +712,9 @@ void main() {
       expect(
         refusal(
           <Map<String, Object?>>[],
-          tools: <String>['get_state', 'get_state'],
+          tools: <String>['get_thing', 'get_thing'],
         ),
-        'tool `get_state` and tool `get_state` take the same name `getState` '
+        'tool `get_thing` and tool `get_thing` take the same name `getThing` '
         'in `EngineTools`',
       );
       expect(
@@ -1349,6 +1349,41 @@ void main() {
         refusedReply(<String, Object?>{'recursive': true}),
         'What `get_thing` answers: a recursive value lies under no field',
       );
+    });
+
+    test('is read, at a recursive node, as the object that holds the node\'s '
+        'field is, which may be null', () {
+      for (final List<String> types in <List<String>>[
+        <String>['object'],
+        <String>['null', 'object'],
+      ]) {
+        final FacadePlan plan = planOf(
+          <Map<String, Object?>>[],
+          scope,
+          tools: <String>['get_thing'],
+          replies: <String, Object?>{
+            'get_thing': object(<String, Object?>{
+              'tree': shapeJson(
+                types,
+                fields: <String, Object?>{
+                  'children': shapeJson(
+                    <String>['array'],
+                    items: <String, Object?>{'recursive': true},
+                  ),
+                },
+              ),
+            }),
+          },
+        );
+        final PlannedReading tree = plan.views.first.fields.single.reading;
+        final PlannedReading node = plan.views.last.fields.single.reading.each!;
+        for (final PlannedReading each in <PlannedReading>[tree, node]) {
+          expect(
+            (each.kind, each.view, each.nullable),
+            (ReadingKind.object, 'GetThingReplyTree', types.contains('null')),
+          );
+        }
+      }
     });
 
     test('is refused where two of its views take one name, naming both', () {
