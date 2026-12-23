@@ -123,7 +123,8 @@ final class Preview: @unchecked Sendable {
         var vsyncPeriodMicros: Int64 = 0
         var lastFrame: Int64?
         var over = false
-        /// The ticket of the last report posted for any frame of this play; nil while none has. Guarded by `state`.
+        /// The ticket of the last report posted for any frame of this play, or for anything before it was taken; nil
+        /// while there is none. Guarded by `state`.
         var told: Int?
         /// What the preview had drawn, and Flutter taken, when the play began, and the longest its pacer went between
         /// two vsyncs.
@@ -303,6 +304,8 @@ final class Preview: @unchecked Sendable {
             }
             play = starting
             newest = starting
+            // Dart takes this play's start for the end of the play before it, so what that one ended with is told first.
+            starting.told = posted
             starting.drawnBefore = counts.drawn
             starting.takenBefore = texture.buffersTaken
             // Started under the lock, so that whatever ends the play finds the pacer it has to stop.
@@ -333,24 +336,23 @@ final class Preview: @unchecked Sendable {
         try await stopIf({ $0.token == token }, remembering: { if token > newestPlay { stoppedAhead.insert(token) } })
     }
 
-    /// Ends the play under way where `isMeant` says that it is the stop's, waits for the frame of it that is being
-    /// drawn, and answers the last frame drawn. What the stop says of the plays still on their way is remembered first.
+    /// Ends the play under way where `isMeant` says that it is the stop's, waits for the frame being drawn where that is
+    /// a frame of a play that is over, whatever ended it, and answers the last frame drawn. What the stop says of the
+    /// plays still on their way is remembered first.
     private func stopIf(_ isMeant: (Play) -> Bool, remembering remember: () -> Void) async throws
         -> Replied<PreviewAnswerMessage>
     {
-        var stopped: Play?
-        let drawing = try state.withLock { () -> Answer<Void>? in
+        let (stopped, drawing) = try state.withLock { () -> (Play?, Ask?) in
             try refuseEnded()
             remember()
-            guard let playing = play, isMeant(playing) else { return nil }
-            end(playing, "it was stopped")
-            stopped = playing
-            return inFlight?.play === playing ? inFlight?.left : nil
+            let stopped = play.flatMap { isMeant($0) ? $0 : nil }
+            if let stopped { end(stopped, "it was stopped") }
+            return (stopped, inFlight?.play?.over == true ? inFlight : nil)
         }
-        try await drawing?.value()
-        // A stop that ended a play answers with what that play's frames had told by the one it waited for; one that
-        // matched no play has told nothing.
-        return state.withLock { Replied(result: .success(answer(shown)), ticket: stopped?.told) }
+        try await drawing?.left.value()
+        // It answers after what the play whose frame it waited for had told by then, or the play it ended where it waited
+        // for none; one that did neither has nothing to wait for.
+        return state.withLock { Replied(result: .success(answer(shown)), ticket: (drawing?.play ?? stopped)?.told) }
     }
 
     /// The last frame drawn, or no frame.

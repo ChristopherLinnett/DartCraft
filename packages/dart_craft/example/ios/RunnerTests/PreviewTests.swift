@@ -1449,6 +1449,44 @@ import UIKit
         }
     }
 
+    @Test func aStopOfAPlayAlreadyOverAnswersTheFrameOfItThatIsStillBeingDrawnOnceThatIsTold() async throws {
+        let host = host
+        let stops: [(String, @Sendable (Int64) async throws -> PreviewAnswerMessage)] = [
+            ("a stop of whatever plays", { try await host.stopPreview(preview: $0, token: 4) }),
+            ("the play's own stop", { try await host.stopPlay(preview: $0, token: 1) }),
+        ]
+        let ends: [(String, (PreviewMessage) async throws -> Void)] = [
+            ("a stop", { made in Task { try await host.stopPreview(preview: made.preview, token: 2) } }),
+            ("a newer play", { _ = try await played($0, token: 3) }),
+        ]
+        for (what, stop) in stops {
+            for (why, end) in ends {
+                let preview = try await created()
+                _ = try await played(preview, token: 1)
+                try await vsync(Self.t0)
+                let pacer = try #require(pacers.started.value.last)
+                let rendering = Gate()
+                engine.gate.value = rendering
+                pacers.vsync(Self.t0 + 100_000)
+                await rendering.arrival()
+                try await end(preview)
+                try await eventually("\(why) ends the play") { pacer.stopped.value }
+                // A second after the last statistics the next go at once, and they are all this frame tells.
+                clock.value += 1_000_000
+                let free = try await holdMain()
+                defer { free.signal() }
+                let again = answeredHeard(heard) { try await stop(preview.preview).shown }
+                try await answerWaitsForMain()
+                engine.gate.value = nil
+                rendering.open()
+                try await shownTold(0.1)
+                try await answerWaitsForMain()
+                #expect(try await releaseAndWeigh(free, again)?.seconds == 0.1, "\(what), after \(why)")
+                weighing.value = false
+            }
+        }
+    }
+
     @available(iOS 18, *)
     @Test func aStopAnswersWhenTheAppLeavesFromUnderTheFrameItWaitsFor() async throws {
         let preview = try await created()
@@ -1647,6 +1685,15 @@ import UIKit
         let newer = try await played(preview, token: 3)
         try await vsync(Self.t0)
         _ = try await newer.value
+        // One that comes after a play asked after it takes no place, so it ends nothing and the newer plays on.
+        _ = try await host.stopPlay(preview: preview.preview, token: 4)
+        let newest = try await played(preview, token: 5)
+        try await vsync(Self.t0)
+        _ = try await newest.value
+        let overtaken = try await played(preview, token: 4)
+        #expect(await failure { _ = try await overtaken.value }?.code == "preview-play-ended")
+        try #require(pacers.started.value.last?.stopped.value == false)
+        #expect(try await vsync(Self.t0 + 33_334))
     }
 
     @Test func aStopThatReachesThePreviewAfterAPlayAskedAfterItLeavesThatPlayPlaying() async throws {
@@ -2018,6 +2065,30 @@ import UIKit
         #expect(try await releaseAndWeigh(free, answering).startMicros == Self.t0)
         let event = told.value.last
         #expect(event?.stats?.drawn == 2 && event?.status == nil && event?.shown == nil)
+    }
+
+    @Test func aPlaysStartWhoseFirstFrameTellsNothingReachesDartsSideAfterAllThatWasToldAsItWasTaken() async throws {
+        let preview = try await created()
+        _ = try await show(preview, 1)
+        _ = await events()
+        let free = try await holdMain()
+        defer { free.signal() }
+        // The news of this show is on its way still as the play is taken. Dart takes a play's start for the end of the
+        // play before it, whose refusal can be on its way as this is.
+        let shown = showing(preview, 2)
+        try await moreFrames(than: 1)
+        // The status is ready already, the play reports no frame, and the next statistics are not due.
+        let (token, how, bytes) = (nextToken(), play(reportShown: false), source())
+        let answering = answeredHeard(heard) {
+            try await self.host.playPreview(preview: preview.preview, token: token, source: bytes, play: how)
+        }
+        try await eventually("the play's pacer starts") { self.pacers.started.value.count == 1 }
+        pacers.vsync(Self.t0)
+        try await moreFrames(than: 2)
+        try await answerWaitsForMain()
+        #expect(try await releaseAndWeigh(free, answering).startMicros == Self.t0)
+        #expect(try await shown.value?.seconds == 2)
+        #expect(told.value.last?.shown?.seconds == 2)
     }
 
     @Test func aShowANewerOneReplacedIsAnsweredAfterTheStatisticsThatCountItTheMainThreadHeldBackUntilItIsGiven()

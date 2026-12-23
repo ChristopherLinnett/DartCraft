@@ -124,13 +124,14 @@ class PreviewHost(
     /**
      * The one place a preview call's answer, or its refusal, passes through, held to one rule: it waits for every
      * report the preview posted for the call's own request until the call was completed, and for nothing else. A
-     * show's request is its frame; a play's start is the play's frames up to its first one drawn; a stop that ended a
-     * play has that play's frames, up to the one it waited for; a play's end has all the preview had told by then, or
-     * by the ask where the play is not the newest, so the status it ended with is heard before it. What the platform
-     * tells by itself, statistics a timer sends, and every other call's reports serve no request of this one, and so a
-     * call that posted nothing (a stop that matched no play, a refusal that told nothing) answers at once. The preview
-     * is resolved before anything waits, so a call naming one that is not there is refused at once too. Dart hears
-     * each report the call waited for before its answer, never after.
+     * show's request is its frame; a play's start is the play's frames up to its first one drawn, and all the preview had
+     * told as the play was taken, so the status the play before it ended with is heard before it; a stop has the frames
+     * of the play whose frame it waited for, up to that one, or of the play it ended; a play's end has all the preview
+     * had told by then, or by the ask where the play is not the newest, so the status it ended with is heard before it.
+     * What the platform tells by itself, statistics a timer sends, and every other call's reports serve no request of
+     * this one, and so a call that posted nothing (a refusal that told nothing, or a stop that matched no play and
+     * waited for no frame) answers at once. The preview is resolved before anything waits, so a call naming one that
+     * is not there is refused at once too. Dart hears each report the call waited for before its answer, never after.
      */
     internal suspend fun <T> answered(
         id: Long,

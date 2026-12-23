@@ -1316,6 +1316,48 @@ class PreviewTest : HostTesting() {
         assertEquals(listOf(0.0), events().mapNotNull { it.shown?.seconds })
     }
 
+    @Test fun `a stop of a play already over answers the frame of it that is still being drawn, once that has landed and is told`() {
+        val stops =
+            listOf<Pair<String, suspend (Long) -> PreviewAnswerMessage>>(
+                "a stop of whatever plays" to { host.stopPreview(it, 4) },
+                "the play's own stop" to { host.stopPlay(it, 1) },
+            )
+        val ends =
+            listOf<Pair<String, (PreviewMessage) -> Unit>>(
+                "a stop" to { CompletableFuture.supplyAsync { pigeon { host.stopPreview(it.preview, 2) } } },
+                "a newer play" to { played(it, token = 3) },
+            )
+        for ((what, stop) in stops) {
+            for ((why, end) in ends) {
+                val preview = created()
+                played(preview, token = 1)
+                vsync(T0)
+                val pacer = pacers.started.last()
+                val rendering = Gate().also { surface.loadGate = it }
+                pacers.vsync(T0 + 100_000)
+                rendering.awaitArrival()
+                end(preview)
+                eventually("$why ends the play") { pacer.stopped }
+                // A second after the last statistics the next go at once, and they are all this frame tells.
+                clock.addAndGet(1_000_000)
+                val heard = CopyOnWriteArrayList<String>()
+                val held = holdMain(heard)
+                try {
+                    val again = answeredHeard(heard) { pigeon { stop(preview.preview) }.shown }
+                    Thread.sleep(SETTLE_MILLIS)
+                    assertFalse("$what, after $why, waited for no frame", again.isDone)
+                    surface.loadGate = null
+                    rendering.open()
+                    eventually("the frame lands") { shownReport()!!.seconds == 0.1 }
+                    answerWaitsForMain(again)
+                    assertEquals("$what, after $why", 0.1, releaseAndWeigh(held, heard, again)!!.seconds, 0.0)
+                } finally {
+                    held.open()
+                }
+            }
+        }
+    }
+
     @Test fun `a stop answers when the surface is taken from under the frame it waits for`() {
         val preview = created()
         played(preview)
@@ -1504,6 +1546,14 @@ class PreviewTest : HostTesting() {
         val newer = played(preview, token = 3)
         assertTrue(vsync(T0))
         newer.answer()
+        // One that comes after a play asked after it takes no place, so it ends nothing and the newer plays on.
+        pigeon { host.stopPlay(preview.preview, 4) }
+        val newest = played(preview, token = 5)
+        assertTrue(vsync(T0))
+        newest.answer()
+        assertEquals("preview-play-ended", failure { host.playPreview(preview.preview, 4, source(), play()) }.code)
+        assertFalse(pacers.started.last().stopped)
+        assertTrue(vsync(T0 + FRAME_MICROS))
     }
 
     @Test fun `a stop that reaches the preview after a play asked after it leaves that play playing`() {
@@ -2362,6 +2412,41 @@ class PreviewTest : HostTesting() {
             assertEquals("$why, told twice: $told", 2, told.size)
             assertEquals(before, told.first())
             assertEquals(why, if (why == "a refusal") PreviewStateMessage.READY else PreviewStateMessage.LOST, told.last().state)
+        }
+    }
+
+    @Test fun `a play's start is answered after the status the play before it ended with, whatever its own first frame tells`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+
+        fun starting(token: Long): CompletableFuture<PreviewStartMessage> {
+            val before = pacers.started.size
+            return CompletableFuture.supplyAsync { pigeon { asking.playPreview(preview.preview, token, source(), play()) } }
+                .also { eventually("the pacer starts") { pacers.started.size == before + 1 } }
+        }
+        val first = starting(2)
+        pacers.vsync(T0)
+        first.answer()
+        main.settle()
+        val heard = CopyOnWriteArrayList<String>()
+        val held = holdMain(heard)
+        try {
+            val pacer = pacers.started.last()
+            door.presentFailures.add(InvalidParamsException("`frame`: an unknown comp", "the request is refused"))
+            pacers.vsync(T0 + FRAME_MICROS)
+            eventually("the refusal ends the play") { pacer.stopped }
+            // The newer play's first frame shows nothing, so nothing of its own is told, and Dart takes its start for
+            // the end of the play before it.
+            door.presentAnswers.add(Presented.SKIPPED)
+            val newer = answeredHeard(heard) { starting(3).answer() }
+            eventually("the newer play's pacer starts") { pacers.started.last() !== pacer }
+            pacers.vsync(T0 + 1_000_000)
+            answerWaitsForMain(newer)
+            assertEquals(T0 + 1_000_000, releaseAndWeigh(held, heard, newer).startMicros)
+            assertNotNull(statusOf(preview).failure)
+        } finally {
+            held.open()
         }
     }
 

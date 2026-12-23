@@ -88,7 +88,10 @@ internal class Preview(
         var lastFrame: Long? = null
         var over = false
 
-        /** The ticket of the last report posted for any frame of this play; null while none has. Guarded by [state]. */
+        /**
+         * The ticket of the last report posted for any frame of this play, or for anything before it was taken; null
+         * while there is none. Guarded by [state].
+         */
         var told: Long? = null
 
         /** What the preview had drawn when the play began, and the longest its pacer went between two vsyncs. */
@@ -223,6 +226,8 @@ internal class Preview(
             }
             play = starting
             newest = starting
+            // Dart takes this play's start for the end of the play before it, so what that one ended with is told first.
+            starting.told = posted
             starting.drawnBefore = counts.drawn
             // Started under the lock, so that whatever ends the play finds the pacer it has to stop.
             starting.pacer = pacers.start { micros -> onVsync(starting, micros) }
@@ -256,27 +261,25 @@ internal class Preview(
         stopIf({ if (token > newestPlay) stoppedAhead += token }) { it.token == token }
 
     /**
-     * Ends the play under way where [isMeant] says that it is the stop's, waits for the frame of it that is being drawn,
-     * and answers the last frame drawn. What the stop says of the plays still on their way is [remember]ed first.
+     * Ends the play under way where [isMeant] says that it is the stop's, waits for the frame being drawn where that is a
+     * frame of a play that is over, whatever ended it, and answers the last frame drawn. What the stop says of the plays
+     * still on their way is [remember]ed first.
      */
     private suspend fun stopIf(
         remember: () -> Unit,
         isMeant: (Play) -> Boolean,
     ): Replied<PreviewAnswerMessage> {
-        var stopped: Play? = null
-        val drawing =
+        val (stopped, drawing) =
             synchronized(state) {
                 refuseEnded()
                 remember()
-                val playing = play?.takeIf(isMeant) ?: return Replied(Result.success(answer(shown)), null)
-                end(playing, "it was stopped")
-                stopped = playing
-                inFlight?.takeIf { it.play === playing }?.left
+                val stopped = play?.takeIf(isMeant)?.also { end(it, "it was stopped") }
+                stopped to inFlight?.takeIf { it.play?.over == true }
             }
-        drawing?.await()
-        // A stop that ended a play answers with what that play's frames had told by the one it waited for; one that
-        // matched no play has told nothing.
-        return synchronized(state) { Replied(Result.success(answer(shown)), stopped?.told) }
+        drawing?.left?.await()
+        // It answers after what the play whose frame it waited for had told by then, or the play it ended where it waited
+        // for none; one that did neither has nothing to wait for.
+        return synchronized(state) { Replied(Result.success(answer(shown)), (drawing?.play ?: stopped)?.told) }
     }
 
     /** The last frame drawn, or no frame. */
