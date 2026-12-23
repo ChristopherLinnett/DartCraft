@@ -31,9 +31,9 @@ import '../support/workbench.dart';
 /// How long the one compiling of the generator may take before it is taken for hung.
 const Duration compileBound = Duration(minutes: 3);
 
-/// How long the test that runs the generator twice may take before it is taken for hung: a
-/// machine under load stretches its second run well past the half minute a test stands with
-/// by default, which is the bound every long test of this package carries.
+/// How long a test that runs the generator on the pinned parent's model may take before it is taken
+/// for hung: each run on that model is seconds of work, which a machine under load stretches past the
+/// half minute a test stands with by default. It is the bound every long test of this package carries.
 const Timeout generateBound = Timeout(Duration(minutes: 10));
 
 /// The generator compiled once, for every test of this file to start.
@@ -41,7 +41,9 @@ const Timeout generateBound = Timeout(Duration(minutes: 10));
 /// Every test starts the generator as a program of its own, some more than once. Started with
 /// `dart run`, each start compiles it first, which is most of what a start costs and what a machine under
 /// load stretches past the half minute a test is given. Compiled once, a start costs a fraction of a
-/// second, so each test keeps that half minute, and a generator that hangs is named within it.
+/// second, so a test that hands it no model it can read keeps that half minute, and a generator that
+/// hangs is named within it. A run on the pinned parent's model has the work itself beside the start,
+/// and its test has [generateBound].
 late File compiledGenerator;
 
 /// Compiles the generator into [folder], or fails naming what the compiler said or that it hung.
@@ -75,8 +77,8 @@ Future<File> compileGenerator(Directory folder) async {
 /// Runs the generator with [arguments], as the gate does with the built parent and the place to write,
 /// with [environment] added to the environment, and answers how it ended and what it printed.
 ///
-/// A generator still running when its test ends, as one that hangs is when the test's half minute runs
-/// out, is stopped there: a test that fails leaves no program running on a machine others share.
+/// A generator still running when its test ends, as one that hangs is when the test's time runs out,
+/// is stopped there: a test that fails leaves no program running on a machine others share.
 Future<ProcessResult> generate(
   List<String> arguments, {
   Map<String, String> environment = const <String, String>{},
@@ -249,6 +251,7 @@ void main() {
         expect(filesIn(place), heldFacade());
       },
       skip: runWithoutParent(),
+      timeout: generateBound,
     );
 
     test(
@@ -386,49 +389,59 @@ void main() {
       );
     }, skip: runWithoutParent());
 
-    test('an alias the model gains is in its enum on the next generate, with '
-        'nothing else edited and nothing else changed', () async {
-      final Map<String, Object?> json = parentModel();
-      List<Map<String, Object?>> listed(Map<String, Object?> of, String key) =>
-          (of[key]! as List<Object?>).cast<Map<String, Object?>>();
-      final (
-        Map<String, Object?> namespace,
-        Map<String, Object?> gaining,
-      ) = <(Map<String, Object?>, Map<String, Object?>)>[
-        for (final Map<String, Object?> namespace in listed(json, 'namespaces'))
-          for (final Map<String, Object?> each in listed(namespace, 'enums'))
-            if (!each.containsKey('aliases')) (namespace, each),
-      ].first;
-      final Map<String, Object?> word = listed(gaining, 'cases').last;
-      gaining['aliases'] = <Object?>[
-        <String, Object?>{'name': 'aliasAddedHere', 'of': word['value']},
-      ];
-      writeModelFile(standIn, facadeModelFile, json);
-      writeModelFile(standIn, surfaceFile, parentSurface());
-      final ProcessResult result = await generate(<String>[
-        standIn.path,
-        place.path,
-      ]);
-      expect(result.exitCode, 0, reason: '${result.stderr}');
-      final Map<String, String> held = heldFacade();
-      final Map<String, String> written = filesIn(place);
-      expect(written.keys.toSet(), held.keys.toSet());
-      final String typeName = namespace['typeName']! as String;
-      final String file = fileNameOf(typeName);
-      expect(
-        <String>[
-          for (final String each in held.keys)
-            if (written[each] != held[each]) each,
-        ],
-        <String>[file],
-      );
-      expect(aliasesOf(written[file]!), <String, String>{
-        ...aliasesOf(held[file]!),
-        '${prefixOf(typeName)}${gaining['name']}.aliasAddedHere': escapeName(
-          word['name']! as String,
-        ),
-      });
-    }, skip: runWithoutParent());
+    test(
+      'an alias the model gains is in its enum on the next generate, with '
+      'nothing else edited and nothing else changed',
+      () async {
+        final Map<String, Object?> json = parentModel();
+        List<Map<String, Object?>> listed(
+          Map<String, Object?> of,
+          String key,
+        ) => (of[key]! as List<Object?>).cast<Map<String, Object?>>();
+        final (
+          Map<String, Object?> namespace,
+          Map<String, Object?> gaining,
+        ) = <(Map<String, Object?>, Map<String, Object?>)>[
+          for (final Map<String, Object?> namespace in listed(
+            json,
+            'namespaces',
+          ))
+            for (final Map<String, Object?> each in listed(namespace, 'enums'))
+              if (!each.containsKey('aliases')) (namespace, each),
+        ].first;
+        final Map<String, Object?> word = listed(gaining, 'cases').last;
+        gaining['aliases'] = <Object?>[
+          <String, Object?>{'name': 'aliasAddedHere', 'of': word['value']},
+        ];
+        writeModelFile(standIn, facadeModelFile, json);
+        writeModelFile(standIn, surfaceFile, parentSurface());
+        final ProcessResult result = await generate(<String>[
+          standIn.path,
+          place.path,
+        ]);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        final Map<String, String> held = heldFacade();
+        final Map<String, String> written = filesIn(place);
+        expect(written.keys.toSet(), held.keys.toSet());
+        final String typeName = namespace['typeName']! as String;
+        final String file = fileNameOf(typeName);
+        expect(
+          <String>[
+            for (final String each in held.keys)
+              if (written[each] != held[each]) each,
+          ],
+          <String>[file],
+        );
+        expect(aliasesOf(written[file]!), <String, String>{
+          ...aliasesOf(held[file]!),
+          '${prefixOf(typeName)}${gaining['name']}.aliasAddedHere': escapeName(
+            word['name']! as String,
+          ),
+        });
+      },
+      skip: runWithoutParent(),
+      timeout: generateBound,
+    );
 
     test(
       'the item reference is the model\'s and the Swift SDK\'s: a '
