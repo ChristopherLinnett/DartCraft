@@ -11,7 +11,11 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../../tool/generator/emit.dart' show repliesFile;
 import 'workbench.dart';
+
+/// The file of the generated views of the described replies, from the package's root.
+final String repliesSource = p.join('lib', 'src', 'generated', repliesFile);
 
 /// What one function of the parsers names, directly.
 final class _Named {
@@ -21,7 +25,7 @@ final class _Named {
   /// The parameters it reads a key through.
   final Set<Element> keyParameters = <Element>{};
 
-  /// The functions of the library it calls or hands on.
+  /// The functions of the library it calls or hands on, and the getters it reads.
   final Set<Element> calls = <Element>{};
 
   /// The text it gives each parameter of a function it calls.
@@ -56,7 +60,8 @@ final class _Collector extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (node.methodName.name == 'optional' && _isReply(node.realTarget)) {
+    if (node.methodName.name == 'undescribed' ||
+        node.methodName.name == 'optional' && _isReply(node.realTarget)) {
       _key(node.argumentList.arguments.single.argumentExpression);
     }
     if (node.methodName.element is TopLevelFunctionElement) {
@@ -73,8 +78,10 @@ final class _Collector extends RecursiveAstVisitor<void> {
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
-    if (node.element case final TopLevelFunctionElement function) {
-      named.calls.add(function);
+    // A getter of a generated view reads the field it is written with, as a function would.
+    if (node.element case final ExecutableElement called
+        when called is TopLevelFunctionElement || called is GetterElement) {
+      named.calls.add(called);
     }
     super.visitSimpleIdentifier(node);
   }
@@ -109,6 +116,16 @@ Future<Map<String, Set<String>>> keysNamedByReads() async {
     final _Named named = _Named();
     function.accept(_Collector(named));
     functions[function.declaredFragment!.element] = named;
+  }
+  for (final ExtensionTypeDeclaration view in (await unitOf(
+    p.join(repositoryRoot.absolute.path, repliesSource),
+  )).declarations.whereType<ExtensionTypeDeclaration>()) {
+    for (final MethodDeclaration getter
+        in view.body.members.whereType<MethodDeclaration>()) {
+      final _Named named = _Named();
+      getter.accept(_Collector(named));
+      functions[getter.declaredFragment!.element] = named;
+    }
   }
 
   // What a function reaches, itself among it, and every key that names.

@@ -572,6 +572,91 @@ void main() {
       );
     });
 
+    test('reads the reply of a tool and of a command, each in the form no '
+        'argument picks, and the engine\'s tick', () {
+      final Surface surface = Surface.fromJson(
+        surfaceJson(
+          <String>[],
+          refused: <String>['things.list'],
+          tools: <String>['get_thing', 'set_thing'],
+          replies: <String, Object?>{
+            'get_thing': shapeJson(
+              <String>['object'],
+              fields: <String, Object?>{
+                'size': shapeJson(<String>['null', 'number'], optional: true),
+              },
+            ),
+            'things.list': shapeJson(<String>['object']),
+          },
+        ),
+      );
+      expect(
+        <String>[
+          for (final DescribedReply reply in surface.replies) reply.name,
+        ],
+        <String>['get_thing', 'things.list'],
+      );
+      final ReplyShape size = surface.replies.first.shape.fields['size']!;
+      expect(size.types, <JsonType>{JsonType.null_, JsonType.number});
+      expect(size.optional, isTrue);
+      expect(surface.replies.first.shape.optional, isFalse);
+      expect(surface.ticksPerSecond, 600);
+    });
+
+    test('refuses a tick that is no whole number above zero, a type and a key '
+        'of a description it does not know, and a recursive value described '
+        'by anything else, naming each', () {
+      Map<String, Object?> describing(Map<String, Object?> field) =>
+          surfaceJson(
+            <String>[],
+            tools: <String>['get_thing'],
+            replies: <String, Object?>{
+              'get_thing': shapeJson(
+                <String>['object'],
+                fields: <String, Object?>{'size': field},
+              ),
+            },
+          );
+      for (final Object? tick in <Object?>[null, 0, 1.5, '600']) {
+        expect(
+          surfaceRefusal(surfaceJson(<String>[])..['ticksPerSecond'] = tick),
+          'the engine surface: `ticksPerSecond` is not a whole number above '
+          'zero',
+        );
+      }
+      const String where =
+          'the engine surface: `tools`[0]: `replies`[0]: `shape`: `fields`: '
+          '`size`';
+      expect(
+        surfaceRefusal(describing(shapeJson(<String>['integer']))),
+        '$where: the JSON type `integer` is not one this generator knows',
+      );
+      expect(
+        surfaceRefusal(describing(<String, Object?>{'format': 'date'})),
+        '$where: a description holds `format`, which this generator does not '
+        'know',
+      );
+      for (final MapEntry<String, Object?> beside in <String, Object?>{
+        'types': <String>['null', 'object'],
+        'optional': true,
+        'words': <String>['A'],
+        'fields': <String, Object?>{},
+        'entries': <String, Object?>{},
+        'items': <String, Object?>{},
+      }.entries) {
+        expect(
+          surfaceRefusal(
+            describing(<String, Object?>{
+              'recursive': true,
+              beside.key: beside.value,
+            }),
+          ),
+          '$where: a recursive value is described by `${beside.key}` as well, '
+          'which this generator does not know',
+        );
+      }
+    });
+
     test('refuses a tool with no mark, naming it', () {
       final Map<String, Object?> json = surfaceJson(
         <String>[],

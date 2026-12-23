@@ -274,7 +274,7 @@ void main() {
     );
 
     test('the facade says it was written from this model: its numbers, its '
-        'engine and its pin, whatever they are at this pin', () {
+        'engine, its pin and its tick, whatever they are at this pin', () {
       final FacadeModel model = FacadeModel.fromJson(parentModel());
       expect(FacadeCounts.namespaces, model.namespaces.length);
       expect(FacadeCounts.methods, model.methodCount);
@@ -291,6 +291,14 @@ void main() {
       expect(FacadeCounts.tableMethods, model.table.length);
       expect(FacadeCounts.engineVersion, model.engineVersion);
       expect(FacadeCounts.pin, model.pin);
+      expect(
+        FacadeCounts.ticksPerSecond,
+        Surface.fromJson(
+          jsonDecode(
+            File(p.join(builtParent().path, surfaceFile)).readAsStringSync(),
+          ),
+        ).ticksPerSecond,
+      );
       expect(FacadeCounts.schemaVersion, knownSchemaVersion);
     }, skip: runWithoutParent());
 

@@ -899,9 +899,7 @@ void main() {
         (<String, Object?>{'at': double.infinity}, '{at: Infinity}'),
       ]) {
         expect(
-          readKeyframeWarning(
-            ReplyValue('get_property', <String, Object?>{'warning': given}),
-          ),
+          readKeyframeWarning(ReplyValue(EngineTools.getProperty, given)),
           'The engine gave a warning this package does not read: $told',
           reason: '$given',
         );
@@ -1372,7 +1370,7 @@ void main() {
       );
     });
     expect(
-      () => const ReadState().parse(const ReplyValue('get_state', 7)),
+      () => const ReadState().parse(const ReplyValue(EngineTools.getState, 7)),
       throwsA(
         internalError(
           '`get_state`: the engine replied with a number where an object was '
@@ -1383,7 +1381,7 @@ void main() {
     expect(
       () => const ReadState().parse(
         ReplyValue(
-          'get_state',
+          EngineTools.getState,
           jsonDecode(
             textOf(
               withField(

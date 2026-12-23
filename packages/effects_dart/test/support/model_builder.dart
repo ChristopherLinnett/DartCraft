@@ -231,21 +231,25 @@ Map<String, Object?> modelJson(
 };
 
 /// The JSON of a surface whose callable commands are [callable], and whose tools are [tools], each
-/// marked as changing the document but those [reading] names.
+/// marked as changing the document but those [reading] names. The tool or the command [replies]
+/// names answers the shape given for it.
 Map<String, Object?> surfaceJson(
   Iterable<String> callable, {
   Iterable<String> refused = const <String>[],
   Iterable<String> tools = const <String>[],
   Iterable<String> reading = const <String>[],
+  Map<String, Object?> replies = const <String, Object?>{},
 }) => <String, Object?>{
   'app': 'effectcraft',
   'engineVersion': '1.2.3',
   'pin': 'abc12345',
+  'ticksPerSecond': 600,
   'commands': <Map<String, Object?>>[
     for (final String id in callable)
       <String, Object?>{
         'id': id,
         'label': 'A command.',
+        ..._repliesJson(replies[id]),
         'journal': true,
         'keys': <Object?>[],
         'params': '{}',
@@ -256,6 +260,7 @@ Map<String, Object?> surfaceJson(
       <String, Object?>{
         'id': id,
         'label': 'A refused command.',
+        ..._repliesJson(replies[id]),
         'journal': true,
         'keys': <Object?>[],
         'params': '{}',
@@ -272,8 +277,37 @@ Map<String, Object?> surfaceJson(
         'changesDocument': !reading.contains(tool),
         'refusedUnderConfinement': false,
         'inputSchema': <String, Object?>{},
+        ..._repliesJson(replies[tool]),
       },
   ],
+};
+
+/// The descriptions of a reply of [shape], if one is given: the form of no argument, and beside it
+/// one an argument picks, which nothing is written from.
+Map<String, Object?> _repliesJson(Object? shape) => <String, Object?>{
+  if (shape != null)
+    'replies': <Map<String, Object?>>[
+      <String, Object?>{'arguments': <String, Object?>{}, 'shape': shape},
+      <String, Object?>{
+        'arguments': <String, Object?>{'flat': true},
+        'shape': shapeJson(<String>['object']),
+      },
+    ],
+};
+
+/// The JSON of the shape of a value of the JSON [types].
+Map<String, Object?> shapeJson(
+  List<String> types, {
+  bool optional = false,
+  Map<String, Object?>? fields,
+  Object? items,
+  Object? entries,
+}) => <String, Object?>{
+  'types': types,
+  if (optional) 'optional': true,
+  'fields': ?fields,
+  'items': ?items,
+  'entries': ?entries,
 };
 
 /// The ids of the methods of [namespaces] as JSON.
@@ -284,22 +318,32 @@ List<String> idsOf(List<Map<String, Object?>> namespaces) => <String>[
 ];
 
 /// What [planFacade] makes of [namespaces], with a surface of just their
-/// methods and of [tools], those [reading] names marked as changing nothing,
-/// the method table [table] or the package's own, and the forms of reference
-/// [referenceForms] or the package's own, within the real package's scope.
+/// methods, of the commands [refused] that no app can call and of [tools],
+/// those [reading] names marked as changing nothing,
+/// the method table [table] or the package's own, the forms of reference
+/// [referenceForms] or the package's own, and the shapes [replies] gives the
+/// tools and the commands it names, within the real package's scope.
 FacadePlan planOf(
   List<Map<String, Object?>> namespaces,
   GenerationScope scope, {
+  Iterable<String> refused = const <String>[],
   Iterable<String> tools = const <String>[],
   Iterable<String> reading = const <String>[],
   List<Map<String, Object?>>? table,
   List<Map<String, Object?>>? referenceForms,
+  Map<String, Object?> replies = const <String, Object?>{},
 }) => planFacade(
   FacadeModel.fromJson(
     modelJson(namespaces, table: table, referenceForms: referenceForms),
   ),
   Surface.fromJson(
-    surfaceJson(idsOf(namespaces), tools: tools, reading: reading),
+    surfaceJson(
+      idsOf(namespaces),
+      refused: refused,
+      tools: tools,
+      reading: reading,
+      replies: replies,
+    ),
   ),
   scope,
 );

@@ -70,6 +70,14 @@ const String reportingProgressName = 'reportingProgress';
 /// string.
 const String keyType = 'CommandKey';
 
+/// The suffix of the name of the generated view of a described reply:
+/// `GetCompReply` is what `get_comp` answers.
+const String replySuffix = 'Reply';
+
+/// The type every generated view of an object is one of, as
+/// `state/reply_views.dart` declares it.
+const String viewType = 'ReplyObject';
+
 /// The name of the list of every constant of a class that holds constants.
 const String allName = 'all';
 
@@ -103,6 +111,7 @@ final class GenerationScope {
     required this.objectMembers,
     required this.importedNames,
     this.writtenCalls = const <String, Set<String>>{},
+    this.viewMembers = const <String>{},
   });
 
   /// The public instance members of the engine: a namespace getter of one of
@@ -119,6 +128,10 @@ final class GenerationScope {
   /// by that class's name: a generated member of one of these names would hide
   /// the call without a word, as a member always wins over an extension.
   final Map<String, Set<String>> writtenCalls;
+
+  /// The public instance members of [viewType], which every generated view
+  /// has: a field of one of these names would hide the member without a word.
+  final Set<String> viewMembers;
 }
 
 /// One key of a method.
@@ -467,6 +480,97 @@ final class PlannedForm {
   final String? prefix;
 }
 
+/// What Dart reads a described value as.
+enum ReadingKind {
+  /// A value of which the surface names no one shape, read by hand.
+  open,
+
+  /// A number.
+  number,
+
+  /// Text.
+  text,
+
+  /// True or false.
+  flag,
+
+  /// An object, through its generated view.
+  object,
+
+  /// A list.
+  list,
+
+  /// An object keyed by ids.
+  entries,
+}
+
+/// How Dart reads one described value.
+final class PlannedReading {
+  /// A reading.
+  const PlannedReading(
+    this.kind, {
+    this.view,
+    this.each,
+    this.nullable = false,
+  });
+
+  /// What it is read as.
+  final ReadingKind kind;
+
+  /// The name of the view of an object.
+  final String? view;
+
+  /// The reading of each item of a list, or of each entry of an object keyed
+  /// by ids.
+  final PlannedReading? each;
+
+  /// Whether some reply answers it `null`. An [ReadingKind.open] value is
+  /// never marked so: whoever reads it by hand asks.
+  final bool nullable;
+}
+
+/// One field of an object of a described reply.
+final class PlannedReplyField {
+  /// A field.
+  const PlannedReplyField({
+    required this.key,
+    required this.name,
+    required this.optional,
+    required this.reading,
+  });
+
+  /// The field as the engine spells it.
+  final String key;
+
+  /// The getter's name.
+  final String name;
+
+  /// Whether some reply leaves it out.
+  final bool optional;
+
+  /// How it is read.
+  final PlannedReading reading;
+}
+
+/// The view of one object of a described reply.
+final class PlannedView {
+  /// A view.
+  const PlannedView({
+    required this.name,
+    required this.doc,
+    required this.fields,
+  });
+
+  /// The name of its type.
+  final String name;
+
+  /// What it is a view of.
+  final String doc;
+
+  /// Its fields, in the surface's order.
+  final List<PlannedReplyField> fields;
+}
+
 /// Everything the writer needs, settled.
 final class FacadePlan {
   /// A plan.
@@ -478,6 +582,8 @@ final class FacadePlan {
     required this.keys,
     required this.table,
     required this.references,
+    required this.ticksPerSecond,
+    required this.views,
   });
 
   /// The model it was made from.
@@ -502,6 +608,13 @@ final class FacadePlan {
   /// The constructors of the item reference, one for each form of the model,
   /// in its order.
   final List<PlannedForm> references;
+
+  /// How many of the engine's units of time make one second.
+  final int ticksPerSecond;
+
+  /// The view of each object of each reply the surface describes, an object
+  /// before those inside it.
+  final List<PlannedView> views;
 }
 
 /// Plans the facade of [model] beside [surface], within [scope], or refuses
@@ -545,7 +658,8 @@ FacadePlan planFacade(
   final List<PlannedCommandId> commandIds = _planCommandIds(model, scope);
   final List<PlannedMethod> keys = _planKeys(namespaces, scope);
   final List<PlannedTableMethod> table = _planTable(model, scope);
-  _checkTopLevelNames(namespaces, keys, table, scope);
+  final List<PlannedView> views = _planViews(surface, scope);
+  _checkTopLevelNames(namespaces, keys, table, views, scope);
   return FacadePlan(
     model: model,
     namespaces: namespaces,
@@ -554,7 +668,157 @@ FacadePlan planFacade(
     keys: keys,
     table: table,
     references: _planReferences(model, scope),
+    ticksPerSecond: surface.ticksPerSecond,
+    views: views,
   );
+}
+
+final RegExp _replyName = RegExp(r'^[a-z][A-Za-z0-9]*([._][A-Za-z0-9]+)*$');
+
+/// [name], a tool, a command or a field of a reply, as a member's name: its
+/// words joined, every word after the first with a capital, refused as [what]
+/// where it is not words so joined.
+String _joined(String name, String what) {
+  if (!_replyName.hasMatch(name)) {
+    throw Refusal(
+      '$what: its name is not words of letters and digits, the first '
+      'beginning with a lower-case letter, joined by dots or underscores',
+    );
+  }
+  return _camel(name.split(RegExp('[._]')));
+}
+
+/// The views of the replies [surface] describes, named after the tool or the
+/// command and the field each object lies under.
+List<PlannedView> _planViews(Surface surface, GenerationScope scope) {
+  final List<PlannedView> views = <PlannedView>[];
+  for (final DescribedReply reply in surface.replies) {
+    final String name = _joined(reply.name, 'the reply of `${reply.name}`');
+    final PlannedReading whole = _planReading(
+      reply.shape,
+      '${_upperFirst(name)}$replySuffix',
+      'What `${reply.name}` answers',
+      null,
+      views,
+      scope,
+    );
+    if (whole.kind != ReadingKind.object || whole.nullable) {
+      throw Refusal(
+        'the reply of `${reply.name}` is not described as an object of named '
+        'fields',
+      );
+    }
+  }
+  return views;
+}
+
+/// How [shape] is read, with the view of each object in it added to [views]:
+/// its own named [name] and documented as [doc]. [holder] is how the object
+/// whose field it lies under is read, `null` where that may be, and so is a
+/// recursive node, which stands for it.
+///
+/// A value the surface gives no type, `null` alone or several is
+/// [ReadingKind.open], and so is a list, or an object keyed by ids, of such
+/// values.
+PlannedReading _planReading(
+  ReplyShape shape,
+  String name,
+  String doc,
+  PlannedReading? holder,
+  List<PlannedView> views,
+  GenerationScope scope,
+) {
+  const PlannedReading open = PlannedReading(ReadingKind.open);
+  if (shape.recursive) {
+    return holder ??
+        (throw Refusal('$doc: a recursive value lies under no field'));
+  }
+  final Set<JsonType> types = shape.types.difference(<JsonType>{
+    JsonType.null_,
+  });
+  if (types.length != 1) return open;
+  final bool nullable = shape.types.length > 1;
+  PlannedReading eachOf(ReadingKind kind, ReplyShape each, String what) {
+    final PlannedReading reading = _planReading(
+      each,
+      '$name${_upperFirst(what)}',
+      '$doc, each $what',
+      holder,
+      views,
+      scope,
+    );
+    return reading.kind == ReadingKind.open
+        ? open
+        : PlannedReading(kind, each: reading, nullable: nullable);
+  }
+
+  switch (types.single) {
+    case JsonType.number:
+      return PlannedReading(ReadingKind.number, nullable: nullable);
+    case JsonType.string:
+      return PlannedReading(ReadingKind.text, nullable: nullable);
+    case JsonType.boolean:
+      return PlannedReading(ReadingKind.flag, nullable: nullable);
+    case JsonType.array:
+      final ReplyShape? items = shape.items;
+      return items == null ? open : eachOf(ReadingKind.list, items, 'item');
+    case JsonType.object when shape.fields.isNotEmpty:
+      final PlannedReading reading = PlannedReading(
+        ReadingKind.object,
+        view: name,
+        nullable: nullable,
+      );
+      _planView(shape, reading, name, doc, views, scope);
+      return reading;
+    case JsonType.object:
+      final ReplyShape? entries = shape.entries;
+      return entries == null
+          ? open
+          : eachOf(ReadingKind.entries, entries, 'entry');
+    case JsonType.null_:
+      return open;
+  }
+}
+
+/// Adds the view of [shape], an object of named fields that is read as
+/// [reading], to [views], and those of the objects inside it after it.
+void _planView(
+  ReplyShape shape,
+  PlannedReading reading,
+  String name,
+  String doc,
+  List<PlannedView> views,
+  GenerationScope scope,
+) {
+  final Map<String, String> members = <String, String>{
+    ..._objectMembers(scope),
+    'bool': 'the type `bool` a described value is read as',
+    for (final String member in scope.viewMembers)
+      member: 'the member `$member` of every view',
+  };
+  final List<PlannedReplyField> fields = <PlannedReplyField>[];
+  views.add(PlannedView(name: name, doc: '$doc.', fields: fields));
+  shape.fields.forEach((String key, ReplyShape field) {
+    final String what = 'field `$key` of `$name`';
+    final String joined = _joined(key, what);
+    final String getter = escapeName(joined);
+    _claim(members, getter, what);
+    fields.add(
+      PlannedReplyField(
+        key: key,
+        name: getter,
+        optional: field.optional,
+        reading: _planReading(
+          field,
+          '$name${_upperFirst(joined)}',
+          '$doc, under `$key`',
+          reading,
+          views,
+          scope,
+        ),
+      ),
+    );
+  });
 }
 
 /// The member of the item reference that answers it as the engine takes it.
@@ -1099,6 +1363,7 @@ void _checkTopLevelNames(
   List<PlannedNamespace> namespaces,
   List<PlannedMethod> keys,
   List<PlannedTableMethod> table,
+  List<PlannedView> views,
   GenerationScope scope,
 ) {
   final Map<String, String> taken = <String, String>{
@@ -1132,6 +1397,9 @@ void _checkTopLevelNames(
       method.keysClass,
       'the class of the keys of method `${method.name}`',
     );
+  }
+  for (final PlannedView view in views) {
+    _claim(taken, view.name, 'a view (${view.doc})');
   }
   for (final PlannedNamespace namespace in namespaces) {
     _claim(taken, namespace.typeName, 'namespace `${namespace.path}`');
@@ -1168,11 +1436,7 @@ List<PlannedTool> _planTools(Surface surface, GenerationScope scope) {
         'joined by underscores',
       );
     }
-    final List<String> words = tool.name.split('_');
-    final String constant = escapeName(
-      words.first +
-          words.skip(1).map((String word) => _upperFirst(word)).join(),
-    );
+    final String constant = escapeName(_camel(tool.name.split('_')));
     _claim(taken, constant, 'tool `${tool.name}`', where: '`$toolsClass`');
     tools.add(
       PlannedTool(
@@ -1210,10 +1474,7 @@ List<PlannedTableMethod> _planTable(FacadeModel model, GenerationScope scope) {
         'digits, each beginning with a lower-case letter, joined by dots',
       );
     }
-    final List<String> words = method.name.split('.');
-    final String joined =
-        words.first +
-        words.skip(1).map((String word) => _upperFirst(word)).join();
+    final String joined = _camel(method.name.split('.'));
     final String constant = escapeName(joined);
     _claim(
       taken,
@@ -1277,6 +1538,10 @@ List<PlannedCommandId> _planCommandIds(
   }
   return ids;
 }
+
+/// [words] as one name, every word after the first with a capital.
+String _camel(List<String> words) =>
+    words.first + words.skip(1).map(_upperFirst).join();
 
 String _upperFirst(String word) =>
     word.isEmpty ? word : '${word[0].toUpperCase()}${word.substring(1)}';
