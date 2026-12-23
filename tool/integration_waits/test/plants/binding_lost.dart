@@ -2,8 +2,10 @@
 // the warm-up frame completes in the wait's time: the pump is handed a step of the clock longer
 // than the wait, so it stands pending past it. The wait fails with words that say the binding is
 // lost, and a frame asked of the binding after that fails at once with the same words rather than
-// meeting the pump still standing. The binding then fails the end of that test and the start of
-// the next by its own checks, at once: nothing waits on the frame.
+// meeting the pump still standing. What the screen says is read through the tester, which Flutter
+// refuses while a pump runs, so the wait does not ask it. The binding then fails the end of that
+// test and the start of the next by its own checks, at once: nothing waits on the frame.
+import 'package:flutter/widgets.dart' show Text;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_waits/waits.dart';
 
@@ -34,9 +36,11 @@ void main() {
     tester,
   ) async {
     try {
-      await pumpFrame(
+      await pumpUntil(
         _HeldPump(tester),
+        () => false,
         'the frame held in the binding',
+        standsAt: () => tester.widgetList<Text>(find.byType(Text)).length,
         within: const Duration(milliseconds: 500),
       );
     } on TestFailure catch (failure) {

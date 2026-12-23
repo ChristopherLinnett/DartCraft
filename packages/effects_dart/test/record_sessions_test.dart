@@ -529,7 +529,9 @@ void main() {
     test('ends, through its own handle, an engine whose answers ended and that did not', () async {
       // The fixture holds itself open on a file the test lets go of in teardown, not on a
       // fixed lifetime: whatever delay the machine brings, the recorder's own TERM is what
-      // ends it while the test runs, and the marker its trap leaves is what says so.
+      // ends it while the test runs, and the marker its trap leaves is what says so. The
+      // recorder waits for the end of the answers as long as it does for an answer, however
+      // late the fixture starts, and has no patience left with an engine that runs on after it.
       final File engine = engineFile(
         '#!/bin/bash\n'
         'trap \'echo ended > "\$0.ended"; exit 3\' TERM\n'
@@ -555,7 +557,7 @@ void main() {
           engine,
           <String>[call(1), call(2)],
           pause: noPause,
-          wait: const Duration(milliseconds: 700),
+          endWait: Duration.zero,
         ),
         throwsA(
           isA<RecordingFailure>().having(
@@ -565,9 +567,7 @@ void main() {
           ),
         ),
       );
-      for (int tries = 0; tries < 50 && !ended.existsSync(); tries++) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
+      // The recorder has heard the end of the engine's complaints, which its end alone brings.
       expect(ended.existsSync(), isTrue, reason: 'the engine was asked to end');
     });
 

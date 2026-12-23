@@ -20,6 +20,7 @@ void main() {
     Iterable<String> tools = const <String>[],
     List<Map<String, Object?>>? table,
     List<Map<String, Object?>>? referenceForms,
+    Map<String, Object?> replies = const <String, Object?>{},
   }) {
     try {
       planOf(
@@ -28,6 +29,7 @@ void main() {
         tools: tools,
         table: table,
         referenceForms: referenceForms,
+        replies: replies,
       );
     } on Refusal catch (refusal) {
       return refusal.message;
@@ -710,9 +712,9 @@ void main() {
       expect(
         refusal(
           <Map<String, Object?>>[],
-          tools: <String>['get_state', 'get_state'],
+          tools: <String>['get_thing', 'get_thing'],
         ),
-        'tool `get_state` and tool `get_state` take the same name `getState` '
+        'tool `get_thing` and tool `get_thing` take the same name `getThing` '
         'in `EngineTools`',
       );
       expect(
@@ -1274,6 +1276,132 @@ void main() {
     });
   });
 
+  group('a described reply', () {
+    Map<String, Object?> object(Map<String, Object?> fields) =>
+        shapeJson(<String>['object'], fields: fields);
+    final Map<String, Object?> number = shapeJson(<String>['number']);
+
+    String refusedReply(Object? shape) => refusal(
+      <Map<String, Object?>>[],
+      tools: <String>['get_thing'],
+      replies: <String, Object?>{'get_thing': shape},
+    );
+
+    test('is refused where a field\'s name is no words, or is taken by '
+        'another field or by a member every view has, naming both', () {
+      for (final (List<String> fields, String words) in <(List<String>, String)>[
+        (
+          <String>['3d'],
+          'field `3d` of `GetThingReply`: its name is not words of letters '
+              'and digits, the first beginning with a lower-case letter, '
+              'joined by dots or underscores',
+        ),
+        (
+          <String>['a_b', 'aB'],
+          'field `a_b` of `GetThingReply` and field `aB` of `GetThingReply` '
+              'take the same name `aB`',
+        ),
+        (
+          <String>['hashCode'],
+          'the member `hashCode` of every object and field `hashCode` of '
+              '`GetThingReply` take the same name `hashCode`',
+        ),
+        for (final String member in <String>['json', 'undescribed'])
+          (
+            <String>[member],
+            'the member `$member` of every view and field `$member` of '
+                '`GetThingReply` take the same name `$member`',
+          ),
+        (
+          <String>['bool'],
+          'the type `bool` a described value is read as and field `bool` of '
+              '`GetThingReply` take the same name `bool`',
+        ),
+      ]) {
+        expect(
+          refusedReply(
+            object(<String, Object?>{
+              for (final String field in fields) field: number,
+            }),
+          ),
+          words,
+        );
+      }
+    });
+
+    test('is refused where it is no object of named fields, or holds itself '
+        'under no field', () {
+      for (final Object? shape in <Object?>[
+        number,
+        shapeJson(<String>['object']),
+        shapeJson(
+          <String>['null', 'object'],
+          fields: <String, Object?>{'a': number},
+        ),
+      ]) {
+        expect(
+          refusedReply(shape),
+          'the reply of `get_thing` is not described as an object of named '
+          'fields',
+        );
+      }
+      expect(
+        refusedReply(<String, Object?>{'recursive': true}),
+        'What `get_thing` answers: a recursive value lies under no field',
+      );
+    });
+
+    test('is read, at a recursive node, as the object that holds the node\'s '
+        'field is, which may be null', () {
+      for (final List<String> types in <List<String>>[
+        <String>['object'],
+        <String>['null', 'object'],
+      ]) {
+        final FacadePlan plan = planOf(
+          <Map<String, Object?>>[],
+          scope,
+          tools: <String>['get_thing'],
+          replies: <String, Object?>{
+            'get_thing': object(<String, Object?>{
+              'tree': shapeJson(
+                types,
+                fields: <String, Object?>{
+                  'children': shapeJson(
+                    <String>['array'],
+                    items: <String, Object?>{'recursive': true},
+                  ),
+                },
+              ),
+            }),
+          },
+        );
+        final PlannedReading tree = plan.views.first.fields.single.reading;
+        final PlannedReading node = plan.views.last.fields.single.reading.each!;
+        for (final PlannedReading each in <PlannedReading>[tree, node]) {
+          expect(
+            (each.kind, each.view, each.nullable),
+            (ReadingKind.object, 'GetThingReplyTree', types.contains('null')),
+          );
+        }
+      }
+    });
+
+    test('is refused where two of its views take one name, naming both', () {
+      final Map<String, Object?> inner = object(<String, Object?>{'a': number});
+      expect(
+        refusedReply(
+          object(<String, Object?>{
+            'list': shapeJson(<String>['array'], items: inner),
+            'listItem': inner,
+          }),
+        ),
+        'a view (What `get_thing` answers, under `list`, each item.) and a '
+        'view (What `get_thing` answers, under `listItem`.) take the same '
+        'name `GetThingReplyListItem`',
+      );
+    });
+  });
+
   test('a namespace of a type that does not end in `Commands` is refused', () {
     expect(
       refusal(<Map<String, Object?>>[namespaceJson('a', typeName: 'AThing')]),
@@ -1296,6 +1424,125 @@ void main() {
       ]),
       'command `a.go` key `mode`: its enum `Missing` is no enum of `a`',
     );
+  });
+
+  group('an alias of an enum\'s word', () {
+    List<Map<String, Object?>> withAliases(
+      List<(String, String)> aliases, {
+      List<String> words = const <String>['on', 'off'],
+      List<String>? names,
+    }) => <Map<String, Object?>>[
+      one(
+        'a',
+        <Map<String, Object?>>[
+          methodJson(
+            'a.go',
+            params: <Map<String, Object?>>[
+              paramJson('mode', 'enum', enumName: 'GoMode'),
+            ],
+          ),
+        ],
+        enums: <Map<String, Object?>>[
+          enumJson(
+            'GoMode',
+            'a.go',
+            'mode',
+            words,
+            names: names,
+            aliases: aliases,
+          ),
+        ],
+      ),
+    ];
+
+    test('is planned beside the word it stands for, in the model\'s order, '
+        'under its own name as Dart spells it', () {
+      final PlannedEnum planned = planOf(
+        withAliases(
+          <(String, String)>[('stop', 'Off!'), ('in', 'on'), ('go', 'on')],
+          words: <String>['on', 'Off!'],
+          names: <String>['on', 'off'],
+        ),
+        scope,
+      ).namespaces.single.enums.single;
+      List<(String, String)> of(PlannedCase one) => <(String, String)>[
+        for (final PlannedAlias alias in one.aliases) (alias.name, alias.word),
+      ];
+      final [PlannedCase on, PlannedCase off] = planned.cases;
+      expect(of(on), <(String, String)>[('in_', 'in'), ('go', 'go')]);
+      expect(of(off), <(String, String)>[('stop', 'stop')]);
+    });
+
+    test('is refused where it stands for no word of the key, another alias '
+        'among them', () {
+      expect(
+        refusal(withAliases(<(String, String)>[('go', 'forward')])),
+        'command `a.go` key `mode`: the alias `go` stands for `forward`, '
+        'which is no value of the key',
+      );
+      expect(
+        refusal(withAliases(<(String, String)>[('go', 'on'), ('run', 'go')])),
+        'command `a.go` key `mode`: the alias `run` stands for `go`, which is '
+        'no value of the key',
+      );
+    });
+
+    test('that is a word of the key itself is refused only where its name is '
+        'that word\'s constant', () {
+      expect(
+        refusal(withAliases(<(String, String)>[('off', 'on')])),
+        'the value `off` and the alias `off` of `on` take the same name `off` '
+        'in command `a.go` key `mode`',
+      );
+      final PlannedEnum planned = planOf(
+        withAliases(
+          <(String, String)>[('off', 'on')],
+          names: <String>['on', 'stopped'],
+        ),
+        scope,
+      ).namespaces.single.enums.single;
+      expect(planned.cases.first.aliases.single.name, 'off');
+      expect(planned.cases.last.name, 'stopped');
+    });
+
+    test('is refused where it is no member\'s name', () {
+      expect(
+        refusal(withAliases(<(String, String)>[('turn-on', 'on')])),
+        "an alias of `on` of command `a.go` key `mode`, `turn-on`, is not a "
+        "member's name as the model writes one: letters and digits, the "
+        'first a lower-case letter',
+      );
+    });
+
+    test('is refused where its name is taken: by a word\'s constant, another '
+        'alias, or a member or a type every enum type has', () {
+      expect(
+        refusal(
+          withAliases(
+            <(String, String)>[('stopped', 'on')],
+            names: <String>['on', 'stopped'],
+          ),
+        ),
+        'the value `off` and the alias `stopped` of `on` take the same name '
+        '`stopped` in command `a.go` key `mode`',
+      );
+      expect(
+        refusal(withAliases(<(String, String)>[('go', 'on'), ('go', 'off')])),
+        'the alias `go` of `on` and the alias `go` of `off` take the same '
+        'name `go` in command `a.go` key `mode`',
+      );
+      for (final (String name, String taken) in <(String, String)>[
+        ('word', 'the member `word` every enum type has'),
+        ('hashCode', 'the member `hashCode` of every object'),
+        ('bool', 'the type `bool` every enum type is written with'),
+      ]) {
+        expect(
+          refusal(withAliases(<(String, String)>[(name, 'on')])),
+          '$taken and the alias `$name` of `on` take the same name `$name` in '
+          'command `a.go` key `mode`',
+        );
+      }
+    });
   });
 
   test('every key type takes the one Dart type, an enum its own class', () {

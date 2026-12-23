@@ -1063,7 +1063,7 @@ final class FileCommands {
 
   /// Main.
   ///
-  /// The engine describes its parameters as: {items?|item?, frameRate?: fps|"file", alpha?: straight|premultiplied|ignore|guess, guessAlpha?, matteColor?|premulColor?, invertAlpha?, loop?, pixelAspect?, fields?: off|upper|lower, colorProfile?: srgb|rec709|rec2020|p3|auto, linearLight?, preserveRgb? (the file's values unconverted), overrideStart?: bool (false: Use Source File Timecode), startTimecode?: timecode|frame (Override Start), logConversion? (Cineon Settings of DPX and Cineon files), cineonUnits?: 10bit|8bit|float, convertedBlack?, convertedWhite?, pointUnits?: 10bit|8bit|float (the units of convertedBlack and convertedWhite; default cineonUnits, else the footage's Units), tenBitBlack?, tenBitWhite? (0..1023), currentGamma? (0.1..10), highlightRolloff? (0..100)}
+  /// The engine describes its parameters as: {items?|item?, frameRate?: fps|"file", alpha?: straight|premultiplied|ignore|guess, guessAlpha?, matteColor?|premulColor?, invertAlpha?, loop?, pixelAspect?, fields?: off|upper|lower, colorProfile?: srgb|rec709|rec2020|p3|acescg|aces2065|rec2100pq|rec2100hlg|auto, linearLight?, preserveRgb? (the file's values unconverted), toneMapHdr? (Tone Map HDR to SDR: Rec. 2100 HLG footage shown as on an SDR display, unless the working space or, with one, the output space is HDR; on for HLG imports, and when colorProfile moves other footage to rec2100hlg), overrideStart?: bool (false: Use Source File Timecode), startTimecode?: timecode|frame (Override Start), logConversion? (Cineon Settings of DPX and Cineon files), cineonUnits?: 10bit|8bit|float, convertedBlack?, convertedWhite?, pointUnits?: 10bit|8bit|float (the units of convertedBlack and convertedWhite; default cineonUnits, else the footage's Units), tenBitBlack?, tenBitWhite? (0..1023), currentGamma? (0.1..10), highlightRolloff? (0..100)}
   ///
   /// - [items]: The key `items`: items?|item?
   /// - [item]: The key `item`: items?|item?
@@ -1076,9 +1076,10 @@ final class FileCommands {
   /// - [loop]: The key `loop`: loop?
   /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
   /// - [fields]: The key `fields`: fields?: off|upper|lower
-  /// - [colorProfile]: The key `colorProfile`: colorProfile?: srgb|rec709|rec2020|p3|auto
+  /// - [colorProfile]: The key `colorProfile`: colorProfile?: srgb|rec709|rec2020|p3|acescg|aces2065|rec2100pq|rec2100hlg|auto
   /// - [linearLight]: The key `linearLight`: linearLight?
   /// - [preserveRgb]: The key `preserveRgb`: preserveRgb? (the file's values unconverted)
+  /// - [toneMapHdr]: The key `toneMapHdr`: toneMapHdr? (Tone Map HDR to SDR: Rec. 2100 HLG footage shown as on an SDR display, unless the working space or, with one, the output space is HDR; on for HLG imports, and when colorProfile moves other footage to rec2100hlg)
   /// - [overrideStart]: The key `overrideStart`: overrideStart?: bool (false: Use Source File Timecode)
   /// - [startTimecode]: The key `startTimecode`: startTimecode?: timecode|frame (Override Start)
   /// - [logConversion]: The key `logConversion`: logConversion? (Cineon Settings of DPX and Cineon files)
@@ -1108,6 +1109,7 @@ final class FileCommands {
     FileInterpretFootageColorProfile? colorProfile,
     Object? linearLight,
     Object? preserveRgb,
+    Object? toneMapHdr,
     bool? overrideStart,
     Object? startTimecode,
     Object? logConversion,
@@ -1138,6 +1140,7 @@ final class FileCommands {
       FileInterpretFootageKeys.colorProfile: colorProfile,
       FileInterpretFootageKeys.linearLight: linearLight,
       FileInterpretFootageKeys.preserveRgb: preserveRgb,
+      FileInterpretFootageKeys.toneMapHdr: toneMapHdr,
       FileInterpretFootageKeys.overrideStart: overrideStart,
       FileInterpretFootageKeys.startTimecode: startTimecode,
       FileInterpretFootageKeys.logConversion: logConversion,
@@ -1155,7 +1158,7 @@ final class FileCommands {
 
   /// Main. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {items?|item?, frameRate?: fps|"file", alpha?: straight|premultiplied|ignore|guess, guessAlpha?, matteColor?|premulColor?, invertAlpha?, loop?, pixelAspect?, fields?: off|upper|lower, colorProfile?: srgb|rec709|rec2020|p3|auto, linearLight?, preserveRgb? (the file's values unconverted), overrideStart?: bool (false: Use Source File Timecode), startTimecode?: timecode|frame (Override Start), logConversion? (Cineon Settings of DPX and Cineon files), cineonUnits?: 10bit|8bit|float, convertedBlack?, convertedWhite?, pointUnits?: 10bit|8bit|float (the units of convertedBlack and convertedWhite; default cineonUnits, else the footage's Units), tenBitBlack?, tenBitWhite? (0..1023), currentGamma? (0.1..10), highlightRolloff? (0..100)}
+  /// The engine describes its parameters as: {items?|item?, frameRate?: fps|"file", alpha?: straight|premultiplied|ignore|guess, guessAlpha?, matteColor?|premulColor?, invertAlpha?, loop?, pixelAspect?, fields?: off|upper|lower, colorProfile?: srgb|rec709|rec2020|p3|acescg|aces2065|rec2100pq|rec2100hlg|auto, linearLight?, preserveRgb? (the file's values unconverted), toneMapHdr? (Tone Map HDR to SDR: Rec. 2100 HLG footage shown as on an SDR display, unless the working space or, with one, the output space is HDR; on for HLG imports, and when colorProfile moves other footage to rec2100hlg), overrideStart?: bool (false: Use Source File Timecode), startTimecode?: timecode|frame (Override Start), logConversion? (Cineon Settings of DPX and Cineon files), cineonUnits?: 10bit|8bit|float, convertedBlack?, convertedWhite?, pointUnits?: 10bit|8bit|float (the units of convertedBlack and convertedWhite; default cineonUnits, else the footage's Units), tenBitBlack?, tenBitWhite? (0..1023), currentGamma? (0.1..10), highlightRolloff? (0..100)}
   ///
   /// - [items]: The key `items`: items?|item?
   /// - [item]: The key `item`: items?|item?
@@ -1168,9 +1171,10 @@ final class FileCommands {
   /// - [loop]: The key `loop`: loop?
   /// - [pixelAspect]: The key `pixelAspect`: pixelAspect?
   /// - [fields]: The key `fields`: fields?: off|upper|lower
-  /// - [colorProfile]: The key `colorProfile`: colorProfile?: srgb|rec709|rec2020|p3|auto
+  /// - [colorProfile]: The key `colorProfile`: colorProfile?: srgb|rec709|rec2020|p3|acescg|aces2065|rec2100pq|rec2100hlg|auto
   /// - [linearLight]: The key `linearLight`: linearLight?
   /// - [preserveRgb]: The key `preserveRgb`: preserveRgb? (the file's values unconverted)
+  /// - [toneMapHdr]: The key `toneMapHdr`: toneMapHdr? (Tone Map HDR to SDR: Rec. 2100 HLG footage shown as on an SDR display, unless the working space or, with one, the output space is HDR; on for HLG imports, and when colorProfile moves other footage to rec2100hlg)
   /// - [overrideStart]: The key `overrideStart`: overrideStart?: bool (false: Use Source File Timecode)
   /// - [startTimecode]: The key `startTimecode`: startTimecode?: timecode|frame (Override Start)
   /// - [logConversion]: The key `logConversion`: logConversion? (Cineon Settings of DPX and Cineon files)
@@ -1199,6 +1203,7 @@ final class FileCommands {
     FileInterpretFootageColorProfile? colorProfile,
     Object? linearLight,
     Object? preserveRgb,
+    Object? toneMapHdr,
     bool? overrideStart,
     Object? startTimecode,
     Object? logConversion,
@@ -1226,6 +1231,7 @@ final class FileCommands {
     FileInterpretFootageKeys.colorProfile: colorProfile,
     FileInterpretFootageKeys.linearLight: linearLight,
     FileInterpretFootageKeys.preserveRgb: preserveRgb,
+    FileInterpretFootageKeys.toneMapHdr: toneMapHdr,
     FileInterpretFootageKeys.overrideStart: overrideStart,
     FileInterpretFootageKeys.startTimecode: startTimecode,
     FileInterpretFootageKeys.logConversion: logConversion,
@@ -1241,7 +1247,7 @@ final class FileCommands {
 
   /// Proxy.
   ///
-  /// The engine describes its parameters as: {items?|item?, alpha?, guessAlpha?, matteColor?|premulColor?, invertAlpha?, frameRate?, loop?, pixelAspect?, fields?, colorProfile?, linearLight?, preserveRgb?, overrideStart?, startTimecode? (as file.interpretFootage), logConversion?, cineonUnits?, convertedBlack?, convertedWhite?, pointUnits?, tenBitBlack?, tenBitWhite?, currentGamma?, highlightRolloff? (Cineon Settings of DPX and Cineon proxies)}
+  /// The engine describes its parameters as: {items?|item?, alpha?, guessAlpha?, matteColor?|premulColor?, invertAlpha?, frameRate?, loop?, pixelAspect?, fields?, colorProfile?, linearLight?, preserveRgb?, toneMapHdr?, overrideStart?, startTimecode? (as file.interpretFootage), logConversion?, cineonUnits?, convertedBlack?, convertedWhite?, pointUnits?, tenBitBlack?, tenBitWhite?, currentGamma?, highlightRolloff? (Cineon Settings of DPX and Cineon proxies)}
   ///
   /// - [items]: The key `items`: items?|item?
   /// - [item]: The key `item`: items?|item?
@@ -1257,6 +1263,7 @@ final class FileCommands {
   /// - [colorProfile]: The key `colorProfile`: colorProfile?
   /// - [linearLight]: The key `linearLight`: linearLight?
   /// - [preserveRgb]: The key `preserveRgb`: preserveRgb?
+  /// - [toneMapHdr]: The key `toneMapHdr`: toneMapHdr?
   /// - [overrideStart]: The key `overrideStart`: overrideStart?
   /// - [startTimecode]: The key `startTimecode`: startTimecode? (as file.interpretFootage)
   /// - [logConversion]: The key `logConversion`: logConversion?
@@ -1286,6 +1293,7 @@ final class FileCommands {
     Object? colorProfile,
     Object? linearLight,
     Object? preserveRgb,
+    Object? toneMapHdr,
     Object? overrideStart,
     Object? startTimecode,
     Object? logConversion,
@@ -1316,6 +1324,7 @@ final class FileCommands {
       FileInterpretProxyKeys.colorProfile: colorProfile,
       FileInterpretProxyKeys.linearLight: linearLight,
       FileInterpretProxyKeys.preserveRgb: preserveRgb,
+      FileInterpretProxyKeys.toneMapHdr: toneMapHdr,
       FileInterpretProxyKeys.overrideStart: overrideStart,
       FileInterpretProxyKeys.startTimecode: startTimecode,
       FileInterpretProxyKeys.logConversion: logConversion,
@@ -1333,7 +1342,7 @@ final class FileCommands {
 
   /// Proxy. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {items?|item?, alpha?, guessAlpha?, matteColor?|premulColor?, invertAlpha?, frameRate?, loop?, pixelAspect?, fields?, colorProfile?, linearLight?, preserveRgb?, overrideStart?, startTimecode? (as file.interpretFootage), logConversion?, cineonUnits?, convertedBlack?, convertedWhite?, pointUnits?, tenBitBlack?, tenBitWhite?, currentGamma?, highlightRolloff? (Cineon Settings of DPX and Cineon proxies)}
+  /// The engine describes its parameters as: {items?|item?, alpha?, guessAlpha?, matteColor?|premulColor?, invertAlpha?, frameRate?, loop?, pixelAspect?, fields?, colorProfile?, linearLight?, preserveRgb?, toneMapHdr?, overrideStart?, startTimecode? (as file.interpretFootage), logConversion?, cineonUnits?, convertedBlack?, convertedWhite?, pointUnits?, tenBitBlack?, tenBitWhite?, currentGamma?, highlightRolloff? (Cineon Settings of DPX and Cineon proxies)}
   ///
   /// - [items]: The key `items`: items?|item?
   /// - [item]: The key `item`: items?|item?
@@ -1349,6 +1358,7 @@ final class FileCommands {
   /// - [colorProfile]: The key `colorProfile`: colorProfile?
   /// - [linearLight]: The key `linearLight`: linearLight?
   /// - [preserveRgb]: The key `preserveRgb`: preserveRgb?
+  /// - [toneMapHdr]: The key `toneMapHdr`: toneMapHdr?
   /// - [overrideStart]: The key `overrideStart`: overrideStart?
   /// - [startTimecode]: The key `startTimecode`: startTimecode? (as file.interpretFootage)
   /// - [logConversion]: The key `logConversion`: logConversion?
@@ -1377,6 +1387,7 @@ final class FileCommands {
     Object? colorProfile,
     Object? linearLight,
     Object? preserveRgb,
+    Object? toneMapHdr,
     Object? overrideStart,
     Object? startTimecode,
     Object? logConversion,
@@ -1404,6 +1415,7 @@ final class FileCommands {
     FileInterpretProxyKeys.colorProfile: colorProfile,
     FileInterpretProxyKeys.linearLight: linearLight,
     FileInterpretProxyKeys.preserveRgb: preserveRgb,
+    FileInterpretProxyKeys.toneMapHdr: toneMapHdr,
     FileInterpretProxyKeys.overrideStart: overrideStart,
     FileInterpretProxyKeys.startTimecode: startTimecode,
     FileInterpretProxyKeys.logConversion: logConversion,
@@ -2851,6 +2863,22 @@ final class FileInterpretFootageColorProfile implements JsonRepresentable {
   /// The value `p3`.
   static const FileInterpretFootageColorProfile p3 =
       FileInterpretFootageColorProfile('p3');
+
+  /// The value `acescg`.
+  static const FileInterpretFootageColorProfile acescg =
+      FileInterpretFootageColorProfile('acescg');
+
+  /// The value `aces2065`.
+  static const FileInterpretFootageColorProfile aces2065 =
+      FileInterpretFootageColorProfile('aces2065');
+
+  /// The value `rec2100pq`.
+  static const FileInterpretFootageColorProfile rec2100pq =
+      FileInterpretFootageColorProfile('rec2100pq');
+
+  /// The value `rec2100hlg`.
+  static const FileInterpretFootageColorProfile rec2100hlg =
+      FileInterpretFootageColorProfile('rec2100hlg');
 
   /// The value `auto`.
   static const FileInterpretFootageColorProfile auto =

@@ -6,6 +6,7 @@
 import 'dart:convert';
 
 import 'package:effects_dart/src/state/document_reads.dart';
+import 'package:effects_dart/src/state/reply_value.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_waits/waits.dart';
 
@@ -28,6 +29,32 @@ Future<Object?> askTool(
   throw TestFailure(
     'the engine did not answer the tool $tool with a text: $line',
   );
+}
+
+/// What the engine answers [read] over [send], as the read's own parser reads it: the question a
+/// round asks, asked by a test that wants the answer and not the words the engine gives it in.
+Future<R> askRead<R extends Object>(
+  Future<String?> Function(String line) send,
+  DocumentRead<R> read,
+) async => read.parse(
+  ReplyValue(read.tool, await askTool(send, read.tool, read.arguments)),
+);
+
+/// The words the engine refuses the tool [tool] with when it is called with [arguments] over
+/// [send]: the text inside the envelope of the transport, which says it is an error. A tool that
+/// answers fails the test.
+Future<String> wordsRefusing(
+  Future<String?> Function(String line) send,
+  String tool,
+  Map<String, Object?> arguments,
+) async {
+  final String line = await _call(send, tool, arguments);
+  if (jsonDecode(line) case {
+    'result': {'isError': true, 'content': [{'text': final String words}, ...]},
+  }) {
+    return words;
+  }
+  throw TestFailure('the engine did not refuse the tool $tool: $line');
 }
 
 Future<String> _call(

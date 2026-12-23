@@ -1218,15 +1218,17 @@ final class ViewCommands {
 
   /// Switch 3D View.
   ///
-  /// The engine describes its parameters as: {view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, comp?}
+  /// The engine describes its parameters as: {view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, layer? (camera layer for activeCamera), comp?}
   ///
   /// - [view]: The key `view`: view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3
+  /// - [layer]: The key `layer`: layer? (camera layer for activeCamera)
   /// - [comp]: The key `comp`: comp?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> set3DView({
     required ViewSet3DViewView view,
+    Object? layer,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -1234,6 +1236,7 @@ final class ViewCommands {
     'view.set3DView',
     <String, Object?>{
       ViewSet3DViewKeys.view: view,
+      ViewSet3DViewKeys.layer: layer,
       ViewSet3DViewKeys.comp: comp,
     },
     extra: extra,
@@ -1241,18 +1244,21 @@ final class ViewCommands {
 
   /// Switch 3D View. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, comp?}
+  /// The engine describes its parameters as: {view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, layer? (camera layer for activeCamera), comp?}
   ///
   /// - [view]: The key `view`: view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3
+  /// - [layer]: The key `layer`: layer? (camera layer for activeCamera)
   /// - [comp]: The key `comp`: comp?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep set3DViewStep({
     required ViewSet3DViewView view,
+    Object? layer,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.set3DView', <String, Object?>{
     ViewSet3DViewKeys.view: view,
+    ViewSet3DViewKeys.layer: layer,
     ViewSet3DViewKeys.comp: comp,
   }, extra: extra);
 
@@ -1310,11 +1316,12 @@ final class ViewCommands {
 
   /// Set View of Pane.
   ///
-  /// The engine describes its parameters as: {pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1), position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane), view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, comp?} → {position, view, views, positions, activePosition, pane (when given)}
+  /// The engine describes its parameters as: {pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1), position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane), view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, layer? (camera layer for activeCamera), comp?} → {position, view, views, positions, activePosition, pane (when given)}
   ///
   /// - [pane]: The key `pane`: pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1)
   /// - [position]: The key `position`: position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane)
   /// - [view]: The key `view`: view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3
+  /// - [layer]: The key `layer`: layer? (camera layer for activeCamera)
   /// - [comp]: The key `comp`: comp?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
@@ -1323,6 +1330,7 @@ final class ViewCommands {
     Object? pane,
     Object? position,
     required ViewSetPaneViewView view,
+    Object? layer,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(
@@ -1332,6 +1340,7 @@ final class ViewCommands {
       ViewSetPaneViewKeys.pane: pane,
       ViewSetPaneViewKeys.position: position,
       ViewSetPaneViewKeys.view: view,
+      ViewSetPaneViewKeys.layer: layer,
       ViewSetPaneViewKeys.comp: comp,
     },
     extra: extra,
@@ -1339,11 +1348,12 @@ final class ViewCommands {
 
   /// Set View of Pane. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1), position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane), view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, comp?} → {position, view, views, positions, activePosition, pane (when given)}
+  /// The engine describes its parameters as: {pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1), position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane), view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3, layer? (camera layer for activeCamera), comp?} → {position, view, views, positions, activePosition, pane (when given)}
   ///
   /// - [pane]: The key `pane`: pane?: 0 (the active pane) | 1 | 2 | 3 (= position pane - 1)
   /// - [position]: The key `position`: position?: 0..3 (top-left, top-right, bottom-left, bottom-right; instead of pane)
   /// - [view]: The key `view`: view: activeCamera|default|front|left|top|back|right|bottom|custom1|custom2|custom3
+  /// - [layer]: The key `layer`: layer? (camera layer for activeCamera)
   /// - [comp]: The key `comp`: comp?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
@@ -1351,12 +1361,14 @@ final class ViewCommands {
     Object? pane,
     Object? position,
     required ViewSetPaneViewView view,
+    Object? layer,
     ItemReference? comp,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('view.setPaneView', <String, Object?>{
     ViewSetPaneViewKeys.pane: pane,
     ViewSetPaneViewKeys.position: position,
     ViewSetPaneViewKeys.view: view,
+    ViewSetPaneViewKeys.layer: layer,
     ViewSetPaneViewKeys.comp: comp,
   }, extra: extra);
 

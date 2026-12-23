@@ -138,13 +138,14 @@ class _Bound {
   /// Awaits [inside] for what is left of this bound but [keep], and fails with [what]'s words, and
   /// [more]'s after them, when it has not answered by then: an answer that comes later counts for
   /// nothing and is let go — handed to [endLate] as it comes, where it is a thing that must be
-  /// ended. A failure [inside] ends with in time is handed on to the waiter, which is what an
-  /// [endsOnce] guard counts as its ending's failure told.
+  /// ended. [more] may take a moment to find its words, which it holds to [keep] itself, so that
+  /// the failure stays inside the bound. A failure [inside] ends with in time is handed on to the
+  /// waiter, which is what an [endsOnce] guard counts as its ending's failure told.
   Future<T> hold<T>(
     Future<T> inside,
     String did,
     String what, {
-    String Function()? more,
+    FutureOr<String> Function()? more,
     FutureOr<void> Function(T late)? endLate,
     Duration keep = Duration.zero,
   }) async {
@@ -154,7 +155,7 @@ class _Bound {
       return await inside.timeout(rest, onTimeout: () => throw const _Out());
     } on _Out {
       inside.then<void>((T late) => _endLate(what, late, endLate)).ignore();
-      fails(did, what, more?.call() ?? '');
+      fails(did, what, await more?.call() ?? '');
     } catch (_) {
       _receipts[inside]?.call();
       rethrow;
@@ -195,8 +196,17 @@ class _Out implements Exception {
   const _Out();
 }
 
-/// The words a failed wait adds for what the waited-for thing stood at, where anything says.
-String _standing(String verb, Object? at) => at == null ? '' : '; $verb $at';
+/// The words a failed wait adds for what the waited-for thing stands at, as [read] answers it now,
+/// where anything says. A reading that fails is told in its place: it adds to the words that name
+/// the wait, and never takes theirs.
+String _standing(String verb, Object? Function() read) {
+  try {
+    final Object? at = read();
+    return at == null ? '' : '; $verb $at';
+  } on Object catch (error) {
+    return '; what $verb could not be read: $error';
+  }
+}
 
 /// Awaits [answer], and fails with [what]'s own words when it has not answered within [within]
 /// — or sooner still, with the test's words, when the running test has less than that left. An
@@ -253,7 +263,8 @@ Future<void> nextChangeOf(
       what,
       more: () => _standing(
         'it stood at',
-        standsAt?.call() ??
+        () =>
+            standsAt?.call() ??
             (listenable is ValueListenable<Object?> ? listenable.value : null),
       ),
     );
@@ -281,7 +292,7 @@ Future<void> waitUntil(
     bound,
     done,
     what,
-    () => _standing('it stood at', standsAt?.call()),
+    () => _standing('it stood at', () => standsAt?.call()),
     every,
     (Duration pause) => Future<void>.delayed(pause),
   );
@@ -292,7 +303,8 @@ Future<void> waitUntil(
 /// frame in place of each pause: [done]'s answer and each frame are held to what is left of the
 /// one bound, [within] or the running test's remaining time where that is shorter, so a frame the
 /// app never draws — it draws none while it is off the screen — ends the wait with [what]'s own
-/// words and, through [standsAt], what the screen said when it did.
+/// words and, through [standsAt], what the screen said when it did. [standsAt] may read the tree
+/// through the tester: it is never asked while a frame this wait asked for still runs.
 Future<void> pumpUntil(
   WidgetController tester,
   FutureOr<bool> Function() done,
@@ -302,7 +314,7 @@ Future<void> pumpUntil(
   Duration every = const Duration(milliseconds: 100),
 }) {
   final _Bound bound = _Bound(within);
-  String said() => _standing('it says', standsAt?.call());
+  String said() => _standing('it says', () => standsAt?.call());
   return _until(
     bound,
     done,
@@ -376,6 +388,10 @@ Future<void> _until(
 /// fails by its words. Where even the warm-up does not draw it, the binding is lost: the failure
 /// says so, and every frame asked of that binding after it fails at once with the same words,
 /// rather than meeting the frame still standing there.
+///
+/// Flutter refuses every reading of the tree while a pump runs, with an error of its own, so
+/// [said] is asked only where no frame stands: before one is asked, or once the one asked has
+/// ended, drawn or broken. Of a frame that never ends the words say that the screen was not read.
 Future<void> _frameAfter(
   Duration pause,
   WidgetController tester,
@@ -400,51 +416,42 @@ Future<void> _frameAfter(
       ? binding.delayed(passes)
       : Future<void>.delayed(passes));
   if (cut || bound.remaining <= _warmUp) bound.fails(did, what, said());
-  bool drawn = false;
-  Object? broke;
   final Future<void> frame = ask();
-  frame
-      .then<void>(
-        (_) => drawn = true,
-        onError: (Object error) {
-          broke = error;
-        },
-      )
-      .ignore();
-  try {
-    await bound.hold(
-      frame,
-      did,
-      what,
-      more: () => '${said()}$_noFrame',
-      keep: _warmUp,
-    );
-  } on TestFailure catch (failure, stack) {
-    if (drawn) rethrow;
-    // The warm-up frame is drawn on the event loop's next turns, the binding's own work and no
-    // device's, in the time this wait kept back for it: never a patience of its own, which would
-    // run past the bound the wait stood under and into the time the test keeps for what runs
-    // around its body. The frame's own end is only watched here, so a frame that fails now adds
-    // to the failure that named the wait rather than taking its place.
-    binding.scheduleWarmUpFrame();
-    await frame
-        .then<void>((_) {}, onError: (Object _) {})
-        .timeout(_warmUp, onTimeout: () {});
-    if (drawn) rethrow;
-    if (broke case final Object error?) {
-      Error.throwWithStackTrace(
-        TestFailure('${failure.message}; the frame then ended with $error'),
-        stack,
-      );
-    }
-    final String lost = '${failure.message}$_lostBinding';
-    _lost[binding] = lost;
-    Error.throwWithStackTrace(TestFailure(lost), stack);
-  }
+  // How the frame ended, in the words a wait that had given up on it adds: heard from the moment
+  // the frame is asked, so a frame that fails after the wait did is no unhandled error.
+  final Future<String?> ended = frame.then<String?>(
+    (_) => _drawnLate,
+    onError: (Object error) => '; the frame then ended with $error',
+  );
+  await bound.hold(
+    frame,
+    did,
+    what,
+    keep: _warmUp,
+    more: () async {
+      // The warm-up frame is drawn on the event loop's next turns, the binding's own work and no
+      // device's, in the time this wait kept back for it: never a patience of its own, which would
+      // run past the bound the wait stood under and into the time the test keeps for what runs
+      // around its body. The frame's own end is only watched here, so a frame that fails now adds
+      // to the failure that named the wait rather than taking its place.
+      binding.scheduleWarmUpFrame();
+      final String? end = await ended.timeout(_warmUp, onTimeout: () => null);
+      if (end != null) return '$_noFrame$end${said()}';
+      const String words = '$_noFrame$_lostBinding';
+      _lost[binding] = '${bound.ended(did, what)}$words';
+      return words;
+    },
+  );
 }
 
 /// The time a frame wait keeps at the end of its bound for the warm-up frame to land.
 const Duration _warmUp = Duration(milliseconds: 100);
+
+/// What a failed frame wait adds when the frame it had given up on was drawn after all, by the
+/// warm-up frame or by the app: what the screen says is then read after that frame, so it may show
+/// what the wait's condition was never asked about.
+const String _drawnLate =
+    '; it was drawn only once the wait had given up on it';
 
 /// The bindings a frame wait left holding a frame that neither the app nor the warm-up frame
 /// drew, with that wait's words.
@@ -456,7 +463,8 @@ final Expando<String> _lost = Expando<String>(
 const String _lostBinding =
     '; nor did the warm-up frame draw it: it still stands asked, and the binding is lost — every '
     'frame asked of it after this fails at once with these words, and the binding fails the end '
-    'of this test and the tests after it as they begin';
+    'of this test and the tests after it as they begin; what the screen says was not read, since '
+    'Flutter refuses to read it while a frame stands asked';
 
 /// Asks [tester]'s app for the one frame it is next to draw — after [after] of its clock, where
 /// a step of time is what the frame is to show — and waits for it drawn, held to [within] or the

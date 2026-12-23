@@ -218,6 +218,69 @@ void main() {
       expect(() => FacadeModel.fromJson(<Object?>[]), throwsA(isA<Refusal>()));
     });
 
+    test('reads the aliases of an enum\'s words in their order, each with the '
+        'word it stands for, and none where the model gives none', () {
+      final FacadeModel model = FacadeModel.fromJson(
+        modelJson(<Map<String, Object?>>[
+          namespaceJson(
+            'a',
+            enums: <Map<String, Object?>>[
+              enumJson(
+                'Mode',
+                'a.x',
+                'mode',
+                <String>['on', 'off'],
+                aliases: <(String, String)>[('stop', 'off'), ('go', 'on')],
+              ),
+              enumJson('How', 'a.x', 'how', <String>['up']),
+            ],
+          ),
+        ]),
+      );
+      final [EnumModel mode, EnumModel how] = model.namespaces.single.enums;
+      expect(
+        <(String, String)>[
+          for (final AliasModel alias in mode.aliases) (alias.name, alias.of),
+        ],
+        <(String, String)>[('stop', 'off'), ('go', 'on')],
+      );
+      expect(how.aliases, isEmpty);
+    });
+
+    test('refuses aliases of a shape it cannot rely on, naming where', () {
+      Map<String, Object?> withAliases(Object? aliases) =>
+          modelJson(<Map<String, Object?>>[
+            namespaceJson(
+              'a',
+              enums: <Map<String, Object?>>[
+                <String, Object?>{
+                  ...enumJson('Mode', 'a.x', 'mode', <String>['on']),
+                  'aliases': aliases,
+                },
+              ],
+            ),
+          ]);
+      const String where = 'the facade model: `namespaces`[0]: `enums`[0]';
+      expect(refusal(withAliases(null)), '$where: `aliases` is not a list');
+      expect(
+        refusal(
+          withAliases(<Object?>[
+            <String, Object?>{'name': 'go', 'of': 'on'},
+            <String, Object?>{'name': 'run'},
+          ]),
+        ),
+        '$where: `aliases`[1]: `of` is not text',
+      );
+      expect(
+        refusal(
+          withAliases(<Object?>[
+            <String, Object?>{'name': 7, 'of': 'on'},
+          ]),
+        ),
+        '$where: `aliases`[0]: `name` is not text',
+      );
+    });
+
     test('reads the method table: each method\'s name, its keys in their '
         'order with their sentences, and its two marks', () {
       final FacadeModel model = FacadeModel.fromJson(
@@ -507,6 +570,91 @@ void main() {
         ],
         <(String, bool)>[('get_thing', false), ('set_thing', true)],
       );
+    });
+
+    test('reads the reply of a tool and of a command, each in the form no '
+        'argument picks, and the engine\'s tick', () {
+      final Surface surface = Surface.fromJson(
+        surfaceJson(
+          <String>[],
+          refused: <String>['things.list'],
+          tools: <String>['get_thing', 'set_thing'],
+          replies: <String, Object?>{
+            'get_thing': shapeJson(
+              <String>['object'],
+              fields: <String, Object?>{
+                'size': shapeJson(<String>['null', 'number'], optional: true),
+              },
+            ),
+            'things.list': shapeJson(<String>['object']),
+          },
+        ),
+      );
+      expect(
+        <String>[
+          for (final DescribedReply reply in surface.replies) reply.name,
+        ],
+        <String>['get_thing', 'things.list'],
+      );
+      final ReplyShape size = surface.replies.first.shape.fields['size']!;
+      expect(size.types, <JsonType>{JsonType.null_, JsonType.number});
+      expect(size.optional, isTrue);
+      expect(surface.replies.first.shape.optional, isFalse);
+      expect(surface.ticksPerSecond, 600);
+    });
+
+    test('refuses a tick that is no whole number above zero, a type and a key '
+        'of a description it does not know, and a recursive value described '
+        'by anything else, naming each', () {
+      Map<String, Object?> describing(Map<String, Object?> field) =>
+          surfaceJson(
+            <String>[],
+            tools: <String>['get_thing'],
+            replies: <String, Object?>{
+              'get_thing': shapeJson(
+                <String>['object'],
+                fields: <String, Object?>{'size': field},
+              ),
+            },
+          );
+      for (final Object? tick in <Object?>[null, 0, 1.5, '600']) {
+        expect(
+          surfaceRefusal(surfaceJson(<String>[])..['ticksPerSecond'] = tick),
+          'the engine surface: `ticksPerSecond` is not a whole number above '
+          'zero',
+        );
+      }
+      const String where =
+          'the engine surface: `tools`[0]: `replies`[0]: `shape`: `fields`: '
+          '`size`';
+      expect(
+        surfaceRefusal(describing(shapeJson(<String>['integer']))),
+        '$where: the JSON type `integer` is not one this generator knows',
+      );
+      expect(
+        surfaceRefusal(describing(<String, Object?>{'format': 'date'})),
+        '$where: a description holds `format`, which this generator does not '
+        'know',
+      );
+      for (final MapEntry<String, Object?> beside in <String, Object?>{
+        'types': <String>['null', 'object'],
+        'optional': true,
+        'words': <String>['A'],
+        'fields': <String, Object?>{},
+        'entries': <String, Object?>{},
+        'items': <String, Object?>{},
+      }.entries) {
+        expect(
+          surfaceRefusal(
+            describing(<String, Object?>{
+              'recursive': true,
+              beside.key: beside.value,
+            }),
+          ),
+          '$where: a recursive value is described by `${beside.key}` as well, '
+          'which this generator does not know',
+        );
+      }
     });
 
     test('refuses a tool with no mark, naming it', () {

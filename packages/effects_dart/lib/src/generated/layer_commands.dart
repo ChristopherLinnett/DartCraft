@@ -965,39 +965,44 @@ final class LayerCommands {
 
   /// Create.
   ///
-  /// The engine describes its parameters as: {op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d, layers?}
+  /// The engine describes its parameters as: {op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d|nullsPathPoints|nullsFollowing|nullTracing, layers?, loop?} (nullsPathPoints = paths.pointsFollowNulls, nullsFollowing = paths.nullsFollowPoints, nullTracing = paths.tracePath, which also takes loop: they use the path selected on layers\[0\] (else the selection), else its first path; extra layers are ignored, an empty layers is refused; they return the paths command's result: {nulls, layer, prop}, or {null, layer, prop} for nullTracing, not {layers, skipped})
   ///
-  /// - [op]: The key `op`: op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d
+  /// - [op]: The key `op`: op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d|nullsPathPoints|nullsFollowing|nullTracing
   /// - [layers]: The key `layers`: layers?
+  /// - [loop]: The key `loop`: loop?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> create({
     required LayerCreateOp op,
     List<ItemReference>? layers,
+    Object? loop,
     Map<String, Object?> extra = const <String, Object?>{},
-  }) => GeneratedCommandEntry.command(
-    _engine,
-    'layer.create',
-    <String, Object?>{LayerCreateKeys.op: op, LayerCreateKeys.layers: layers},
-    extra: extra,
-  );
+  }) =>
+      GeneratedCommandEntry.command(_engine, 'layer.create', <String, Object?>{
+        LayerCreateKeys.op: op,
+        LayerCreateKeys.layers: layers,
+        LayerCreateKeys.loop: loop,
+      }, extra: extra);
 
   /// Create. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d, layers?}
+  /// The engine describes its parameters as: {op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d|nullsPathPoints|nullsFollowing|nullTracing, layers?, loop?} (nullsPathPoints = paths.pointsFollowNulls, nullsFollowing = paths.nullsFollowPoints, nullTracing = paths.tracePath, which also takes loop: they use the path selected on layers\[0\] (else the selection), else its first path; extra layers are ignored, an empty layers is refused; they return the paths command's result: {nulls, layer, prop}, or {null, layer, prop} for nullTracing, not {layers, skipped})
   ///
-  /// - [op]: The key `op`: op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d
+  /// - [op]: The key `op`: op: editableText|shapesFromText|masksFromText|shapesFromVector|instance3d|nullsPathPoints|nullsFollowing|nullTracing
   /// - [layers]: The key `layers`: layers?
+  /// - [loop]: The key `loop`: loop?
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep createStep({
     required LayerCreateOp op,
     List<ItemReference>? layers,
+    Object? loop,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.create', <String, Object?>{
     LayerCreateKeys.op: op,
     LayerCreateKeys.layers: layers,
+    LayerCreateKeys.loop: loop,
   }, extra: extra);
 
   /// Delete All Markers.
@@ -3536,11 +3541,12 @@ final class LayerCommands {
 
   /// Select Layers.
   ///
-  /// The engine describes its parameters as: {layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends), add?, toggle?}
+  /// The engine describes its parameters as: {layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends), add?, toggle?, keepProperties? (selected property rows stay, except on a layer toggled off)}
   ///
   /// - [layers]: The key `layers`: layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends)
   /// - [add]: The key `add`: add?
   /// - [toggle]: The key `toggle`: toggle?
+  /// - [keepProperties]: The key `keepProperties`: keepProperties? (selected property rows stay, except on a layer toggled off)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
@@ -3548,32 +3554,37 @@ final class LayerCommands {
     required List<ItemReference> layers,
     Object? add,
     Object? toggle,
+    Object? keepProperties,
     Map<String, Object?> extra = const <String, Object?>{},
   }) =>
       GeneratedCommandEntry.command(_engine, 'layer.select', <String, Object?>{
         LayerSelectKeys.layers: layers,
         LayerSelectKeys.add: add,
         LayerSelectKeys.toggle: toggle,
+        LayerSelectKeys.keepProperties: keepProperties,
       }, extra: extra);
 
   /// Select Layers. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends), add?, toggle?}
+  /// The engine describes its parameters as: {layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends), add?, toggle?, keepProperties? (selected property rows stay, except on a layer toggled off)}
   ///
   /// - [layers]: The key `layers`: layers: \[id|@id|name|#n\] (kept in this order: the selection is ordered, and add or toggle appends)
   /// - [add]: The key `add`: add?
   /// - [toggle]: The key `toggle`: toggle?
+  /// - [keepProperties]: The key `keepProperties`: keepProperties? (selected property rows stay, except on a layer toggled off)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep selectStep({
     required List<ItemReference> layers,
     Object? add,
     Object? toggle,
+    Object? keepProperties,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('layer.select', <String, Object?>{
     LayerSelectKeys.layers: layers,
     LayerSelectKeys.add: add,
     LayerSelectKeys.toggle: toggle,
+    LayerSelectKeys.keepProperties: keepProperties,
   }, extra: extra);
 
   /// Select Next Layer.
@@ -5648,6 +5659,15 @@ final class LayerCreateOp implements JsonRepresentable {
 
   /// The value `instance3d`.
   static const LayerCreateOp instance3d = LayerCreateOp('instance3d');
+
+  /// The value `nullsPathPoints`.
+  static const LayerCreateOp nullsPathPoints = LayerCreateOp('nullsPathPoints');
+
+  /// The value `nullsFollowing`.
+  static const LayerCreateOp nullsFollowing = LayerCreateOp('nullsFollowing');
+
+  /// The value `nullTracing`.
+  static const LayerCreateOp nullTracing = LayerCreateOp('nullTracing');
 
   @override
   String toJson() => word;

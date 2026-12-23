@@ -219,14 +219,16 @@ final class RecordingFailure implements Exception {
 /// written back as [containerMarker] ([markedFolder]); a reply that names the folder in another way
 /// is refused by its line, since its recording would keep a path of this machine.
 ///
-/// The engine is ended through its own handle only, and only when it does not end by itself within
-/// [wait] of its input being closed.
+/// The engine is given [wait] for each answer. It is ended through its own handle only, and only
+/// when it does not end by itself within [endWait] of its input being closed, which is [wait] where
+/// none is given.
 Future<List<String>> replay(
   File program,
   List<String> steps, {
   List<String> pictures = const <String>[],
   MarkPause pause = waitAfterMark,
   Duration wait = engineWait,
+  Duration? endWait,
 }) async {
   for (int line = 0; line < steps.length; line++) {
     try {
@@ -262,6 +264,7 @@ Future<List<String>> replay(
       }
     },
     wait: wait,
+    endWait: endWait,
   );
   return <String>[
     for (final (int line, String answer) in exchanged.answers.indexed)
@@ -277,8 +280,9 @@ Future<List<String>> replay(
 /// the folder's path as the engine names it, resolved through links, which [markedFolder] writes
 /// back. A failure names the line by its number.
 ///
-/// [program] is ended through its own handle only, and only when it does not end by itself within
-/// [wait] of its input being closed.
+/// [program] is given [wait] for each answer. It is ended through its own handle only, and only when
+/// it does not end by itself within [endWait] of its input being closed, which is [wait] where none
+/// is given.
 Future<({List<String> answers, String folder})> _exchange(
   File program,
   List<String> arguments,
@@ -288,6 +292,7 @@ Future<({List<String> answers, String folder})> _exchange(
   required List<String> pictures,
   required Future<void> Function(String text) afterAnswer,
   required Duration wait,
+  Duration? endWait,
 }) async {
   final Directory work = Directory.systemTemp.createTempSync('record-');
   try {
@@ -338,7 +343,7 @@ Future<({List<String> answers, String folder})> _exchange(
           // The answers have ended, and the program may not have: it is ended as it is at the end
           // of a run, and what it complained of can still be on its way until then.
           await engine.stdin.close();
-          await _endsWithin(engine, wait);
+          await _endsWithin(engine, endWait ?? wait);
           await drained.timeout(wait, onTimeout: () {});
           throw RecordingFailure(
             '$who ended after ${answers.length} of ${lines.length} '
@@ -351,7 +356,7 @@ Future<({List<String> answers, String folder})> _exchange(
     } finally {
       await engine.stdin.close();
     }
-    final int code = await _endsWithin(engine, wait);
+    final int code = await _endsWithin(engine, endWait ?? wait);
     await replies.cancel();
     await drained;
     if (code != 0) {

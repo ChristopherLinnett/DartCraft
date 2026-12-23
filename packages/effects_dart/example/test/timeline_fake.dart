@@ -14,6 +14,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../test/support/engine_frames.dart';
 import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_refusals.dart' show recordedRefusal;
 import 'stand_in_engine.dart';
@@ -379,13 +380,9 @@ final class FakeComposition {
         _held,
         _change(_held, command, arguments),
         _stepNames[command] ?? command,
-        merge: switch (command == EngineCommandIds.layerTiming
-            ? arguments[LayerTimingKeys.merge]
-            : null) {
-          final String key => key,
-          // The engine takes a key that is no text and folds nothing by it, measured.
-          _ => null,
-        },
+        merge: command == EngineCommandIds.layerTiming
+            ? arguments[LayerTimingKeys.merge] as String?
+            : null,
       ),
     };
   }
@@ -456,9 +453,9 @@ final class FakeComposition {
   };
 
   /// Refuses [command] before anything of it is answered: as no part of what the stand-in stands
-  /// in for when it is none the timeline sends, holds a key the timeline never sends it with, or
-  /// lacks one it always does; and in the engine's words for a composition that is none. So no
-  /// command moves a layer of its state and then hears its own parameters were none.
+  /// in for when it is none the timeline sends, holds a key or a kind of value the timeline never
+  /// sends it with, or lacks a key it always does; and in the engine's words for a composition that
+  /// is none. So no command moves a layer of its state and then hears its own parameters were none.
   static void _screen(String command, SentParams arguments) {
     final _Sent? sent = _sent[command];
     if (sent == null) throw _unsent('the command `$command`');
@@ -499,6 +496,16 @@ final class FakeComposition {
     if (command == EngineCommandIds.layerTiming &&
         !arguments.keys.any(_times.contains)) {
       throw _unsent('a `layer.timing` that names no time');
+    }
+    // A timeline sends a `merge` as text and a place as an `int`, and nothing else: what the engine
+    // cannot read of either it refuses.
+    if (arguments[LayerTimingKeys.merge] case final Object merge
+        when merge is! String) {
+      throw _unsent('a `merge` given as $merge');
+    }
+    if (arguments[LayerArrangeKeys.index] case final Object index
+        when index is! int) {
+      throw _unsent('a place given as $index');
     }
   }
 
@@ -615,7 +622,7 @@ final class FakeComposition {
         },
   ];
 
-  double _frame(double seconds) => (seconds * frameRate).round() / frameRate;
+  double _frame(double seconds) => nearestFrame(seconds, frameRate: frameRate);
 
   _Answer _timing(_Held held, SentParams arguments) {
     double? seconds(Object? given) => (given as num?)?.toDouble();
@@ -689,9 +696,8 @@ final class FakeComposition {
       for (final FakeLayer layer in held.layers)
         if (!moved.contains(layer)) layer,
     ];
-    // The engine reads a place as a whole index, counted from the top of what its answer lists;
-    // an index written with a decimal point, and a `to` of no word it knows, are read as no
-    // place, which is the front, measured.
+    // The engine reads a place as a whole index, counted from the top of what its answer lists,
+    // and a `to` of no word it knows as no place, which is the front, measured.
     final int place = switch (arguments) {
       {LayerArrangeKeys.index: final int index} => index - 1,
       {LayerArrangeKeys.to: 'back'} => rest.length,
@@ -718,8 +724,10 @@ final class FakeComposition {
         '`timecode`',
       ),
     };
-    final double seconds = _frame(
-      time.toDouble().clamp(0, held.duration - 1 / held.frameRate).toDouble(),
+    final double seconds = playheadPutAt(
+      time.toDouble(),
+      frameRate: held.frameRate,
+      duration: held.duration,
     );
     return (
       said: <String, Object?>{'time': seconds},
