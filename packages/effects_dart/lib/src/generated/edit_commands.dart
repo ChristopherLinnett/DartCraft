@@ -602,31 +602,37 @@ final class EditCommands {
 
   /// Purge.
   ///
-  /// The engine describes its parameters as: {what?: all|memoryAndDisk|memory|disk|3d|image|snapshot}
+  /// The engine describes its parameters as: {what?: all|memoryAndDisk|memory|disk|3d|image|snapshot, wait?: bool (until deleted)}
   ///
   /// - [what]: The key `what`: what?: all|memoryAndDisk|memory|disk|3d|image|snapshot
+  /// - [wait]: The key `wait`: wait?: bool (until deleted)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The engine's reply.
   /// - Throws: Whatever the engine refuses the call with.
   Future<Object?> purge({
     Object? what,
+    bool? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.command(_engine, 'edit.purge', <String, Object?>{
     EditPurgeKeys.what: what,
+    EditPurgeKeys.wait: wait,
   }, extra: extra);
 
   /// Purge. The same step as a call of this command makes: the same keys as the call, written the same way, with no call made.
   ///
-  /// The engine describes its parameters as: {what?: all|memoryAndDisk|memory|disk|3d|image|snapshot}
+  /// The engine describes its parameters as: {what?: all|memoryAndDisk|memory|disk|3d|image|snapshot, wait?: bool (until deleted)}
   ///
   /// - [what]: The key `what`: what?: all|memoryAndDisk|memory|disk|3d|image|snapshot
+  /// - [wait]: The key `wait`: wait?: bool (until deleted)
   /// - [extra]: Keys the typed parameters do not cover, passed through as they are; the engine checks every key.
   /// - Returns: The step, to put in the list `run` or `engine.batch` takes.
   static RunStep purgeStep({
     Object? what,
+    bool? wait,
     Map<String, Object?> extra = const <String, Object?>{},
   }) => GeneratedCommandEntry.step('edit.purge', <String, Object?>{
     EditPurgeKeys.what: what,
+    EditPurgeKeys.wait: wait,
   }, extra: extra);
 
   /// Undo.

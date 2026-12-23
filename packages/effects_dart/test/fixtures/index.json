@@ -6,8 +6,8 @@
    "recipe": "facts",
    "line": 39,
    "bytes": 3554,
-   "crc32": 962393055,
-   "sha256": "5d9d421a7bb3ed1799f69d969065f7dce3c909fa27af741bab81f21cf5d04dbd"
+   "crc32": 2054725703,
+   "sha256": "53dc0d91b4fcea114d0143cfeeceed23ca359a8db6beac8bfeea6997a78d41ec"
   },
   {
    "file": "facts.fields.1.get_project.json",
@@ -38,8 +38,8 @@
    "recipe": "facts",
    "line": 45,
    "bytes": 3593,
-   "crc32": 3454096791,
-   "sha256": "67fa5ff8b7cc03f8ca1e9a9d845d8259dfe4922dfd09a8b4c0bcdf9e8a7651bf"
+   "crc32": 526841423,
+   "sha256": "0df9a6f67514b7fae9993e67b3497d215f708f4547d9d5d207740f0f02fe99fd"
   },
   {
    "file": "facts.playhead.2.get_project.json",
@@ -54,8 +54,8 @@
    "recipe": "facts",
    "line": 65,
    "bytes": 3595,
-   "crc32": 112203654,
-   "sha256": "3187d0e9925de4301c1caa01524a1a5b6fa34f31694c3d01411b2b5ab7065677"
+   "crc32": 9336900,
+   "sha256": "1298caf2b3ec8907f51a9f163a09f5116cd0742b95358899e18394e476a42a19"
   },
   {
    "file": "facts.time.go.6.get_project.json",
@@ -70,8 +70,8 @@
    "recipe": "facts",
    "line": 95,
    "bytes": 3595,
-   "crc32": 2774904234,
-   "sha256": "34c308d1455b878353a3608a5b6f8e16b1d2a9c2970979d389ee1beed4d6e950"
+   "crc32": 2740699752,
+   "sha256": "15e605bb866f44ca81349c94999778747acbbd2e5bae77938acdd2e289ed4235"
   },
   {
    "file": "facts.layer.select.6.get_project.json",
@@ -86,24 +86,24 @@
    "recipe": "facts",
    "line": 125,
    "bytes": 3615,
-   "crc32": 2981813297,
-   "sha256": "cb8a8a253c6eea90ba064649eb9c7778f988339c561cea93fffb3680574e56b4"
+   "crc32": 686078069,
+   "sha256": "103fb3b81a84edb16e1356232296c44de852aa8b9beb64edf4bdc1f9b94851de"
   },
   {
    "file": "facts.edit.deselectAll.5.get_state.json",
    "recipe": "facts",
    "line": 135,
    "bytes": 3593,
-   "crc32": 106545882,
-   "sha256": "697056e5834677e2e1cd09bed58d9979f7a3d79d9e24dab87789aa6f7adf7ca4"
+   "crc32": 2357192700,
+   "sha256": "3ed30e734f98cf9a4e61286b9ed659910e294a2971147e5dfa794f4a0d1f070b"
   },
   {
    "file": "facts.comp.activateRecent.5.get_state.json",
    "recipe": "facts",
    "line": 145,
    "bytes": 3529,
-   "crc32": 2618868534,
-   "sha256": "2bf3877284f327fb21b153dde225707ed962a04834524fb4cffa1169287f120f"
+   "crc32": 4245079873,
+   "sha256": "80ba1c61939b90f54c0832a8352b1934e6c3a6aa581ec0cd9769b6f53b1334dc"
   },
   {
    "file": "facts.replies.0.set_property.json",
@@ -142,8 +142,8 @@
    "recipe": "facts",
    "line": 206,
    "bytes": 3517,
-   "crc32": 1300546919,
-   "sha256": "3fd524180e05a1647d5d3afb15255ada26d38b58c4d81c24a379fb7671fc289d"
+   "crc32": 3504689861,
+   "sha256": "c8b3efb7b08fbde56819464d721120c12fbacc82851762bc9ea74831bf6e16e6"
   },
   {
    "file": "facts.ids_comp.1.get_project.json",
@@ -174,8 +174,8 @@
    "recipe": "facts",
    "line": 211,
    "bytes": 3508,
-   "crc32": 3663073171,
-   "sha256": "8629449b8abe9460dfd781ff2c63c41fad08c14a6bff011e4c6c1f5687580eeb"
+   "crc32": 2858548013,
+   "sha256": "768d91199897d52626be35fcfaa778eab1830d3dce28364df6b7524b214dd5b5"
   },
   {
    "file": "facts.ids_comp.6.get_project.json",
@@ -238,8 +238,8 @@
    "recipe": "facts",
    "line": 248,
    "bytes": 3452,
-   "crc32": 2470588970,
-   "sha256": "df0767afee2a47dceb373525fc4421e363818d951771ac093ec89b02faa7368e"
+   "crc32": 3393994961,
+   "sha256": "3863110efd75b79afe3f89c296860838b7caf323e3cb189fc5e5c10fbcb71af4"
   },
   {
    "file": "facts.reopen.8.get_project.json",
@@ -286,8 +286,8 @@
    "recipe": "facts2",
    "line": 39,
    "bytes": 3554,
-   "crc32": 962393055,
-   "sha256": "5d9d421a7bb3ed1799f69d969065f7dce3c909fa27af741bab81f21cf5d04dbd"
+   "crc32": 2054725703,
+   "sha256": "53dc0d91b4fcea114d0143cfeeceed23ca359a8db6beac8bfeea6997a78d41ec"
   },
   {
    "file": "facts2.ids_layer.1.get_project.json",
@@ -318,8 +318,8 @@
    "recipe": "facts2",
    "line": 44,
    "bytes": 3551,
-   "crc32": 3465848929,
-   "sha256": "c9ac44d9eb485844643c597a81568ea00c0c7be87d2d3304078c20e4993cfacc"
+   "crc32": 815392044,
+   "sha256": "bdccec32ac95dd215eaa8522cb9600b6291de036a0505fe1893f4b25b3f43240"
   },
   {
    "file": "facts2.ids_layer.6.get_project.json",
@@ -374,8 +374,8 @@
    "recipe": "facts2",
    "line": 65,
    "bytes": 3554,
-   "crc32": 763735652,
-   "sha256": "5958d48b689e75bf172f30b244e2d0f29cf729939e7d93726a45b4f147ab5c84"
+   "crc32": 1856110076,
+   "sha256": "eb3f92cc94edba7aead1076c5dd99c17c3a386c1d70093345a02e99fa9556ff6"
   },
   {
    "file": "facts2.ids_reuse.2.get_project.json",
@@ -406,8 +406,8 @@
    "recipe": "facts2",
    "line": 70,
    "bytes": 3551,
-   "crc32": 2797986727,
-   "sha256": "ff414c28aa334c82c1993f0218e7cfe29a27077f0595c9a92b52054e4885251c"
+   "crc32": 1489546986,
+   "sha256": "55c46933a6e588253bed507ef1ae26b859c24a835ab0be016acc45cb7684d756"
   },
   {
    "file": "facts2.ids_reuse.7.get_project.json",
@@ -438,8 +438,8 @@
    "recipe": "facts2",
    "line": 75,
    "bytes": 3554,
-   "crc32": 2379334646,
-   "sha256": "1c89874de0cd20cd11b0217a953b010a57d720c8854556c9ce48f438f5a2d2b4"
+   "crc32": 3472199790,
+   "sha256": "2c1810e59951f5d09b42a64ed2e4a8a8b6b7f691cb7700252783c862ac5c1145"
   },
   {
    "file": "facts2.ids_reuse.12.get_project.json",
@@ -494,8 +494,8 @@
    "recipe": "facts2",
    "line": 127,
    "bytes": 3667,
-   "crc32": 12874124,
-   "sha256": "b33fad4f65c8464c56e031a1c930a58d6d5bf4e1b00e5ac300ae5eeee41498d5"
+   "crc32": 1575005924,
+   "sha256": "d730b7777a5d47f61d3708db9458239546c102d9484b12ced8f4f752a83126a5"
   },
   {
    "file": "facts2.start.2.get_project.json",
@@ -534,8 +534,8 @@
    "recipe": "b2facts",
    "line": 56,
    "bytes": 11717,
-   "crc32": 1080958479,
-   "sha256": "77dcde4e2d9fb93ca21eb17d36d8988c177484f6a376699782e5d6cda8ad51bd"
+   "crc32": 3182668076,
+   "sha256": "0ae6380f2e7c79960b495e5bf79c497399b31b2dc0a499f1792d45dcaeb4cb56"
   },
   {
    "file": "b2facts.stale.0.get_property.json",
@@ -574,16 +574,16 @@
    "recipe": "jobline",
    "line": 41,
    "bytes": 7524,
-   "crc32": 2574662640,
-   "sha256": "8b9c287173f9b3f1ddc9a3bc0c376ea265124f44055a4f0cdd3b8a60cec6fb68"
+   "crc32": 1827239241,
+   "sha256": "3c23da50460f782dbc65c6173d38a25a7892602a2c57d8cee4078db9461d480a"
   },
   {
    "file": "jobline.line_last.2.batch.json",
    "recipe": "jobline",
    "line": 45,
-   "bytes": 7798,
-   "crc32": 3521418418,
-   "sha256": "2b85463bd82f209c236f7a16dccf8dc58504398efb8e839b954653bcf3eb8226"
+   "bytes": 7799,
+   "crc32": 3748803249,
+   "sha256": "35f100eaac23cfe626880bf4ffe9cc52173cf3415c2e7c7c2bc4fef71ee8c92c"
   },
   {
    "file": "progress.unknown.1.exec-jobs.list.json",
@@ -597,9 +597,9 @@
    "file": "progress.known.0.exec-jobs.list.json",
    "recipe": "progress",
    "line": 10,
-   "bytes": 326,
-   "crc32": 4193440882,
-   "sha256": "0cc8183de22157784f167ba1b8d8e48ab3baad39114cdf119613c4e808bf5961"
+   "bytes": 312,
+   "crc32": 4012657190,
+   "sha256": "2b6aa96738050e8b30c6e85e586521bc960e4e57aa4e890745bb62d15baed53c"
   },
   {
    "file": "facts2.ids_deleted.4.get_comp.json",
@@ -634,7 +634,7 @@
    "sha256": "6d4ba489048c5f6c2667cab4217150aa16e4c276a8855152d94d3dd5711ef023"
   }
  ],
- "engine": "c466af1130f08336da8545949154e0c1af0bbfb6",
+ "engine": "a9827ab7cd514ea118e6c209c739337e0542e087",
  "engine_about": "The commit of the EffectCraft engine every session and every single reply here was recorded from: the `pin` of the parent's API surface (`model/api-surface.json`). A test holds it to the surface of the parent at the pin, so a pin that brings another engine, whose replies may be named otherwise, fails the gate until every recipe has been run again with that engine's command line and this is written with its commit, which a move of the pin by `dart run craft_gate:update` does.",
  "sessions_about": "Each session is one run of the EffectCraft engine's own command line at the pinned CraftBridge, `effectcraft-cli mcp --empty`, on the host: `steps` is the recipe, the lines it was sent, one JSON-RPC message a line, and `replies` what it answered, line for line. Run the recipe again in a folder of its own with `effectcraft-cli mcp --empty --automation-read-root . --automation-write-root . < steps > replies`, each line with `<container>` written as that folder's path: the replies come out the same, with that path where they say `<container>`, but for what a task's timing changes in them. A line whose id is text is a `ping`, which changes nothing: `case: <name>` starts the lines one test replays, and `setup: <name>` the commands no controller sends. A command is sent through the tool `command_run`, whose answer is the JSON the bridge's `exec` gives. A line the engine refuses is listed under `refused`, and under `refusals` the kind and the sentence the SDKs refuse it with, as the parent's host command line (`craftbridge-effects-conformance --answers`, in the built parent) answered the session's commands sent to it as an app's `exec` sends them: that is what the stand-ins throw for the line, since the engine's command line answers a refusal in its own words alone. No reply is written or edited by hand, and a test that needs one the sessions lack builds it from one of theirs by a named change. The three `st35.*` sessions are run again with the engine's tasks in mind, which advance with time: the sender writes each line once the one before was answered, and waits 0.4 s after answering a line whose id is text before it sends the next, so a task started in one case has ended when the next case begins. A read sent right after a start finds the task running or already ended, as the engine's own thread has got on: so whether `st35.jobs` finds the import of `missing.png` running or ended at its line 24 is chance from one run to the next, the one reply that differs beyond the ids of the history's states and the tasks' `seconds`. Their working folder holds `tiny.png`, a 64 by 48 PNG of one colour, which `st35.jobs` imports by its path there beside `missing.png`, which is not there. Each picture the sender makes is a file of 128 MiB, whose end was never written: the engine reads a file whole before an import of it has ended, so the import of `tiny.png` is still running when the next line asks for the jobs, as it is not when the file ends with the picture.",
  "sessions": [
@@ -652,8 +652,8 @@
     "file": "ct.timeline.replies.jsonl",
     "lines": 572,
     "bytes": 892913,
-    "crc32": 2856947207,
-    "sha256": "352997c68cea5cb3ce809d7296375f3c7fc60b0012ecb72883cb940d17120961"
+    "crc32": 3023850344,
+    "sha256": "5e72c6e39acd79a3c92f090d0f6ff6a9d6c0ef6bbd6bdb715a1af5de50c71d63"
    },
    "refused": [
     255,
@@ -706,8 +706,8 @@
     "file": "ct.inspector.replies.jsonl",
     "lines": 990,
     "bytes": 1224716,
-    "crc32": 2178406613,
-    "sha256": "169ef2b70f8210edc4bd77842edd178dbbc6900df1c889506236e583cbb5c8d8"
+    "crc32": 430636656,
+    "sha256": "1dcfbc66a952cd7f3829001f8f2c0e12599da1114866674e77319b9a350cd144"
    },
    "refused": [
     539,
@@ -800,8 +800,8 @@
     "file": "gen3.inspector.replies.jsonl",
     "lines": 82,
     "bytes": 79612,
-    "crc32": 3262559576,
-    "sha256": "ec013cd2704a8e2026a43d2b8409fe18499148072d941577035ac3432311118f"
+    "crc32": 3866197272,
+    "sha256": "5600e5b099eb818819451138d343ac678f97cc2b3defa42b9f883954ce8c1e4b"
    },
    "refused": [
     59
@@ -830,8 +830,8 @@
     "file": "st35.history.replies.jsonl",
     "lines": 117,
     "bytes": 148244,
-    "crc32": 3477007734,
-    "sha256": "1217fa9529065e8b808d850e995b3d441c47dad62b9780f0fa808993e4a85ca0"
+    "crc32": 1805624985,
+    "sha256": "be55934813bc6ea9829aed4e8422eed5a3d0450679e81805788c5a4427bb9dc7"
    },
    "refused": [
     6,
@@ -884,8 +884,8 @@
     "file": "st35.time.replies.jsonl",
     "lines": 43,
     "bytes": 55754,
-    "crc32": 3924207051,
-    "sha256": "20a2f005f45425fef670f2b5c3b82454bbc55aebb55a93269bafd902340f3c1c"
+    "crc32": 522168514,
+    "sha256": "1c3dde0463f14fdb7c4cbb089faa76f9c783a18cb122113e2be6d347d4c970f5"
    }
   },
   {
@@ -901,9 +901,9 @@
    "replies": {
     "file": "st35.jobs.replies.jsonl",
     "lines": 32,
-    "bytes": 31603,
-    "crc32": 2986926182,
-    "sha256": "7bec6bdc66b6127d2057c909a6d9303e53c1293bd2531f30ee7b912f7280f684"
+    "bytes": 31217,
+    "crc32": 3811696936,
+    "sha256": "c406d27d5a9adc3fc5de525964cb660f415ad7c887ef999f68c105dcf28e198f"
    }
   },
   {
@@ -920,8 +920,8 @@
     "file": "st4.scene.replies.jsonl",
     "lines": 57,
     "bytes": 30661,
-    "crc32": 1096234728,
-    "sha256": "f615285f70c1867481d13cf948d5ac130717fb83f0270f3c6af1d67b6c42093e"
+    "crc32": 2562449178,
+    "sha256": "fefb32f6b562b8cd4b8acbde3062a51a931600810da493854e63d1e1d4d183e1"
    }
   },
   {
@@ -938,8 +938,8 @@
     "file": "ed.inspector.replies.jsonl",
     "lines": 370,
     "bytes": 516298,
-    "crc32": 1181213086,
-    "sha256": "b963e0a58399de0877cbe1e7f0c776ee32bfe84219a51d3dd1855a8b0880e18b"
+    "crc32": 1818134668,
+    "sha256": "b1281aa0809ba478aa6c7ebeba93ce56a4c757b27a0a1d792bc0cfd8b92a7ea5"
    },
    "refused": [
     114,

@@ -25,11 +25,10 @@ typedef DartType = ({String name, String? library});
 /// is written as.
 ///
 /// A number is a `num`, because the model has one word for two things the
-/// engine reads apart: a count, an index or an id it takes only as a whole
-/// number, written with no decimal point, and a time or a size it takes as a
-/// real one. So a call passes an `int` where the engine counts and a `double`
-/// where it measures, each sent as it is, and an `int` an app holds needs no
-/// conversion that would turn `2` into `2.0`. Both parent SDKs take a
+/// engine reads apart: a count or an index it takes only as a whole number,
+/// and a time or a position it takes as a real one. So a call passes an `int`
+/// where the engine counts and a `double` where it measures, each sent as it
+/// is, and an `int` an app holds needs no conversion. Both parent SDKs take a
 /// `Double`, the one number their languages have for both, and write a whole
 /// one without its decimal point where the request is written; how a
 /// `double` that holds a whole number is written is likewise the rule of

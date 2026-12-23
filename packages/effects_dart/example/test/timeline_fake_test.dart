@@ -618,6 +618,26 @@ void main() {
                   ),
                 ])
               (command, params, 'a layer named by the number $number'),
+          // No timeline sends a place that is no `int`, or a `merge` that is no text: what the engine
+          // cannot read of either it refuses, in words no session records.
+          for (final double index in <double>[2.0, 2.5])
+            (
+              EngineCommandIds.layerArrange,
+              SentParams(<String, Object?>{
+                LayerArrangeKeys.layers: byIds(<int>[4]),
+                LayerArrangeKeys.index: index,
+              }),
+              'a place given as $index',
+            ),
+          (
+            EngineCommandIds.layerTiming,
+            SentParams(<String, Object?>{
+              LayerTimingKeys.layers: byIds(<int>[4]),
+              LayerTimingKeys.delta: 1,
+              LayerTimingKeys.merge: true,
+            }),
+            'a `merge` given as true',
+          ),
         ]) {
       expect(
         () => fake.run(command, params),
@@ -640,8 +660,8 @@ void main() {
       ),
     );
     expect(await readsOf(fake), before);
-    // A place is read whole or not at all, and a `to` of no word the engine knows is none:
-    // measured to be answered made, the default taking the layer to the front, not refused.
+    // A `to` of no word the engine knows is no place: measured to be answered made, the default
+    // taking the layer to the front, not refused.
     void arrange(SentParams place) => fake.run(
       EngineCommandIds.layerArrange,
       SentParams(<String, Object?>{
@@ -650,15 +670,7 @@ void main() {
       }),
     );
     List<int> ids() => <int>[for (final FakeLayer one in fake.layers) one.id];
-    arrange(
-      SentParams(<String, Object?>{
-        LayerArrangeKeys.index: 2.0,
-        LayerArrangeKeys.to: 'front',
-      }),
-    );
-    expect(ids(), <int>[28, 4, 52]);
     arrange(SentParams(<String, Object?>{LayerArrangeKeys.to: 'middle'}));
-    // No word the engine knows is no place either, and the default stands.
     expect(ids(), <int>[28, 4, 52]);
     // A whole index is a place, counted from the top of what the engine lists.
     arrange(SentParams(<String, Object?>{LayerArrangeKeys.index: 2}));

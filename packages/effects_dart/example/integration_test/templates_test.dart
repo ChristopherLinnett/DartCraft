@@ -752,8 +752,8 @@ void main() {
     );
 
     boundedTest(
-      'a render over a file replaces it, and one asked to end leaves that '
-      'name empty or holding its finished file',
+      'a render over a file replaces it, and one asked to end leaves the '
+      'file as it was, or that name empty or holding its finished file',
       () async {
         final File replaced = File('${folders.out.path}/replaced.mp4')
           ..writeAsStringSync('the file before');
@@ -774,15 +774,16 @@ void main() {
           frames: cardFrames,
         );
 
-        final File removed = File('${folders.out.path}/removed.mp4')
+        final File standing = File('${folders.out.path}/standing.mp4')
           ..writeAsStringSync('the file before');
+        final Uint8List stood = standing.readAsBytesSync();
         final EngineJob asked = await renderCard(
           engine,
           template: folders.template,
           name: 'Sam',
           photo: red.path,
           output: <String, Object?>{
-            'output': removed.path,
+            'output': standing.path,
             'format': 'h264',
             'fps': 120,
           },
@@ -796,15 +797,16 @@ void main() {
           'the cancelled render\'s first report of work',
         );
         await answered(asked.cancel(), 'the cancellation');
-        // The render had reached that name — a frame was reported — so the planted file before it
-        // is one the render took over, and none of it may stand. What may stand there is what the
-        // helper holds, by the contract: none of the render, or the render whole; and whatever
-        // stands is read back through the engine, so a part of the render — or a file that was
-        // never one — fails by name.
+        // The engine writes over a file only once the whole render has finished, so an ask that
+        // meets the render on its way leaves the file before it. What else may stand there is what
+        // the helper holds, by the contract: none of the render, or the render whole; and whatever
+        // stands in the file's place is read back through the engine, so a part of the render
+        // fails by name.
         await expectEndedExport(
           out: folders.out,
-          name: 'removed.mp4',
+          name: 'standing.mp4',
           endedDone: await endsDone(asked.result),
+          stood: stood,
           movie: (
             engine: engine,
             width: 1080,
