@@ -17,6 +17,7 @@ import 'package:effects_dart_example/editor/preview/preview_pane.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../test/support/engine_frames.dart' show playheadPutAt;
 import '../../test/support/preview_rig.dart';
 import '../integration_test/support.dart' show boundaryHolding;
 import 'drawing.dart';
@@ -32,9 +33,12 @@ const double lastFrame = duration - 1 / frameRate;
 /// The playhead the bar stands at before anything moves it.
 const double start = 0;
 
-/// How far a time read back may be from the one put: the engine's playhead is a whole number of
-/// its own ticks, far finer than a frame.
+/// How far two times of one place may lie apart: the engine's playhead is a whole number of its own
+/// ticks, far finer than a frame.
 const double tick = 1e-3;
+
+/// The edge of the bar that says no place, at either end of it.
+const double barEdge = 8;
 
 void main() {
   late PreviewRig rig;
@@ -134,11 +138,41 @@ void main() {
   /// the same arithmetic the bar itself makes, its ends aside.
   double barSeconds(WidgetTester tester, double fraction) {
     final Rect strip = tester.getRect(find.byKey(const Key('preview-scrub')));
-    const double edge = 8;
     final double part =
-        ((strip.left + strip.width * fraction) - strip.left - edge) /
-        (strip.width - 2 * edge);
+        ((strip.left + strip.width * fraction) - strip.left - barEdge) /
+        (strip.width - 2 * barEdge);
     return part.clamp(0.0, 1.0) * duration;
+  }
+
+  /// The fraction of the bar's width a finger is at to put the playhead at [seconds]: what
+  /// [barSeconds] reads, the other way round.
+  double fractionAt(WidgetTester tester, double seconds) {
+    final double width = tester
+        .getSize(find.byKey(const Key('preview-scrub')))
+        .width;
+    return (barEdge + (width - 2 * barEdge) * seconds / duration) / width;
+  }
+
+  /// Where the playhead stands once the engine has taken the place of a finger at [fraction] of the
+  /// bar's width: on a frame, where that place lies between two.
+  double standsAt(WidgetTester tester, double fraction) => playheadPutAt(
+    barSeconds(tester, fraction),
+    frameRate: frameRate,
+    duration: duration,
+  );
+
+  /// The seconds of every frame asked of the preview after the first [asked] and before the
+  /// document's playhead is put at 3 s from beside the pane, which the pane asks for in turn:
+  /// whatever an edit's end asked for came before that.
+  Future<List<double>> asksUntilMoved(WidgetTester tester, int asked) async {
+    List<double> since() =>
+        rig.host.previewShows.skip(asked).map((show) => show.seconds).toList();
+    await tester.runAsync(() async {
+      await rig.document.engine.time.set_(time: 3);
+      await rig.document.refresh();
+    });
+    await drawUntil(tester, () => since().contains(3));
+    return since()..removeLast();
   }
 
   /// Plays from the bar, and waits until the play runs.
@@ -391,7 +425,7 @@ void main() {
     });
 
     testWidgets('a drag of the bar puts the playhead, and the frame shown last '
-        'is the place the finger left it, whichever way it went', (
+        'is the one it stands on, whichever way the finger went', (
       WidgetTester tester,
     ) async {
       final ProjectSession session = await openAndShow(tester);
@@ -407,7 +441,7 @@ void main() {
       ]);
       await finger.up();
       rig.drawing!.complete();
-      final double at = barSeconds(tester, 0.4);
+      final double at = standsAt(tester, 0.4);
       await drawUntil(tester, () => session.edits.value);
       await drawUntil(tester, () => rig.presented.length == rig.shows.length);
       expect(rig.presented.last, closeTo(at, tick));
@@ -417,22 +451,100 @@ void main() {
       expect(rig.shows.length - drawnBefore, lessThanOrEqualTo(3));
     });
 
+    testWidgets('a scrub whose last place falls between two frames ends on the '
+        'frame where the playhead stands', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      // Between the frames at 1.2 s and at 1.2333 s: the engine takes it, and puts the playhead on
+      // the nearer of them.
+      const double between = 1.21;
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[
+        0.3,
+        fractionAt(tester, between),
+      ]);
+      expect(
+        rig.host.previewShows.last.seconds,
+        closeTo(between, tick),
+        reason: 'the picture runs to where the finger is',
+      );
+      final int asked = rig.host.previewShows.length;
+      await finger.up();
+      await drawUntil(tester, () => session.edits.value);
+      expect(rig.playheadSeconds, closeTo(1.2, tick));
+      expect(
+        rig.host.previewShows.last.seconds,
+        closeTo(1.2, tick),
+        reason: 'the last ask is for the frame where the playhead stands',
+      );
+      await drawUntil(tester, () => (rig.presented.last - 1.2).abs() < tick);
+      expect(await asksUntilMoved(tester, asked), <Matcher>[
+        closeTo(1.2, tick),
+      ]);
+    });
+
+    testWidgets('a scrub whose last place is the frame where the playhead '
+        'stands asks for nothing more', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      const double frame = 1.2;
+      // No round reads the playhead while the finger is down: what the document holds as it lifts is
+      // where the playhead stood before, which is not to be taken for where it stands.
+      rig.round = Completer<void>();
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[
+        0.3,
+        fractionAt(tester, frame),
+      ]);
+      expect(rig.host.previewShows.last.seconds, closeTo(frame, tick));
+      final int asked = rig.host.previewShows.length;
+      await finger.up();
+      expect(rig.playheadSeconds, start);
+      rig.round!.complete();
+      rig.round = null;
+      await drawUntil(tester, () => session.edits.value);
+      expect(rig.playheadSeconds, closeTo(frame, tick));
+      expect(await asksUntilMoved(tester, asked), isEmpty);
+    });
+
+    testWidgets('a scrub that ends before its preview could be asked for a '
+        'place shows the frame where the playhead stands', (
+      WidgetTester tester,
+    ) async {
+      rig.creating = Completer<void>();
+      final ProjectSession session = await open(tester);
+      // The bar takes a finger once the composition's length is read, and the preview is being made.
+      await drawUntil(
+        tester,
+        () => find.text('0.00 s / 5.00 s').evaluate().isNotEmpty,
+      );
+      // The finger ends at the start, where the playhead stands, and has moved for the last time
+      // when the preview is there to be asked.
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[
+        0.3,
+        0,
+      ]);
+      rig.creating!.complete();
+      await drawUntil(tester, () => find.byType(Texture).evaluate().isNotEmpty);
+      expect(rig.host.previewShows, isEmpty);
+      await finger.up();
+      await drawUntil(tester, () => session.edits.value);
+      expect(await asksUntilMoved(tester, 0), <double>[start]);
+    });
+
     testWidgets(
       'a drag whose last write the engine refuses shows the place the '
       'playhead came to stand at, not the place the finger left',
       (WidgetTester tester) async {
         final ProjectSession session = await openAndShow(tester);
         // The finger coming down on the bar is a write the engine takes: the playhead
-        // stands at that place, and its frame was the last one asked.
+        // stands on the frame of that place, and the place itself was the last one asked.
         final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[
           0.3,
         ]);
-        final double stood = barSeconds(tester, 0.3);
+        final double passed = barSeconds(tester, 0.3);
+        final double stood = standsAt(tester, 0.3);
         await drawUntil(
           tester,
           () =>
               (rig.playheadSeconds - stood).abs() < tick &&
-              (rig.presented.last - stood).abs() < tick,
+              (rig.presented.last - passed).abs() < tick,
         );
         // The engine refuses the next write of the playhead, once, as an engine with no
         // room for what a write asks refuses it. The picture runs to where the finger
@@ -485,7 +597,7 @@ void main() {
         0.6,
       ]);
       await finger.cancel();
-      final double at = barSeconds(tester, 0.6);
+      final double at = standsAt(tester, 0.6);
       await drawUntil(tester, () => session.edits.value);
       await drawUntil(
         tester,
@@ -606,6 +718,7 @@ void main() {
       await drawUntil(tester, () => rig.playhead != null);
       // A frame of the play the clock is nowhere near, so only the pause's own answer says it.
       await tester.runAsync(() => rig.drew(2.5));
+      final int asked = rig.host.previewShows.length;
       rig.round = Completer<void>();
       await tester.tap(find.byKey(const Key('preview-play')));
       await drawUntil(tester, () => rig.asked.contains('stop'));
@@ -619,6 +732,33 @@ void main() {
         rig.document.playhead.value?.secondsOf(rig.comp),
         closeTo(2.5, tick),
       );
+      // The frame on the screen is the one the playhead stands on, so the pause asks for none. The
+      // rounds from here on are held back no more.
+      rig.round = null;
+      expect(await asksUntilMoved(tester, asked), isEmpty);
+    });
+
+    testWidgets('a pause the preview refuses asks for the frame where the '
+        'playhead stands, though the play was there already', (
+      WidgetTester tester,
+    ) async {
+      final ProjectSession session = await openAndShow(tester);
+      await play(tester);
+      await drawUntil(tester, () => rig.playheadSeconds > start);
+      // The preview may be drawing the play still, since it was not stopped: only a newer ask ends
+      // that.
+      rig.stopping = Completer<void>()
+        ..future.ignore()
+        ..completeError(
+          const InternalErrorException('no stop', message: 'no stop came'),
+        );
+      final int asked = rig.host.previewShows.length;
+      await tester.tap(find.byKey(const Key('preview-play')));
+      await drawUntil(tester, () => session.edits.value);
+      final double stood = rig.playheadSeconds;
+      expect(await asksUntilMoved(tester, asked), <Matcher>[
+        closeTo(stood, tick),
+      ]);
     });
 
     testWidgets('a pause pressed again before the bar is drawn anew asks '
@@ -732,7 +872,7 @@ void main() {
     /// `rig.commanding`, and puts another stage over the same project in place of the first. The
     /// layout keeps a standing pane through a switch of its own, so here it is the pane that goes
     /// and is put back. Answers the project, how many places the engine was sent before that last
-    /// one, and that last place.
+    /// one, and where the playhead stands once the engine has taken it.
     Future<(ProjectSession, int, double)> scrubLeftWithTheEngine(
       WidgetTester tester,
     ) async {
@@ -747,11 +887,11 @@ void main() {
       // command until the test lets it.
       await drawUntil(
         tester,
-        () => (rig.playheadSeconds - barSeconds(tester, 0.3)).abs() < tick,
+        () => (rig.playheadSeconds - standsAt(tester, 0.3)).abs() < tick,
       );
       rig.commanding = Completer<void>();
       final int armed = rig.commands[EngineCommandIds.timeSet] ?? 0;
-      final double lastPlace = barSeconds(tester, 0.4);
+      final double lastPlace = standsAt(tester, 0.4);
       await finger.moveTo(at(0.4));
       // The drag ends with its last place still with the engine: its end waits on that answer.
       await drawUntil(
@@ -812,6 +952,11 @@ void main() {
         closeTo(lastPlace, tick),
         reason: 'the document has read where the write put the playhead',
       );
+      // The pane that stands in its place shows the frame there, not the place the finger left.
+      await drawUntil(
+        tester,
+        () => (rig.presented.last - lastPlace).abs() < tick,
+      );
       expect(
         rig.commands[EngineCommandIds.timeSet],
         armed + 1,
@@ -862,7 +1007,7 @@ void main() {
       );
       rig.round!.complete();
       await drawUntil(tester, () => session.edits.value);
-      expect(rig.playheadSeconds, closeTo(firstEnd, tick));
+      expect(rig.playheadSeconds, closeTo(standsAt(tester, 0.4), tick));
     });
   });
 }
