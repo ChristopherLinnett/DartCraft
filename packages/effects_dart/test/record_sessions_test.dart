@@ -2,6 +2,7 @@
 // recipes of the single replies are sent to the engine's command line, replies are held to what a
 // recording is, and the fixtures are written only once every session and recipe was answered whole.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -215,6 +216,111 @@ File answersFile([String script = standInAnswers]) {
   )..writeAsStringSync(script);
   Process.runSync('chmod', <String>['+x', file.path]);
   return file;
+}
+
+/// An engine that has its first line and never answers it. It says so, and then runs on until the
+/// test lets go of it, or for some 20 seconds where nobody does, so what the recorder hears of it
+/// is decided neither by how late the machine starts it nor by an end of its own.
+final class UnansweringEngine {
+  /// An engine that ends its answers once it has the line, where [endsAnswers], and leaves them
+  /// open where not.
+  UnansweringEngine({required bool endsAnswers})
+    : program = engineFile(
+        '#!/bin/bash\n'
+        'trap \'echo $asked > "\$0.ended"; exit 3\' TERM\n'
+        'read -r line\n'
+        '${endsAnswers ? 'exec 1>&-\n' : ''}'
+        'echo "\$line" > "\$0.held"\n'
+        'n=0\n'
+        'while [ -e "\$0.held" ] && [ "\$n" -lt 200 ]; do\n'
+        '  n=\$((n + 1))\n'
+        '  sleep 0.1\n'
+        'done\n'
+        'echo by itself > "\$0.ended"\n',
+      ) {
+    addTearDown(_letGo);
+  }
+
+  /// What [end] answers of an engine that was asked to end while it ran.
+  static const String asked = 'asked to end';
+
+  /// The engine, as the recorder is handed it.
+  final File program;
+
+  /// The file it writes once it has its line, and runs on for as long as it is there.
+  File get _held => File('${program.path}.held');
+
+  /// Completes once it runs and has its line.
+  late final Future<void> hasItsLine = said(_held);
+
+  /// Lets go of it and answers how it ended: [asked], or by itself.
+  Future<String> end() {
+    _letGo();
+    return said(File('${program.path}.ended'));
+  }
+
+  void _letGo() {
+    if (_held.existsSync()) {
+      _held.deleteSync();
+    }
+  }
+}
+
+/// The line a stand-in writes into [file], once it has written it. It is waited for as long as the
+/// stand-in takes: only the end of the test, which removes the folder the file lies in, cuts the
+/// wait short.
+Future<String> said(File file) async {
+  while (file.parent.existsSync()) {
+    final String text = file.existsSync() ? file.readAsStringSync() : '';
+    if (text.endsWith('\n')) {
+      return text.trimRight();
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  return 'nothing before the test ended';
+}
+
+/// Runs [body] with its time in the test's hands: every limit it sets on a wait is up once [passed]
+/// completes, and not before, however long or short the limit is. A timer of no time is no limit but
+/// a later turn, as the start of a program takes one, and is left as it is.
+Future<T> timeIsUpOnce<T>(Future<void> passed, Future<T> Function() body) =>
+    runZoned(
+      body,
+      zoneSpecification: ZoneSpecification(
+        createTimer:
+            (
+              Zone _,
+              ZoneDelegate parent,
+              Zone zone,
+              Duration time,
+              void Function() due,
+            ) => time == Duration.zero
+            ? parent.createTimer(zone, time, due)
+            : _TimerOnce(passed, due),
+      ),
+    );
+
+/// A timer that is due once a future completes, and never by the clock.
+final class _TimerOnce implements Timer {
+  _TimerOnce(Future<void> passed, void Function() due) {
+    unawaited(
+      passed.then((_) {
+        if (isActive) {
+          isActive = false;
+          due();
+        }
+      }),
+    );
+  }
+
+  @override
+  bool isActive = true;
+
+  @override
+  int get tick => isActive ? 0 : 1;
+
+  @override
+  void cancel() => isActive = false;
 }
 
 /// The command [record_sessions.dart] is handed a move of the pin: the folder of a built parent
@@ -527,34 +633,12 @@ void main() {
     });
 
     test('ends, through its own handle, an engine whose answers ended and that did not', () async {
-      // The fixture holds itself open on a file the test lets go of in teardown, not on a
-      // fixed lifetime: whatever delay the machine brings, the recorder's own TERM is what
-      // ends it while the test runs, and the marker its trap leaves is what says so. The
-      // recorder waits for the end of the answers as long as it does for an answer, however
-      // late the fixture starts, and has no patience left with an engine that runs on after it.
-      final File engine = engineFile(
-        '#!/bin/bash\n'
-        'trap \'echo ended > "\$0.ended"; exit 3\' TERM\n'
-        'read -r line\n'
-        'exec 1>&-\n'
-        'touch "\$0.hold"\n'
-        'n=0\n'
-        'while [ -e "\$0.hold" ] && [ "\$n" -lt 200 ]; do\n'
-        '  n=\$((n + 1))\n'
-        '  sleep 0.1\n'
-        'done\n',
-      );
-      final File ended = File('${engine.path}.ended');
-      final File hold = File('${engine.path}.hold');
-      addTearDown(() {
-        // Let go of the fixture the recorder did not end, so it ends in its own time.
-        if (hold.existsSync()) {
-          hold.deleteSync();
-        }
-      });
+      final UnansweringEngine engine = UnansweringEngine(endsAnswers: true);
+      // The recorder waits for the end of the answers as long as it does for an answer, however
+      // late the engine starts, and has no patience left with one that runs on after it.
       await expectLater(
         () => replay(
-          engine,
+          engine.program,
           <String>[call(1), call(2)],
           pause: noPause,
           endWait: Duration.zero,
@@ -567,27 +651,26 @@ void main() {
           ),
         ),
       );
-      // The recorder has heard the end of the engine's complaints, which its end alone brings.
-      expect(ended.existsSync(), isTrue, reason: 'the engine was asked to end');
+      expect(await engine.end(), UnansweringEngine.asked);
     });
 
     test('fails, naming the line, when the engine says nothing in the time it is given, and ends '
         'it through its own handle', () async {
-      final File silent = File(p.join(engineFile().parent.path, 'silent'))
-        ..writeAsStringSync('#!/bin/bash\nread -r line\nread -r -t 4 line\n');
-      Process.runSync('chmod', <String>['+x', silent.path]);
+      final UnansweringEngine engine = UnansweringEngine(endsAnswers: false);
       await expectLater(
-        () => replay(silent, <String>[
-          call(1),
-        ], wait: const Duration(milliseconds: 700)),
+        () => timeIsUpOnce(
+          engine.hasItsLine,
+          () => replay(engine.program, <String>[call(1)]),
+        ),
         throwsA(
           isA<RecordingFailure>().having(
             (RecordingFailure failure) => failure.message,
             'message',
-            'the engine gave no answer in 0 s to line 1: ${call(1)}',
+            'the engine gave no answer in ${engineWait.inSeconds} s to line 1: ${call(1)}',
           ),
         ),
       );
+      expect(await engine.end(), UnansweringEngine.asked);
     });
 
     test('fails, naming the line, before the engine is started, when a line of the recipe is no JSON', () async {
@@ -1969,7 +2052,11 @@ void main() {
     test(
       'takes a list of names across one comma and records every name of it',
       () async {
-        final Directory fixtures = scratchFixtures();
+        // The command waits by the clock after the answer to a mark, and the recorded session has
+        // dozens of marks: their waits alone are half of the half minute a test is given, so the
+        // session named here is a short one.
+        final Directory fixtures = scratchFixtures(sessions: 1);
+        addSession(fixtures, ownSession, refused: <int>[4, 7]);
         final Map<String, Object?> listed = readIndex(fixtures);
         final Directory built = builtParent(
           standInEngine,
@@ -1980,16 +2067,16 @@ void main() {
           'run',
           'tool/record_sessions.dart',
           '--only',
-          'ct.timeline,scene',
+          'own,scene',
           built.path,
           fixtures.path,
         ]);
         expect(result.exitCode, 0, reason: '${result.stderr}');
-        expect(result.stdout, contains('recording session ct.timeline: '));
+        expect(result.stdout, contains('recording session own: '));
         expect(result.stdout, contains('recording recipe scene: '));
         // The one session nobody named is left as it was.
         final String left = repliesFileOf(
-          entryNamed(listed, 'sessions', 'ct.inspector'),
+          entryNamed(listed, 'sessions', 'ct.timeline'),
         );
         expect(filesIn(fixtures)[left], before[left]);
       },
