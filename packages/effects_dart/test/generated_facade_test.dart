@@ -5,7 +5,13 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:effects_dart/effects_dart.dart' show RunStep;
+import 'package:effects_dart/effects_dart.dart'
+    show
+        CameraDollyMode,
+        CameraOrbitMode,
+        CameraPanMode,
+        JsonRepresentable,
+        RunStep;
 import 'package:effects_dart/src/generated/engine_command_ids.dart';
 import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/generated/engine_tools.dart';
@@ -316,6 +322,48 @@ void main() {
       expect(FacadeCounts.pin, matches(RegExp(r'^[0-9a-f]{8,40}$')));
       expect(FacadeCounts.schemaVersion, 5);
     });
+  });
+
+  test('the facade names the three aliases the engine states of a camera '
+      'mode: each constant is the value of its word, and a value made from an '
+      'alias\'s text is not equal to it and is sent as written', () {
+    for (final (
+          String alias,
+          JsonRepresentable named,
+          JsonRepresentable word,
+          JsonRepresentable Function(String word) make,
+        )
+        in <
+          (
+            String,
+            JsonRepresentable,
+            JsonRepresentable,
+            JsonRepresentable Function(String),
+          )
+        >[
+          (
+            'toCameraTarget',
+            CameraDollyMode.toCameraTarget,
+            CameraDollyMode.toCameraPoi,
+            CameraDollyMode.new,
+          ),
+          (
+            'aroundCameraTarget',
+            CameraOrbitMode.aroundCameraTarget,
+            CameraOrbitMode.aroundCameraPoi,
+            CameraOrbitMode.new,
+          ),
+          (
+            'toCameraTarget',
+            CameraPanMode.toCameraTarget,
+            CameraPanMode.cameraPoi,
+            CameraPanMode.new,
+          ),
+        ]) {
+      expect(named, same(word));
+      expect(make(alias), isNot(named));
+      expect(make(alias).toJson(), alias);
+    }
   });
 
   group('every doc comment of the facade', () {

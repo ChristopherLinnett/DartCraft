@@ -218,6 +218,69 @@ void main() {
       expect(() => FacadeModel.fromJson(<Object?>[]), throwsA(isA<Refusal>()));
     });
 
+    test('reads the aliases of an enum\'s words in their order, each with the '
+        'word it stands for, and none where the model gives none', () {
+      final FacadeModel model = FacadeModel.fromJson(
+        modelJson(<Map<String, Object?>>[
+          namespaceJson(
+            'a',
+            enums: <Map<String, Object?>>[
+              enumJson(
+                'Mode',
+                'a.x',
+                'mode',
+                <String>['on', 'off'],
+                aliases: <(String, String)>[('stop', 'off'), ('go', 'on')],
+              ),
+              enumJson('How', 'a.x', 'how', <String>['up']),
+            ],
+          ),
+        ]),
+      );
+      final [EnumModel mode, EnumModel how] = model.namespaces.single.enums;
+      expect(
+        <(String, String)>[
+          for (final AliasModel alias in mode.aliases) (alias.name, alias.of),
+        ],
+        <(String, String)>[('stop', 'off'), ('go', 'on')],
+      );
+      expect(how.aliases, isEmpty);
+    });
+
+    test('refuses aliases of a shape it cannot rely on, naming where', () {
+      Map<String, Object?> withAliases(Object? aliases) =>
+          modelJson(<Map<String, Object?>>[
+            namespaceJson(
+              'a',
+              enums: <Map<String, Object?>>[
+                <String, Object?>{
+                  ...enumJson('Mode', 'a.x', 'mode', <String>['on']),
+                  'aliases': aliases,
+                },
+              ],
+            ),
+          ]);
+      const String where = 'the facade model: `namespaces`[0]: `enums`[0]';
+      expect(refusal(withAliases(null)), '$where: `aliases` is not a list');
+      expect(
+        refusal(
+          withAliases(<Object?>[
+            <String, Object?>{'name': 'go', 'of': 'on'},
+            <String, Object?>{'name': 'run'},
+          ]),
+        ),
+        '$where: `aliases`[1]: `of` is not text',
+      );
+      expect(
+        refusal(
+          withAliases(<Object?>[
+            <String, Object?>{'name': 7, 'of': 'on'},
+          ]),
+        ),
+        '$where: `aliases`[0]: `name` is not text',
+      );
+    });
+
     test('reads the method table: each method\'s name, its keys in their '
         'order with their sentences, and its two marks', () {
       final FacadeModel model = FacadeModel.fromJson(
