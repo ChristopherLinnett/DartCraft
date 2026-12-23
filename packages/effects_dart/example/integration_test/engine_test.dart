@@ -160,7 +160,7 @@ void main() {
       // answered.
       final Map<String, Object?> properties = await answered(
         engine.props(
-          layer: ItemReference.id(
+          layer: ItemReference.number(
             valueIn<int>(valueIn<Object>(answers.last, 'result'), 'layer'),
           ),
           flat: true,
@@ -206,8 +206,8 @@ void main() {
         ),
         'layer',
       );
-      final ItemReference compReference = ItemReference.id(comp);
-      final ItemReference mattedReference = ItemReference.id(matted);
+      final ItemReference compReference = ItemReference.number(comp);
+      final ItemReference mattedReference = ItemReference.number(matted);
       // The effect holds a layer reference, which names no layer until it is
       // pointed at one.
       await answered(
@@ -230,7 +230,7 @@ void main() {
 
       await answered(
         engine.prop.set_(
-          layer: ItemReference.id(matted),
+          layer: ItemReference.number(matted),
           path: matteLayer,
           value: source,
         ),
@@ -240,7 +240,7 @@ void main() {
 
       await answered(
         engine.prop.set_(
-          layer: ItemReference.id(matted),
+          layer: ItemReference.number(matted),
           path: matteLayer,
           value: jsonNull,
         ),
@@ -257,7 +257,7 @@ void main() {
       await expectLater(
         answered(
           engine.prop.set_(
-            layer: ItemReference.id(matted),
+            layer: ItemReference.number(matted),
             path: 'transform/opacity',
             value: jsonNull,
           ),
@@ -359,7 +359,7 @@ void main() {
 
       // What the engine itself answers of the composition, asked directly.
       final Object? own = await answered(
-        document.engine.comp.info(comp: ItemReference.id(comp)),
+        document.engine.comp.info(comp: ItemReference.number(comp)),
         'the composition info',
       );
       expect(
@@ -452,7 +452,7 @@ void main() {
 
         // Each against what the engine answers when asked directly.
         final Object? own = await answered(
-          engine.comp.info(comp: ItemReference.id(comp)),
+          engine.comp.info(comp: ItemReference.number(comp)),
           'the composition info',
         );
         expect(composition.settings.value!.width, valueIn<int>(own, 'width'));
@@ -477,7 +477,7 @@ void main() {
           contains('transform'),
         );
         final Map<String, Object?> before = await answered(
-          engine.get(path: opacity, layer: ItemReference.id(layer)),
+          engine.get(path: opacity, layer: ItemReference.number(layer)),
           'the property read',
         );
         expect(property.value!.value, before['value']);
@@ -497,14 +497,14 @@ void main() {
           answered(
             engine.set(
               path: opacity,
-              layer: ItemReference.id(layer),
+              layer: ItemReference.number(layer),
               value: 37,
             ),
             'the value set',
           ).then((_) => null),
         ]);
         final Map<String, Object?> after = await answered(
-          engine.get(path: opacity, layer: ItemReference.id(layer)),
+          engine.get(path: opacity, layer: ItemReference.number(layer)),
           'the property read',
         );
         expect(after['value'], isNot(before['value']));
@@ -1015,7 +1015,7 @@ void main() {
       );
       final Map<String, Object?> info =
           (await answered(
-                engine.comp.info(comp: ItemReference.id(comp)),
+                engine.comp.info(comp: ItemReference.number(comp)),
                 'the composition info',
               ))!
               as Map<String, Object?>;

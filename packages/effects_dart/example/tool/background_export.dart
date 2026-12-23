@@ -145,7 +145,7 @@ Future<void> start() async {
   );
   final _Foreground foreground = _Foreground();
   WidgetsBinding.instance.addObserver(foreground);
-  final ItemReference comp = ItemReference.id(
+  final ItemReference comp = ItemReference.number(
     ((await document.engine.comp.new_(
               name: 'Export',
               width: 1920,
@@ -169,7 +169,7 @@ Future<void> start() async {
   for (int layer = 1; layer <= blurredLayers; layer++) {
     await document.engine.effect.apply(
       effect: const ItemReference.name('Gaussian Blur'),
-      layers: ItemReference.index(layer),
+      layers: ItemReference.place(layer),
     );
   }
   if (flavor == finishFlavor) {

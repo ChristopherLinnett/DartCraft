@@ -3,12 +3,13 @@
 ## 0.18.0
 
 - Built against CraftBridge `bfa111171ca3`, moved from `339724981905`. The API surface changed: 23 added, 0 removed, 12 changed, 0 breaking.
+- `ItemReference` is generated from the facade model's forms of reference, the four both SDKs have, each a constructor of its name whose documentation says how each kind of item reads it: `number`, an id written as a number, which a layer, a tracker, an effect and a mask read as a place where no item has that id; `place`, written `#` and the place; `name`; and `id`, written `@` and the id, which a layer, an effect and a mask read as that id alone and refuse where it names nothing, and a composition and a tracker read as a name. `ItemReference.id` is now that id-only form: a call that passed `ItemReference.id(n)` passes `ItemReference.number(n)`, which sends what it sent before, and one that passed `ItemReference.index(n)` passes `ItemReference.place(n)`.
 - `InspectorController.setValue`, `beginValue`, `moveKeyframe`, `beginKeyframeMove`, `reorderEffect` and `removeEffect`, and `TimelineController.reorder`, name their composition through the `comp` the facade now types for `prop.set`, `keys.set`, `effect.reorder`, `effect.remove` and `layer.arrange`, and send what they sent before.
 
 ## 0.17.0
 
 - Built against CraftBridge `339724981905`, moved from `7a83ac3e56cd`. The API surface changed: 0 added, 0 removed, 328 changed, 324 breaking; the next release is a major version.
-- A key the engine resolves as a layer or a composition is typed as a reference, as the facade model now types it: 322 keys of 307 commands, `layer` and `comp` an `ItemReference` and `layers` a `List<ItemReference>` (and alike `camera` of `camera.linkFocusToLayer` and `camera.setFocusToLayer`, `item` of `footage.overlayEdit` and `footage.rippleInsertEdit`, and `items` of `project.setComment` and `project.setLabel`), in each call and its step, where each took an `Object`. A call that passed an id passes `ItemReference.id(id)`, and one that passed a list of ids a list of those, which sends the same JSON. The controllers take their layers and compositions by id as before.
+- A key the engine resolves as a layer or a composition is typed as a reference, as the facade model now types it: 322 keys of 307 commands, `layer` and `comp` an `ItemReference` and `layers` a `List<ItemReference>` (and alike `camera` of `camera.linkFocusToLayer` and `camera.setFocusToLayer`, `item` of `footage.overlayEdit` and `footage.rippleInsertEdit`, and `items` of `project.setComment` and `project.setLabel`), in each call and its step, where each took an `Object`. A call that passed an id passes `ItemReference.number(id)`, and one that passed a list of ids a list of those, which sends the same JSON. The controllers take their layers and compositions by id as before.
 
 ## 0.16.0
 

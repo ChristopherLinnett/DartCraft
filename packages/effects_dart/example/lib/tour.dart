@@ -17,7 +17,7 @@ Future<void> tour(EffectsEngine engine, void Function(String line) say) async {
   // Each of these two commands answers the id of what it made, and a reference
   // by that id is how to name it from then on. A name is not: the engine gives
   // a new layer another name when the one asked for is taken.
-  final ItemReference comp = ItemReference.id(
+  final ItemReference comp = ItemReference.number(
     valueIn<int>(
       await engine.comp.new_(
         name: 'Title card',
@@ -28,7 +28,7 @@ Future<void> tour(EffectsEngine engine, void Function(String line) say) async {
       'comp',
     ),
   );
-  final ItemReference layer = ItemReference.id(
+  final ItemReference layer = ItemReference.number(
     valueIn<int>(
       await engine.layer.newSolid(
         name: 'Backdrop',
@@ -75,7 +75,7 @@ Future<void> tour(EffectsEngine engine, void Function(String line) say) async {
 
   // What the engine refuses reaches the caller as the exception of its kind.
   try {
-    await engine.layer.addMask(layer: const ItemReference.id(absentLayer));
+    await engine.layer.addMask(layer: const ItemReference.number(absentLayer));
   } on NotFoundException catch (refusal) {
     say('make the layer first: ${refusal.message}');
   }

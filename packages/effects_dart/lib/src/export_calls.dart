@@ -8,7 +8,7 @@ import 'effects_engine.dart';
 import 'engine_job.dart';
 import 'generated/engine_methods.dart';
 import 'generated/render_queue_commands.dart' show RenderQueueAddFormat;
-import 'item_reference.dart';
+import 'generated/item_reference.dart';
 import 'request_fields.dart';
 
 /// The export of an engine: a composition to a movie or to still images, as a job.

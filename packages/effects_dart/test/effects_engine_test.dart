@@ -61,11 +61,12 @@ final Map<String, Future<Object?> Function(EffectsEngine)> everyCall =
     <String, Future<Object?> Function(EffectsEngine)>{
       'exec': (EffectsEngine e) => e.exec('a.command'),
       'run': (EffectsEngine e) => e.run(const <RunStep>[RunStep('a')]),
-      'props': (EffectsEngine e) => e.props(layer: const ItemReference.id(1)),
+      'props': (EffectsEngine e) =>
+          e.props(layer: const ItemReference.number(1)),
       'get': (EffectsEngine e) =>
-          e.get(path: 'p', layer: const ItemReference.id(1)),
+          e.get(path: 'p', layer: const ItemReference.number(1)),
       'set': (EffectsEngine e) =>
-          e.set(path: 'p', layer: const ItemReference.id(1)),
+          e.set(path: 'p', layer: const ItemReference.number(1)),
       'timings': (EffectsEngine e) => e.timings(),
       'replay': (EffectsEngine e) => e.replay('s'),
       'request': (EffectsEngine e) => e.request('a.method'),
@@ -194,7 +195,7 @@ void main() {
         'a.command',
         params: <String, Object?>{
           'pos': const Vec2(1.5, 2),
-          'layer': const ItemReference.id(3),
+          'layer': const ItemReference.number(3),
         },
       );
       expect(
@@ -304,7 +305,7 @@ void main() {
     test('an object with a key that is not text is not an object', () async {
       await expectBadReply(
         (EffectsEngine engine) =>
-            engine.props(layer: const ItemReference.id(1)),
+            engine.props(layer: const ItemReference.number(1)),
         <Object?, Object?>{1: 2},
         '`props`: the engine replied with an object whose keys are not all '
         'text where an object was expected',
@@ -322,7 +323,7 @@ void main() {
         ]) {
           final (EffectsEngine engine, _) = engineAnswering(reply);
           expect(
-            await engine.get(path: 'p', layer: const ItemReference.id(1)),
+            await engine.get(path: 'p', layer: const ItemReference.number(1)),
             reply,
           );
         }
@@ -341,7 +342,7 @@ void main() {
           engineAnswering(<String, Object?>{'properties': <Object?>[]});
       await engine.props(
         layer: const ItemReference.name('Title'),
-        comp: const ItemReference.id(2),
+        comp: const ItemReference.number(2),
         flat: true,
         time: 1.5,
         depth: 2,
@@ -361,14 +362,14 @@ void main() {
     test('leaves out every key it is not given', () async {
       final (EffectsEngine engine, RecordingTransport transport) =
           engineAnswering(<String, Object?>{});
-      await engine.props(layer: ItemReference.index(1));
+      await engine.props(layer: ItemReference.place(1));
       expectSent(transport, ('props', <String, Object?>{'layer': '#1'}));
     });
 
     test('sends a flat of false, which the caller named', () async {
       final (EffectsEngine engine, RecordingTransport transport) =
           engineAnswering(<String, Object?>{});
-      await engine.props(layer: const ItemReference.id(1), flat: false);
+      await engine.props(layer: const ItemReference.number(1), flat: false);
       expectSent(transport, (
         'props',
         <String, Object?>{'layer': 1, 'flat': false},
@@ -377,8 +378,10 @@ void main() {
 
     test('refuses a time that is not a number, naming it', () async {
       await expectRefused(
-        (EffectsEngine engine) =>
-            engine.props(layer: const ItemReference.id(1), time: double.nan),
+        (EffectsEngine engine) => engine.props(
+          layer: const ItemReference.number(1),
+          time: double.nan,
+        ),
         'time is not JSON: NaN',
       );
     });
@@ -386,7 +389,7 @@ void main() {
     test('refuses an id no double holds, naming the layer', () async {
       await expectRefused(
         (EffectsEngine engine) =>
-            engine.props(layer: const ItemReference.id(9007199254740993)),
+            engine.props(layer: const ItemReference.number(9007199254740993)),
         'layer is not JSON: no double holds 9007199254740993 exactly',
       );
     });
@@ -394,7 +397,7 @@ void main() {
     test('a reply that is not an object is an internal failure', () async {
       await expectBadReply(
         (EffectsEngine engine) =>
-            engine.props(layer: const ItemReference.id(1)),
+            engine.props(layer: const ItemReference.number(1)),
         <Object?>[],
         '`props`: the engine replied with a list where an object was expected',
       );
@@ -408,7 +411,7 @@ void main() {
       final Map<String, Object?> reply = await engine.get(
         path: 'transform/opacity',
         layer: const ItemReference.name('Title'),
-        comp: const ItemReference.id(4),
+        comp: const ItemReference.number(4),
         time: 0.25,
       );
       expect(reply, <String, Object?>{'value': 1});
@@ -426,7 +429,7 @@ void main() {
     test('leaves out the comp and the time it is not given', () async {
       final (EffectsEngine engine, RecordingTransport transport) =
           engineAnswering(<String, Object?>{});
-      await engine.get(path: 'p', layer: const ItemReference.id(1));
+      await engine.get(path: 'p', layer: const ItemReference.number(1));
       expectSent(transport, (
         'get',
         <String, Object?>{'layer': 1, 'path': 'p'},
@@ -436,7 +439,7 @@ void main() {
     test('a reply that is not an object is an internal failure', () async {
       await expectBadReply(
         (EffectsEngine engine) =>
-            engine.get(path: 'p', layer: const ItemReference.id(1)),
+            engine.get(path: 'p', layer: const ItemReference.number(1)),
         'text',
         '`get`: the engine replied with text where an object was expected',
       );
@@ -450,7 +453,7 @@ void main() {
       await engine.set(
         path: 'transform/position',
         layer: const ItemReference.name('Title'),
-        comp: const ItemReference.id(4),
+        comp: const ItemReference.number(4),
         value: const Vec2(1, 2),
         expression: 'time*90',
         time: 2,
@@ -473,7 +476,11 @@ void main() {
       () async {
         final (EffectsEngine engine, RecordingTransport transport) =
             engineAnswering(<String, Object?>{});
-        await engine.set(path: 'p', layer: const ItemReference.id(1), value: 0);
+        await engine.set(
+          path: 'p',
+          layer: const ItemReference.number(1),
+          value: 0,
+        );
         expectSent(transport, (
           'set',
           <String, Object?>{'layer': 1, 'path': 'p', 'value': 0},
@@ -481,7 +488,7 @@ void main() {
         transport.requests.clear();
         await engine.set(
           path: 'p',
-          layer: const ItemReference.id(1),
+          layer: const ItemReference.number(1),
           expression: 'e',
         );
         expectSent(transport, (
@@ -495,7 +502,7 @@ void main() {
       await expectRefused(
         (EffectsEngine engine) => engine.set(
           path: 'p',
-          layer: const ItemReference.id(1),
+          layer: const ItemReference.number(1),
           value: <String, Object?>{'a': Object()},
         ),
         'value.a is not JSON: Object',
@@ -505,7 +512,7 @@ void main() {
     test('a reply that is not an object is an internal failure', () async {
       await expectBadReply(
         (EffectsEngine engine) =>
-            engine.set(path: 'p', layer: const ItemReference.id(1)),
+            engine.set(path: 'p', layer: const ItemReference.number(1)),
         null,
         '`set`: the engine replied with null where an object was expected',
       );
@@ -903,7 +910,7 @@ void main() {
     test('sends the composition, the file and the format\'s word', () async {
       final StandInJob job = await started(
         (EffectsEngine e) => e.export(
-          comp: const ItemReference.id(3),
+          comp: const ItemReference.number(3),
           output: '/c/out.mp4',
           format: RenderQueueAddFormat.h264,
         ),

@@ -291,7 +291,7 @@ void main() {
     await session.step(
       'Main opened',
       () => answered(
-        engine.comp.open(comp: ItemReference.id(main)),
+        engine.comp.open(comp: ItemReference.number(main)),
         'the opened composition',
       ),
     );
@@ -299,7 +299,7 @@ void main() {
       'Inner nested in Main',
       'layer',
       () => answered(
-        engine.layer.addItem(item: ItemReference.id(inner)),
+        engine.layer.addItem(item: ItemReference.number(inner)),
         'the made layer',
       ),
     );
@@ -313,7 +313,7 @@ void main() {
       'Front parented to the null',
       () => answered(
         engine.layer.setParent(
-          layers: <ItemReference>[ItemReference.id(front)],
+          layers: <ItemReference>[ItemReference.number(front)],
           parent: handle,
         ),
         'the parent set',
@@ -322,7 +322,10 @@ void main() {
     await session.step(
       'Back renamed',
       () => answered(
-        engine.layer.rename(layer: ItemReference.id(back), name: 'Backdrop'),
+        engine.layer.rename(
+          layer: ItemReference.number(back),
+          name: 'Backdrop',
+        ),
         'the renamed layer',
       ),
     );
@@ -331,8 +334,8 @@ void main() {
       () => answered(
         engine.layer.select(
           layers: <ItemReference>[
-            ItemReference.id(back),
-            ItemReference.id(front),
+            ItemReference.number(back),
+            ItemReference.number(front),
           ],
         ),
         'the selection',
@@ -682,7 +685,7 @@ void main() {
       await session.step(
         'the title made to say "$words"',
         () => answered(
-          engine.layer.setText(layer: ItemReference.id(title), text: words),
+          engine.layer.setText(layer: ItemReference.number(title), text: words),
           'the text set',
         ),
       );
@@ -696,7 +699,7 @@ void main() {
       'the caption made to say something else',
       () => answered(
         engine.layer.setText(
-          layer: ItemReference.id(caption),
+          layer: ItemReference.number(caption),
           text: 'Every slice',
         ),
         'the text set',

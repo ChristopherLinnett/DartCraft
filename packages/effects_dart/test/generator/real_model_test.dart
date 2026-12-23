@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:craft_gate/craft_gate.dart';
 import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/generated/engine_tools.dart';
@@ -16,6 +18,7 @@ import '../../tool/generate.dart' show facadeModelFile, surfaceFile;
 import '../../tool/generator/dart_words.dart';
 import '../../tool/generator/docs.dart';
 import '../../tool/generator/emit.dart' show keysFile;
+import '../../tool/generator/key_types.dart' show referenceFile, referenceType;
 import '../../tool/generator/model.dart';
 import '../../tool/generator/plan.dart' show keysClassOf;
 import '../support/doc_checks.dart';
@@ -92,6 +95,23 @@ Map<String, String> filesIn(Directory folder) => <String, String>{
     if (entity is File)
       p.relative(entity.path, from: folder.path): entity.readAsStringSync(),
 };
+
+/// The names of the constructors the class [name] of the Dart [source] declares, in their order.
+List<String> constructorsOf(String source, String name) => <String>[
+  for (final ClassMember member
+      in parseString(content: source).unit.declarations
+          .whereType<ClassDeclaration>()
+          .singleWhere(
+            (ClassDeclaration each) => each.namePart.typeName.lexeme == name,
+          )
+          .body
+          .members)
+    if (member is ConstructorDeclaration) ?member.name?.lexeme,
+];
+
+/// The module of the parent's Swift SDK that declares its own item reference, in the built parent.
+const String swiftEffectsModule =
+    '$builtParentSwiftPackage/Sources/CraftBridgeEffects';
 
 /// Writes [json] as the file [name] of the stand-in parent [parent].
 void writeModelFile(Directory parent, String name, Object? json) =>
@@ -335,6 +355,64 @@ void main() {
       );
     }, skip: runWithoutParent());
 
+    test(
+      'the item reference is the model\'s and the Swift SDK\'s: a '
+      'constructor for each form of the model, in its order, named as the '
+      'form, and the cases of the SDK\'s own reference are those forms',
+      () async {
+        final Directory parent = builtParent();
+        final List<String> forms = <String>[
+          for (final ReferenceFormModel form in FacadeModel.fromJson(
+            jsonDecode(
+              File(p.join(parent.path, facadeModelFile)).readAsStringSync(),
+            ),
+          ).referenceForms)
+            form.form,
+        ];
+        expect(
+          constructorsOf(
+            File(
+              p.join(
+                repositoryRoot.path,
+                'lib',
+                'src',
+                'generated',
+                referenceFile,
+              ),
+            ).readAsStringSync(),
+            referenceType,
+          ),
+          forms,
+        );
+        final Directory scratch = Directory.systemTemp.createTempSync(
+          'reference-cases-',
+        );
+        addTearDown(() => scratch.deleteSync(recursive: true));
+        final (
+          files: List<List<SwiftSymbol>>? declared,
+          :String? problem,
+        ) = await symbolsDeclaredIn(SystemShell(), <File>[
+          for (final FileSystemEntity entity in Directory(
+            p.join(parent.path, swiftEffectsModule),
+          ).listSync(recursive: true))
+            if (entity is File && p.extension(entity.path) == '.swift') entity,
+        ], scratch);
+        expect(problem, isNull);
+        // The language server names a case that carries a value with its label after it, as Swift writes
+        // a compound name (`number(_:)`), so a form is the name before it. The SDK orders its
+        // cases its own way.
+        expect(<String>[
+          for (final List<SwiftSymbol> file in declared!)
+            for (final SwiftSymbol symbol in file)
+              if (symbol.name == referenceType && symbol.isType)
+                for (final SwiftSymbol each in symbol.children)
+                  if (each.kind == SwiftSymbol.enumCaseKind)
+                    each.name.split('(').first,
+        ], unorderedEquals(forms));
+      },
+      skip: runWithoutParent(),
+    );
+
     test('escapes every doc sentence of the model, and every tool\'s, so that '
         'no reference is made and a reader is shown the engine\'s words', () {
       final Directory parent = builtParent();
@@ -370,6 +448,10 @@ void main() {
         ],
         for (final TableMethodModel method in model.table)
           for (final TableKeyModel key in method.keys) key.doc,
+        for (final ReferenceFormModel form in model.referenceForms) ...<String>[
+          form.doc,
+          for (final WritingModel writing in form.writings) writing.text,
+        ],
       ];
       // Every command has two sentences of its own at the least.
       expect(sentences.length, greaterThan(model.methodCount * 2));

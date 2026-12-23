@@ -168,7 +168,7 @@ void main() {
   Future<FrameData> frameOf(EffectsDocument document, int comp) async =>
       await answered(
         document.engine.frameBytes(
-          comp: ItemReference.id(comp),
+          comp: ItemReference.number(comp),
           time: 1,
           maxSide: 320,
         ),
@@ -420,7 +420,7 @@ void main() {
           expect(stored, isA<num>(), reason: '$name holds no item');
           final Object? item = await answered(
             document.engine.item.metadata(
-              item: ItemReference.id((stored! as num).toInt()),
+              item: ItemReference.number((stored! as num).toInt()),
             ),
             'the item the engine made of the project\'s copy',
           );
@@ -567,7 +567,7 @@ void main() {
         anyOf(isNull, 'Its own'),
       );
       Future<List<Object?>> namesOf(int comp) async => switch (await answered(
-        document.engine.comp.info(comp: ItemReference.id(comp)),
+        document.engine.comp.info(comp: ItemReference.number(comp)),
         'the layers of composition $comp',
       )) {
         {'layers': final List<Object?> layers} => <Object?>[
@@ -874,7 +874,7 @@ void main() {
         tester,
         document,
         document.engine.project.delete(
-          items: <ItemReference>[ItemReference.id(comp)],
+          items: <ItemReference>[ItemReference.number(comp)],
         ),
         'the deletion of the instance\'s composition',
       );

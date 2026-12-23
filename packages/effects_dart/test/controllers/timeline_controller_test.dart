@@ -142,12 +142,12 @@ Future<void> expectDragSent(
   await expectMadeBy(sent, (EffectsEngine engine, _) async {
     for (final double amount in amounts) {
       await engine.layer.timing(
-        layers: layers.map(ItemReference.id).toList(),
+        layers: layers.map(ItemReference.number).toList(),
         delta: dragged == Dragged.layers ? amount : null,
         inDelta: dragged == Dragged.inPoint ? amount : null,
         outDelta: dragged == Dragged.outPoint ? amount : null,
         merge: undoStep,
-        comp: ItemReference.id(main_),
+        comp: ItemReference.number(main_),
       );
     }
   });
@@ -168,9 +168,12 @@ void main() {
       ]);
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.layer.timing(
-          layers: <ItemReference>[ItemReference.id(a), ItemReference.id(b)],
+          layers: <ItemReference>[
+            ItemReference.number(a),
+            ItemReference.number(b),
+          ],
           delta: 1.5,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await rig.undoRestores(before);
@@ -276,9 +279,9 @@ void main() {
       expect(order(rig.layers.value), <int>[b, a, c]);
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.layer.arrange(
-          layers: <ItemReference>[ItemReference.id(c)],
+          layers: <ItemReference>[ItemReference.number(c)],
           to: LayerArrangeTo.back,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await rig.undoRestores(before);

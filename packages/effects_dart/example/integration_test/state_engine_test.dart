@@ -93,7 +93,7 @@ final class Scene {
       final List<Object?> layers = asList(
         asMap(
           await answered(
-            engine.comp.info(comp: ItemReference.id(comp)),
+            engine.comp.info(comp: ItemReference.number(comp)),
             'composition $comp, asked of the engine',
           ),
         )['layers'],
@@ -541,7 +541,11 @@ void main() {
         )['layer'],
       );
       await answered(
-        engine.set(path: opacity, layer: ItemReference.id(layer), value: 50),
+        engine.set(
+          path: opacity,
+          layer: ItemReference.number(layer),
+          value: 50,
+        ),
         'the value set',
       );
       await answered(engine.time.set_(time: 1), 'the time set');
@@ -575,8 +579,8 @@ void main() {
           'props': () async {
             final Map<String, Object?> tree = await answered(
               engine.props(
-                layer: ItemReference.id(layer),
-                comp: ItemReference.id(comp),
+                layer: ItemReference.number(layer),
+                comp: ItemReference.number(comp),
               ),
               'the layer tree',
             );
@@ -586,8 +590,8 @@ void main() {
             final Map<String, Object?> property = await answered(
               engine.get(
                 path: opacity,
-                layer: ItemReference.id(layer),
-                comp: ItemReference.id(comp),
+                layer: ItemReference.number(layer),
+                comp: ItemReference.number(comp),
               ),
               'the property read',
             );
@@ -596,7 +600,7 @@ void main() {
           'timings': () async {
             expect(
               await answered(
-                engine.timings(comp: ItemReference.id(comp), runs: 1),
+                engine.timings(comp: ItemReference.number(comp), runs: 1),
                 'the timings',
               ),
               isNotEmpty,
@@ -661,7 +665,7 @@ void main() {
             await expectLater(
               answered(
                 preview!.showComp(
-                  comp: const ItemReference.id(9999),
+                  comp: const ItemReference.number(9999),
                   seconds: 0.5,
                 ),
                 'a preview of no composition',

@@ -260,7 +260,7 @@ void main() {
 
       final ExportStatus noComposition = await export(
         '${out.path}/none.mp4',
-        of: const ItemReference.id(987654),
+        of: const ItemReference.number(987654),
       );
       expect(noComposition.stage, ExportStage.failed);
       expect(noComposition.failure, isA<NotFoundException>());

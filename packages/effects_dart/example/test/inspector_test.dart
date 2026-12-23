@@ -1536,10 +1536,10 @@ void main() {
       await settle(tester);
       // A call that takes no turn, made through the document as an app's own may be.
       await rig.document.engine.prop.set_(
-        layer: ItemReference.id(sceneLayer),
+        layer: ItemReference.number(sceneLayer),
         path: blurrinessPath,
         value: 5,
-        comp: ItemReference.id(sceneComposition),
+        comp: ItemReference.number(sceneComposition),
       );
       await settle(tester);
       expect(rig.scene.steps, <String>['Change Property', 'Change Property']);

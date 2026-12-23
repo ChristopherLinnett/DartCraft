@@ -176,10 +176,10 @@ void main() {
       expect(rig.slice.value!.value, 50.0);
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.set_(
-          layer: ItemReference.id(a),
+          layer: ItemReference.number(a),
           path: opacityPath,
           value: 50,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await rig.undoRestores(before);
@@ -331,11 +331,11 @@ void main() {
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         for (final int value in <int>[80, 70, 60]) {
           await engine.prop.set_(
-            layer: ItemReference.id(a),
+            layer: ItemReference.number(a),
             path: opacityPath,
             value: value,
             merge: undoStep,
-            comp: ItemReference.id(main_),
+            comp: ItemReference.number(main_),
           );
         }
       });
@@ -459,12 +459,12 @@ void main() {
       expect(keys(rig.slice.value), <(double, Object?)>[(1.0, 10.0)]);
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.addKey(
-          layer: ItemReference.id(a),
+          layer: ItemReference.number(a),
           path: opacityPath,
           time: 1,
           timeBase: PropAddKeyTimeBase.layer,
           value: 10,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       rig.session.expectDone();
@@ -489,12 +489,12 @@ void main() {
       expect(added.count, 2);
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.addKey(
-          layer: ItemReference.id(a),
+          layer: ItemReference.number(a),
           path: opacityPath,
           time: 3,
           timeBase: PropAddKeyTimeBase.comp,
           value: 90,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       expect(keys(rig.slice.value), <(double, Object?)>[
@@ -542,11 +542,11 @@ void main() {
         await rig.read();
         await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
           await engine.prop.addKey(
-            layer: ItemReference.id(a),
+            layer: ItemReference.number(a),
             path: opacityPath,
             time: 2,
             timeBase: PropAddKeyTimeBase.layer,
-            comp: ItemReference.id(main_),
+            comp: ItemReference.number(main_),
           );
         });
         expect(keys(rig.slice.value), <(double, Object?)>[
@@ -703,13 +703,13 @@ void main() {
           (4.033333333333333, 4.5),
         ]) {
           await engine.keys.set_(
-            layer: ItemReference.id(a),
+            layer: ItemReference.number(a),
             path: opacityPath,
             time: from,
             newTime: to,
             timeBase: KeysSetTimeBase.layer,
             merge: undoStep,
-            comp: ItemReference.id(main_),
+            comp: ItemReference.number(main_),
           );
         }
       }, reason: 'the second call landed on a frame, where the third finds it');
@@ -1015,10 +1015,10 @@ void main() {
       );
       await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
         await engine.prop.setExpression(
-          layer: ItemReference.id(a),
+          layer: ItemReference.number(a),
           path: rotationPath,
           enabled: false,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await rig.undoRestores(before);
@@ -1172,10 +1172,10 @@ void main() {
         expect(held.slice.value!.value, isNull);
         await expectMadeBy(held.sent, (EffectsEngine engine, _) async {
           await engine.prop.set_(
-            layer: ItemReference.id(b),
+            layer: ItemReference.number(b),
             path: matteLayerPath,
             value: jsonNull,
-            comp: ItemReference.id(main_),
+            comp: ItemReference.number(main_),
           );
         });
         await held.undoRestores(before);
@@ -1209,12 +1209,12 @@ void main() {
       expect(held.slice.value!.value, isNull);
       await expectMadeBy(held.sent, (EffectsEngine engine, _) async {
         await engine.prop.addKey(
-          layer: ItemReference.id(b),
+          layer: ItemReference.number(b),
           path: matteLayerPath,
           time: 0,
           timeBase: PropAddKeyTimeBase.layer,
           value: jsonNull,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await held.undoRestores(before);
@@ -1243,11 +1243,11 @@ void main() {
       expect(undoStep, startsWith('effects_dart.'));
       await expectMadeBy(held.sent, (EffectsEngine engine, _) async {
         await engine.prop.set_(
-          layer: ItemReference.id(b),
+          layer: ItemReference.number(b),
           path: matteLayerPath,
           value: jsonNull,
           merge: undoStep,
-          comp: ItemReference.id(main_),
+          comp: ItemReference.number(main_),
         );
       });
       await held.undoRestores(before);
@@ -1736,11 +1736,11 @@ void main() {
         _,
       ) async {
         await engine.prop.set_(
-          layer: ItemReference.id(2),
+          layer: ItemReference.number(2),
           path: opacityPath,
           value: 20,
           merge: undoStep,
-          comp: ItemReference.id(1),
+          comp: ItemReference.number(1),
         );
       });
       expect(DocumentDoor.of(h.document).isBurstOpen, isTrue);

@@ -130,9 +130,9 @@ Future<String?> writeText(
   if (row.error.value case final CraftException failure) throw failure;
   if (row.value == null) throw const Gone('its layer is not there any more');
   await document.engine.layer.setText(
-    layer: ItemReference.id(layer),
+    layer: ItemReference.number(layer),
     text: text,
-    comp: ItemReference.id(comp),
+    comp: ItemReference.number(comp),
   );
   final DocumentSlice<LayerPropertiesState> tree = treeOf(
     document,

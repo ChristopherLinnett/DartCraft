@@ -80,7 +80,7 @@ void main() {
       await answered(
         document.engine.set(
           path: 'transform/opacity',
-          layer: const ItemReference.index(1),
+          layer: const ItemReference.place(1),
           comp: comp,
           value: opacity,
           time: at,
@@ -500,7 +500,7 @@ void main() {
               'the frame rate changed',
               () => answered(
                 document.engine.comp.settings(
-                  comp: ItemReference.id(comp),
+                  comp: ItemReference.number(comp),
                   frameRate: 24,
                 ),
                 'the frame rate, changed',
@@ -510,7 +510,7 @@ void main() {
               'the composition is deleted',
               () => answered(
                 document.engine.project.delete(
-                  items: <ItemReference>[ItemReference.id(comp)],
+                  items: <ItemReference>[ItemReference.number(comp)],
                 ),
                 'the composition, deleted',
               ),
