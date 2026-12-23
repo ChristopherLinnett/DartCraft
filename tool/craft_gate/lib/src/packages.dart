@@ -152,26 +152,41 @@ Future<List<String>> filesOf(Directory root, Shell shell) async {
   }
   return [
     for (final file in listing.split('\x00'))
-      if (file.isNotEmpty && _isHeld(p.join(root.path, file))) file,
+      if (file.isNotEmpty && isHeld(root, file)) file,
   ]..sort();
 }
 
-/// Whether the disk holds a file or a symbolic link at [path], which is what
-/// a commit can hold there. Git still lists a tracked file that was deleted
-/// and not yet committed, and lists a repository nested in the tree as its
-/// folder: neither is a file of this tree. The path itself is asked, never
-/// what a link at it leads to.
-bool _isHeld(String path) =>
-    switch (FileSystemEntity.typeSync(path, followLinks: false)) {
-      FileSystemEntityType.file || FileSystemEntityType.link => true,
-      _ => false,
-    };
+/// Whether the disk holds a file or a symbolic link at [path], a path from the
+/// repository's [root], which is what a commit can hold there. Git still lists
+/// a tracked file that was deleted and not yet committed, and lists a
+/// repository nested in the tree as its folder: neither is a file of this
+/// tree. The path itself is asked, never what a link at it leads to.
+bool isHeld(Directory root, String path) => switch (FileSystemEntity.typeSync(
+  p.join(root.path, path),
+  followLinks: false,
+)) {
+  FileSystemEntityType.file || FileSystemEntityType.link => true,
+  _ => false,
+};
 
 /// Whether [path], a path from the repository's [root], is a symbolic link:
 /// the one question every reader of a listed path asks before it reads, and
 /// every rule about a place asks of the way to it.
 bool isLink(Directory root, String path) =>
     FileSystemEntity.isLinkSync(p.join(root.path, path));
+
+/// The first symbolic link on the way to [path], a path from the repository's
+/// [root] in its normal spelling: a folder it lies in or [path] itself, or
+/// null where there is none. Git holds nothing beyond a link, so what is read
+/// or written at a path that has one is no file of the repository by that name.
+String? linkOnTheWay(Directory root, String path) {
+  final words = p.posix.split(path);
+  for (var depth = 1; depth <= words.length; depth++) {
+    final way = p.posix.joinAll(words.take(depth));
+    if (isLink(root, way)) return way;
+  }
+  return null;
+}
 
 /// The files of [listing], paths from the repository's [root] as [filesOf]
 /// answers them, that a tool of one language is handed: those that end in
@@ -332,3 +347,63 @@ Future<({Directory? folder, String? problem})> resolvedFolderOf(
 /// `p.dirname` writes it: none for the root itself, which it writes `.`, so
 /// the root's own package comes before one a single folder down.
 int _depth(String folder) => folder == '.' ? 0 : p.split(folder).length;
+
+/// What git prints for [arguments] in the repository at [root], a question it
+/// answers in every repository it can read. Where it gives no answer this fails
+/// as [GitUntold], naming the question.
+///
+/// Nothing printed is an answer. So whether something is there is asked of what
+/// would name it, a commit for its parent or a listing for a file ([gitHolds]),
+/// and a git that cannot read a thing is never taken for one that has none.
+Future<String> gitRead(
+  Directory root,
+  Shell shell,
+  List<String> arguments,
+) async {
+  final answer = await shell.read('git', arguments, directory: root);
+  if (answer == null) {
+    throw GitUntold('git ${arguments.join(' ')} did not answer');
+  }
+  return answer;
+}
+
+/// The id [name] stands for in the repository at [root], or null where git
+/// gives none. A branch or HEAD has one whether or not what it names can be
+/// read, so of those null says that there is none. A name that asks for the
+/// object itself, as `<id>^{commit}` does, has none either where the repository
+/// has lost it.
+Future<String?> gitId(Directory root, Shell shell, String name) async =>
+    (await shell.read('git', [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      name,
+    ], directory: root))?.trim();
+
+/// Whether [commit] of the repository at [root] holds a file at [path], as its
+/// own folders list it. Fails as [GitUntold] where a folder on the way cannot be
+/// read, and where they list something else there, as a link, since git cannot
+/// answer for the file then.
+Future<bool> gitHolds(
+  Directory root,
+  Shell shell,
+  String commit,
+  String path,
+) async {
+  final entry = await gitRead(root, shell, ['ls-tree', commit, '--', path]);
+  if (entry.isEmpty) return false;
+  // The mode git lists first, which for a file begins so whether or not it is
+  // executable.
+  if (entry.startsWith('100')) return true;
+  final short = commit.length > 12 ? commit.substring(0, 12) : commit;
+  throw GitUntold('$short holds something else than a file at $path');
+}
+
+/// Git gave no answer that tells what a repository holds.
+final class GitUntold implements Exception {
+  /// Git gave none for the reason [why].
+  GitUntold(this.why);
+
+  /// Why, with what mends it where something does.
+  final String why;
+}

@@ -313,14 +313,23 @@ Parent? _pinOfText(String text) {
 /// What the last commit of the repository at [root] holds of what a move
 /// writes, as git gives it: its pin, and each of the [published] packages'
 /// version where its manifest gives one. Null where that commit holds no pin
-/// the reader takes, as a repository with no commit yet holds none.
+/// the reader takes, as a repository with no commit yet holds none. A file
+/// the commit's listing holds but git cannot read fails as [GitUntold]: what
+/// cannot be told is never taken for a pin or a version that is not there,
+/// which would raise a version a move has already raised.
 Future<({Parent pin, Map<String, String?> versions})?> _committedIn(
   Directory root,
   Shell shell,
   List<Package> published,
 ) async {
-  Future<String?> committed(String file) =>
-      shell.read('git', ['show', 'HEAD:./$file'], directory: root);
+  if (await gitId(root, shell, 'HEAD') == null) return null;
+  Future<String?> committed(String file) async {
+    // Whether the commit holds the file is for its listing to say, and one it
+    // holds has to be read.
+    if (!await gitHolds(root, shell, 'HEAD', file)) return null;
+    return gitRead(root, shell, ['show', 'HEAD:./$file']);
+  }
+
   final text = await committed(parentFile);
   final pin = text == null ? null : _pinOfText(text);
   if (pin == null) return null;
@@ -568,7 +577,16 @@ Future<int> runUpdate(
   // A pin the last commit does not hold is a move that stands in the tree
   // uncommitted. The version is the last file a move edits, so one that is
   // still the last commit's is a move that stopped before its end.
-  final committed = await _committedIn(root, shell, published);
+  final ({Parent pin, Map<String, String?> versions})? committed;
+  try {
+    committed = await _committedIn(root, shell, published);
+  } on GitUntold catch (untold) {
+    say(
+      'update: what the last commit holds cannot be told: ${untold.why}: '
+      'nothing changed.',
+    );
+    return 1;
+  }
   final Parent? standing =
       committed != null && committed.pin.commit != pin.commit
       ? committed.pin

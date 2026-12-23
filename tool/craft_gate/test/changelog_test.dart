@@ -60,9 +60,7 @@ void main() {
     }
 
     /// The first twelve characters of the commit HEAD is.
-    String commit() =>
-        '${Process.runSync('git', ['rev-parse', 'HEAD'], workingDirectory: tree.root.path).stdout}'
-            .substring(0, 12);
+    String commit() => tree.idOf('HEAD').substring(0, 12);
 
     /// Has `main`, as this clone last fetched it, stand at [name].
     void mainStandsAt(String name) =>
@@ -294,10 +292,10 @@ void main() {
       });
       expect(await run(), 1);
       expect(ofChangelogs(), [
+        startsWith('$place:11: added under "## 0.1.1"'),
         for (final line in [13, 14])
           '$place:$line: moved word for word from under "## 0.1.0" to under '
               '"## 0.1.1"',
-        startsWith('$place:11: added under "## 0.1.1"'),
       ]);
     });
 
@@ -442,9 +440,31 @@ void main() {
       expect(ofChangelogs(), [startsWith('$place:10: moved word for word')]);
     });
 
-    test('a byte that is no text leaves every line as it was', () async {
+    test('a line is the one it was whatever its end, where a change writes the '
+        'whole changelog with others', () async {
       tree
-        ..writeBytes(place, [...utf8.encode(_changelog(held)), 0xff, 0x0a])
+        ..write(place, _changelog(held).replaceAll('\n', '\r\n'))
+        ..commit();
+      mainStandsAt('HEAD');
+      write({
+        ...held,
+        '0.2.0': ['- b', '- an'],
+        '0.1.0': ['- a'],
+      });
+      expect(await run(), 0);
+      expect(ofChangelogs(), [startsWith('$place:10: moved word for word')]);
+    });
+
+    test('a byte that is no text leaves every line as it was', () async {
+      // One that no letter is written with, and a NUL, for which alone git
+      // takes a file for a binary one, of which its diff tells no line.
+      tree
+        ..writeBytes(place, [
+          ...utf8.encode(_changelog(held)),
+          0xff,
+          0x00,
+          0x0a,
+        ])
         ..commit();
       mainStandsAt('HEAD');
       tree.writeBytes(place, [
@@ -455,6 +475,7 @@ void main() {
           }),
         ),
         0xff,
+        0x00,
         0x0a,
       ]);
       expect(await run(), 1);
@@ -482,6 +503,124 @@ void main() {
       expect(ofChangelogs().last, startsWith('$place:5: added under "## 0.2'));
     });
 
+    test('a line moved between older sections is found moved though a line at '
+        'home above it has the same words', () async {
+      write({
+        '0.8.0': ['- e'],
+        '0.7.0': ['- d'],
+        '0.6.0': ['- twice', '- c'],
+      }, version: '0.8.0');
+      tree.commit();
+      mainStandsAt('HEAD');
+      write({
+        '0.9.0': ['- twice'],
+        '0.8.0': ['- e'],
+        '0.7.0': ['- d', '- twice'],
+        '0.6.0': ['- c'],
+      }, version: '0.9.0');
+      expect(await run(), 0);
+      expect(ofChangelogs(), [
+        '$place:14: moved word for word from under "## 0.6.0" to under '
+            '"## 0.7.0"',
+      ]);
+    });
+
+    test('what is said of a changelog stands in the order of its '
+        'lines', () async {
+      write({
+        ...held,
+        '0.2.0': ['- new', '- b', '- an'],
+        '0.1.0': ['- mended'],
+      });
+      expect(await run(), 1);
+      expect(ofChangelogs(), [
+        startsWith('$place:9: added under "## 0.2.0"'),
+        startsWith('$place:11: moved word for word'),
+        startsWith('$place:15: written in the place of a line'),
+      ]);
+    });
+
+    group('a link', () {
+      test('that leads out of the repository is refused with nothing of what '
+          'lies there said', () async {
+        final outside = Directory.systemTemp.createTempSync('craft-gate-out-');
+        addTearDown(() => outside.deleteSync(recursive: true));
+        final secret = File(p.join(outside.path, 'secret.md'))
+          ..writeAsStringSync('## secret\n\n- secret too\n');
+        tree
+          ..remove(place)
+          ..link(place, secret.path);
+        expect(await run(), 1);
+        expect(ofChangelogs(), [
+          startsWith('$place: a symbolic link to ${secret.path}, which leads '),
+        ]);
+        expect(said, everyElement(isNot(contains('## secret'))));
+      });
+
+      test('to a file of the repository is refused: git tells no line a change '
+          'adds beyond it', () async {
+        tree
+          ..write('$_plugin/notes.md', _changelog(held))
+          ..remove(place)
+          ..link(place, 'notes.md')
+          ..commit();
+        mainStandsAt('HEAD');
+        tree.write(
+          '$_plugin/notes.md',
+          _changelog({
+            ...held,
+            '0.2.0': ['- b', '- new'],
+          }),
+        );
+        expect(await run(), 1);
+        expect(ofChangelogs(), [startsWith('$place: `$place` is a symbolic')]);
+      });
+
+      test('to nothing is refused as much', () async {
+        tree
+          ..remove(place)
+          ..link(place, 'nothing.md');
+        expect(await run(), 1);
+        expect(ofChangelogs(), [startsWith('$place: `$place` is a symbolic')]);
+      });
+
+      test('on the way to a changelog is refused as much', () async {
+        Directory(p.join(tree.root.path, _plugin))
+            .renameSync(p.join(tree.root.path, 'elsewhere'));
+        tree
+          ..link(_plugin, '../elsewhere')
+          ..write(
+            'elsewhere/$changelogFile',
+            _changelog({
+              ...held,
+              '0.2.0': ['- b', '- new'],
+            }),
+          );
+        expect(await run(), 1);
+        expect(
+          ofChangelogs(),
+          contains(startsWith('$place: `$_plugin` is a symbolic')),
+        );
+      });
+    });
+
+    test('a filter of the machine\'s git shifts no line out of its '
+        'section', () async {
+      tree
+        ..git(['config', 'filter.short.clean', 'sed 1,5d'])
+        ..write('.git/info/attributes', '$place filter=short\n');
+      write({
+        ...held,
+        '0.3.0': ['- c', '- c2', '- c3', '- c4', '- c5'],
+        '0.2.0': ['- b', '- new'],
+      });
+      expect(await run(), 1);
+      expect(
+        ofChangelogs(),
+        contains(contains('added under "## 0.2.0", and belongs under')),
+      );
+    });
+
     test('a package that declares no version fails with a line added, which '
         'can stand under none', () async {
       write({
@@ -499,6 +638,7 @@ void main() {
         'diff hides a line', () async {
       for (final [name, value] in [
         ['color.ui', 'always'],
+        ['diff.suppressBlankEmpty', 'true'],
         ['diff.external', 'true'],
         ['diff.words.textconv', 'true'],
         ['diff.words.binary', 'true'],
@@ -572,19 +712,15 @@ void main() {
           ..commit()
           ..git(['checkout', '--quiet', 'work'])
           ..write('main.txt', '')
-          ..commit()
-          ..git([
-            for (final setting in ['name=gate', 'email=gate@example.com']) ...[
-              '-c',
-              'user.$setting',
-            ],
-            'merge',
-            '--quiet',
-            '--no-ff',
-            '--message',
-            'merge',
-            'side',
-          ]);
+          ..commit();
+        tree.gitAsGate([
+          'merge',
+          '--quiet',
+          '--no-ff',
+          '--message',
+          'merge',
+          'side',
+        ]);
         mainStandsAt('HEAD');
         expect(await run(), 1);
         expect(ofChangelogs(), [
@@ -592,7 +728,16 @@ void main() {
         ]);
       });
 
-      test('its first commit has none before it, which is said', () async {
+      test('its first commit has none before it, which is said, whatever its '
+          'message names', () async {
+        tree.gitAsGate([
+          'commit',
+          '--quiet',
+          '--amend',
+          '--message',
+          'tree\n\nparent ${'a' * 40}',
+        ]);
+        mainStandsAt('HEAD');
         expect(await run(), 0);
         expect(
           said,
@@ -627,6 +772,139 @@ void main() {
         return clone;
       }
 
+      test('a commit before the last that is lost, where a first commit '
+          'would pass', () async {
+        tree
+          ..write('more.txt', '')
+          ..commit();
+        mainStandsAt('HEAD');
+        final lost = tree.lose('HEAD^1');
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            '${untold}HEAD is a commit of origin/main, and the commit before '
+            'it, ${lost.substring(0, 12)}, is not here',
+          ),
+        );
+      });
+
+      test('a manifest of the commit read against that is lost, where one '
+          'with no version would let an entry move back', () async {
+        final base = '${commit()}[0-9a-f]+';
+        write({
+          '0.4.0': ['- d'],
+          ...held,
+          '0.3.0': [],
+          '0.2.0': ['- c', '- b'],
+        }, version: '0.4.0');
+        tree.lose('HEAD:$_plugin/pubspec.yaml');
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            matches(
+              '^${untold}git show $base:$_plugin/pubspec.yaml did not '
+              r'answer$',
+            ),
+          ),
+        );
+      });
+
+      test('a folder of the commit read against that is lost, where one that '
+          'holds no changelog would pass it as new', () async {
+        final base = '${commit()}[0-9a-f]+';
+        write({
+          ...held,
+          '0.2.0': ['- b', '- new'],
+        });
+        tree.lose('HEAD:$_plugin');
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            matches('^${untold}git ls-tree $base -- $place did not answer\$'),
+          ),
+        );
+      });
+
+      test('a commit on the way to main that is lost, which is not said to be '
+          'no commit in common', () async {
+        for (final file in ['one.txt', 'two.txt']) {
+          tree
+            ..write(file, '')
+            ..commit();
+        }
+        tree.lose('HEAD^1');
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            '${untold}git rev-list --count HEAD refs/remotes/origin/main did '
+            'not answer',
+          ),
+        );
+      });
+
+      test('a main whose commit is lost, which is not said to be no '
+          'main', () async {
+        tree
+          ..write('more.txt', '')
+          ..commit();
+        mainStandsAt('HEAD');
+        tree.git(['checkout', '--quiet', '--detach', 'HEAD^1']);
+        tree.lose('refs/remotes/origin/main');
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            '${untold}git rev-list --count HEAD refs/remotes/origin/main did '
+            'not answer',
+          ),
+        );
+      });
+
+      test('a manifest that was a link, which declares no version of its '
+          'own', () async {
+        tree
+          ..write('$_plugin/other.yaml', tree.textOf('$_plugin/pubspec.yaml'))
+          ..remove('$_plugin/pubspec.yaml')
+          ..link('$_plugin/pubspec.yaml', 'other.yaml')
+          ..commit();
+        mainStandsAt('HEAD');
+        final base = commit();
+        tree.remove('$_plugin/pubspec.yaml');
+        write({
+          '0.4.0': ['- d'],
+          ...held,
+        }, version: '0.4.0');
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            '$untold$base holds something else than a file at '
+            '$_plugin/pubspec.yaml',
+          ),
+        );
+      });
+
+      test('a changelog the index does not hold, of which git\'s diff tells '
+          'nothing', () async {
+        tree.git(['rm', '--quiet', '--cached', place]);
+        write({
+          ...held,
+          '0.2.0': ['- b', '- new'],
+        });
+        expect(await run(), 1);
+        expect(
+          said,
+          contains(
+            '${untold}git\'s index does not hold $place, which the tree does: '
+            'git add $place',
+          ),
+        );
+      });
+
       test('a clone that holds no main', () async {
         tree.git(['update-ref', '-d', 'refs/remotes/origin/main']);
         expect(await run(), 1);
@@ -656,15 +934,16 @@ void main() {
       test('a clone of main that holds its newest commit alone', () async {
         tree
           ..git(['branch', '-M', 'main'])
-          ..write('more.txt', '')
-          ..commit();
+          ..write('more.txt', '');
+        final before = commit();
+        tree.commit();
         expect(await run(root: shallowClone('main')), 1);
         expect(
           said,
           contains(
             '${untold}HEAD is a commit of origin/main, and the commit before '
-            'it is not here: this clone holds only the newest commits: git '
-            'fetch --unshallow',
+            'it, $before, is not here: this clone holds only the newest '
+            'commits: git fetch --unshallow',
           ),
         );
       });

@@ -255,16 +255,18 @@ Future<bool> _test(Gate gate) async {
 ///
 /// Of a changelog the dry run asks only that it names the version pub.dev
 /// would show it beside, so that what stands there is of that version is held
-/// here first ([changelogsStand]), and a run names a fault of either.
+/// here first ([changelogsStand]), and a run names a fault of either. A tree
+/// a link leads out of is judged no further than that: no copy is made of it
+/// ([cleanCopy]), and no file of it is asked after.
 Future<bool> _publish(Gate gate) async {
   final published = gate.published;
   if (published.isEmpty) return true;
   final allowances = await allowancesFor(gate, 'publish');
   if (allowances == null) return false;
-  var passed = await changelogsStand(gate);
   final copy = await cleanCopy(gate, 'publish');
   if (copy == null) return false;
   try {
+    var passed = await changelogsStand(gate);
     for (final package in published) {
       final folder = packageFolder(gate, copy, package);
       final resolved = await gate.shell.run(package.tool, [

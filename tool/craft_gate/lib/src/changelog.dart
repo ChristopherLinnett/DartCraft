@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
@@ -69,21 +66,29 @@ const _main = 'refs/remotes/origin/main';
 /// Whether a line of the last two kinds is right is for whoever reviews the
 /// change, so each is said, and none passes in silence. So is what the change
 /// was read against; and where that cannot be told the answer is no.
+///
+/// Git alone reads a changelog here, and no file is opened: its diff gives the
+/// lines as a commit would hold them, both as they were and as they are. Read
+/// beside it, the file on the disk would be another text wherever a filter of
+/// git's changes one into the other, and wherever a link stands at its place,
+/// a file git never told of.
 Future<bool> changelogsStand(Gate gate) async {
-  final changelogs = {
-    for (final package in gate.published)
-      if (File(p.join(package.directory.path, changelogFile)) case final file
-          when file.existsSync())
-        file: package,
-  };
+  final changelogs = <String, Package>{};
+  for (final package in gate.published) {
+    final path = pathFrom(
+      gate.root,
+      p.join(package.directory.path, changelogFile),
+    );
+    if (isHeld(gate.root, path)) changelogs[path] = package;
+  }
   if (changelogs.isEmpty) return true;
   try {
     final (:commit, :words) = await _since(gate);
     gate.say('gate: publish: $words');
     if (commit == null) return true;
     var passed = true;
-    for (final MapEntry(key: file, value: package) in changelogs.entries) {
-      if (!await _stands(gate, package, file, commit)) passed = false;
+    for (final MapEntry(key: path, value: package) in changelogs.entries) {
+      if (!await _stands(gate, package, path, commit)) passed = false;
     }
     return passed;
   } on _Untold catch (untold) {
@@ -96,27 +101,19 @@ Future<bool> changelogsStand(Gate gate) async {
 }
 
 /// Git could not answer what the change adds.
-final class _Untold implements Exception {
-  _Untold(this.why);
+typedef _Untold = GitUntold;
 
-  /// Why, with what mends it where something does.
-  final String why;
-}
+/// [gitRead] in the repository [gate] is over.
+Future<String> _git(Gate gate, List<String> arguments) =>
+    gitRead(gate.root, gate.shell, arguments);
 
-/// What git prints for [arguments] in the repository, which it answers in
-/// every repository whose commits it can read.
-Future<String> _git(Gate gate, List<String> arguments) async =>
-    await gate.shell.read('git', arguments, directory: gate.root) ??
-    (throw _Untold('git ${arguments.join(' ')} did not answer'));
+/// [gitId] in the repository [gate] is over.
+Future<String?> _idOf(Gate gate, String name) =>
+    gitId(gate.root, gate.shell, name);
 
-/// The commit [name] names in this clone, or null where it holds none.
-Future<String?> _commitOf(Gate gate, String name) async =>
-    (await gate.shell.read('git', [
-      'rev-parse',
-      '--verify',
-      '--quiet',
-      '$name^{commit}',
-    ], directory: gate.root))?.trim();
+/// [gitHolds] in the repository [gate] is over.
+Future<bool> _holds(Gate gate, String commit, String path) =>
+    gitHolds(gate.root, gate.shell, commit, path);
 
 /// What to add to a refusal in a clone that holds only the newest commits, and
 /// nothing in one that holds them all.
@@ -136,7 +133,7 @@ Future<String> _ifShallow(Gate gate) async =>
 /// meanwhile. The first commit of all has none before it, and the null then
 /// answered says that no changelog held a line for it to add to.
 Future<({String? commit, String words})> _since(Gate gate) async {
-  if (await _commitOf(gate, _main) == null) {
+  if (await _idOf(gate, _main) == null) {
     throw _Untold(
       'this clone holds no origin/main to read it against: '
       'git fetch origin main:$_main',
@@ -148,13 +145,16 @@ Future<({String? commit, String words})> _since(Gate gate) async {
     _main,
   ], directory: gate.root))?.trim();
   if (left == null) {
+    // Nor has git an answer where it cannot read a commit on the way, so it is
+    // asked first for one that needs them all.
+    await _git(gate, ['rev-list', '--count', 'HEAD', _main]);
     throw _Untold(
       'HEAD and origin/main have no commit in common here'
       '${await _ifShallow(gate)}',
     );
   }
   final changed = await _git(gate, ['status', '--porcelain']);
-  if (changed.isNotEmpty || left != await _commitOf(gate, 'HEAD')) {
+  if (changed.isNotEmpty || left != await _idOf(gate, 'HEAD')) {
     return (
       commit: left,
       words:
@@ -162,73 +162,92 @@ Future<({String? commit, String words})> _since(Gate gate) async {
           '${_short(left)}, where this change left origin/main',
     );
   }
-  final before = await _commitOf(gate, 'HEAD^1');
-  if (before != null) {
-    return (
-      commit: before,
-      words:
-          'HEAD is a commit of origin/main with no change made since, so the '
-          'changelogs are read for the lines it added to '
-          '${_short(before)}, the commit before it',
-    );
-  }
-  final shallow = await _ifShallow(gate);
-  if (shallow.isNotEmpty) {
-    throw _Untold(
-      'HEAD is a commit of origin/main, and the commit before it is not '
-      'here$shallow',
-    );
-  }
-  return (
-    commit: null,
-    words:
-        'HEAD is the first commit of origin/main, so it added no line to a '
-        'changelog that stood before it',
+  final before = await _beforeHead(gate);
+  return before == null
+      ? (
+          commit: null,
+          words:
+              'HEAD is the first commit of origin/main, so it added no line to '
+              'a changelog that stood before it',
+        )
+      : (
+          commit: before,
+          words:
+              'HEAD is a commit of origin/main with no change made since, so '
+              'the changelogs are read for the lines it added to '
+              '${_short(before)}, the commit before it',
+        );
+}
+
+/// The commit before HEAD, the first it names as its parent, or null where it
+/// names none, as the first commit of all does. HEAD is asked itself: in a
+/// clone that holds only the newest commits, and in one that lost a commit,
+/// git resolves a name for the commit before no more than it does where there
+/// is none.
+Future<String?> _beforeHead(Gate gate) async {
+  final commit = await _git(gate, ['cat-file', 'commit', 'HEAD']);
+  // A blank line ends what git holds of a commit beside its message.
+  final parent = _parent.firstMatch(commit.split('\n\n').first)?.group(1);
+  if (parent == null) return null;
+  if (await _idOf(gate, '$parent^{commit}') != null) return parent;
+  throw _Untold(
+    'HEAD is a commit of origin/main, and the commit before it, '
+    '${_short(parent)}, is not here${await _ifShallow(gate)}',
   );
 }
+
+/// The line of a commit that names a parent of it, the first one first.
+final _parent = RegExp(r'^parent (\S+)$', multiLine: true);
 
 /// The first twelve characters of [commit], which tell it from every other.
 String _short(String commit) => commit.substring(0, 12);
 
-/// Whether the lines added to [file], the changelog of [package], since
-/// [commit] stand where [changelogsStand] says they must.
+/// Whether the lines added since [commit] to the changelog of [package], at
+/// [path] from the repository's root, stand where [changelogsStand] says they
+/// must.
 Future<bool> _stands(
   Gate gate,
   Package package,
-  File file,
+  String path,
   String commit,
 ) async {
-  final path = pathFrom(gate.root, file.path);
   void say(String line) => gate.say('gate: publish: $path$line');
-  if ((await _git(gate, [
-    'ls-tree',
-    '--name-only',
-    commit,
-    '--',
-    path,
-  ])).isEmpty) {
+  if (linkOnTheWay(gate.root, path) case final way?) {
+    say(
+      ': `$way` is a symbolic link, beyond which git tells no line a change '
+      'adds: the changelog has to lie here itself',
+    );
+    return false;
+  }
+  if (!await _holds(gate, commit, path)) {
     say(': the change brings this changelog, so every section is its own');
     return true;
   }
+  // The diff is of what the index holds of the tree, and tells of any other
+  // file as one that is gone.
+  if ((await _git(gate, ['ls-files', '--cached', '--', path])).isEmpty) {
+    throw _Untold(
+      "git's index does not hold $path, which the tree does: git add $path",
+    );
+  }
   // Whatever the machine's git, or an attribute of the file, would make of a
-  // diff beside the lines that changed is told not to be made.
-  final diff = await _git(gate, [
-    'diff',
-    '--no-ext-diff',
-    '--no-textconv',
-    '--no-color',
-    '--text',
-    '--unified=0',
-    '--inter-hunk-context=0',
-    commit,
-    '--',
-    path,
-  ]);
-  final hunks = [
-    for (final match in _hunk.allMatches(diff))
-      [for (var i = 1; i <= 4; i++) int.parse(match.group(i) ?? '1')],
-  ];
-  if (hunks.isEmpty) return true;
+  // diff beside the lines themselves is told not to be made; and the lines
+  // that did not change are asked for with the rest, by a context no
+  // changelog is as long as.
+  final runs = _runsOf(
+    await _git(gate, [
+      'diff',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--no-color',
+      '--text',
+      '--unified=1000000',
+      commit,
+      '--',
+      path,
+    ]),
+  );
+  if (runs.isEmpty) return true;
   final declared = package.version;
   if (declared == null) {
     say(
@@ -240,22 +259,12 @@ Future<bool> _stands(
     gate.root,
     p.join(package.directory.path, Package.manifest),
   );
-  final was = _Changelog(await _git(gate, ['show', '$commit:$path']));
-  // Read as the shell reads what git prints, so that a byte that is no text
-  // cannot make another line of one that stands as it was.
-  final now = _Changelog(
-    utf8.decode(file.readAsBytesSync(), allowMalformed: true),
-  );
   return _judged(
-    _runsOf(hunks, was: was, now: now),
+    runs,
     declared: declared,
-    declaredBefore: versionIn(
-      await gate.shell.read('git', [
-            'show',
-            '$commit:$manifest',
-          ], directory: gate.root) ??
-          '',
-    ),
+    declaredBefore: await _holds(gate, commit, manifest)
+        ? versionIn(await _git(gate, ['show', '$commit:$manifest']))
+        : null,
     package: package.name,
     say: say,
   );
@@ -298,27 +307,34 @@ bool _judged(
   }
 
   // Every moved line is found before a line is judged by its place, so that
-  // one that went elsewhere leaves no room for a new one where it stood.
-  final strays = <_Run>[];
+  // one that went elsewhere leaves no room for a new one where it stood. A
+  // line at home stands there whatever it was, and one elsewhere only as the
+  // line it was, so those elsewhere are asked first, wherever in the changelog
+  // they are.
+  final added = [for (final run in runs) ...run.added];
+  final wasBefore = {
+    for (final line in [
+      ...added.where((line) => !isAtHome(line)),
+      ...added.where(isAtHome),
+    ])
+      line: movedFrom(line),
+  };
+  var passed = true;
   for (final (:taken, :added) in runs) {
-    final left = <_Line>[];
+    final strays = [
+      for (final line in added)
+        if (!isAtHome(line) && wasBefore[line] == null) line,
+    ];
     for (final line in added) {
-      final from = movedFrom(line);
       if (isAtHome(line)) continue;
-      if (from == null) {
-        left.add(line);
-      } else if (from.section != line.section) {
+      if (wasBefore[line] case final was?) {
+        if (was.section == line.section) continue;
         say(
           ':${line.number}: moved word for word from '
-          '${_place(from.section)} to ${_place(line.section)}',
+          '${_place(was.section)} to ${_place(line.section)}',
         );
+        continue;
       }
-    }
-    strays.add((taken: taken, added: left));
-  }
-  var passed = true;
-  for (final (:taken, :added) in strays) {
-    for (final line in added) {
       // Any other line that went elsewhere was found moved above.
       if (runs.any((run) => run.taken.any((was) => was.words == line.words))) {
         say(
@@ -330,7 +346,7 @@ bool _judged(
         continue;
       }
       bool alike(_Line other) => other.section == line.section;
-      if (added.where(alike).length <= taken.where(alike).length) {
+      if (strays.where(alike).length <= taken.where(alike).length) {
         say(
           ':${line.number}: written in the place of a line '
           '${_place(line.section)}',
@@ -364,54 +380,41 @@ String _place(String? section) => section == null
     ? 'above every section'
     : 'under "${sectionHeading(section)}"';
 
-/// The header git gives each run of changed lines of a diff with no context:
-/// where the run starts and how many lines it has, in the file as it was and
-/// then as it is, a count of one left out.
-final _hunk = RegExp(
-  r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@',
-  multiLine: true,
-);
-
-/// The runs of changed lines git tells in [hunks], each the four numbers of its
-/// header, between a changelog as it [was] and as it is [now], in the order
-/// they stand in, and between them every run of lines that git found in both,
-/// in the same words, and that is in another section now.
+/// The runs of changed lines in [diff], git's own of a changelog with every
+/// line of it, in the order they stand in, and among them, as a run of its
+/// own, every line that git found in both and that is in another section now.
+/// None in a diff of nothing.
 ///
 /// Git tells a few lines moved past a heading by the shorter way, which is the
 /// heading moved past them: it then says nothing of the lines, though what
 /// changed is the version each of them tells of.
-List<_Run> _runsOf(
-  List<List<int>> hunks, {
-  required _Changelog was,
-  required _Changelog now,
-}) {
+List<_Run> _runsOf(String diff) {
   final runs = <_Run>[];
-  // The lines before the next hunk that are read already, on either side.
-  var (wasRead, nowRead) = (0, 0);
-  void kept(int count) {
-    final taken = was.lines(wasRead + 1, count);
-    final added = now.lines(nowRead + 1, count);
-    final moved = [
-      for (final (index, line) in added.indexed)
-        if (line.section != taken[index].section) index,
-    ];
-    if (moved.isEmpty) return;
-    runs.add((
-      taken: [for (final index in moved) taken[index]],
-      added: [for (final index in moved) added[index]],
-    ));
+  final (was, now) = (_Side(), _Side());
+  // The run the lines read last are of, until one that did not change ends it.
+  _Run? open;
+  final lines = diff.split('\n').skipWhile((line) => !line.startsWith('@@ '));
+  for (final line in lines.skip(1)) {
+    // Git may be set to leave its mark out of a blank line that did not change.
+    final (mark, words) = line.isEmpty
+        ? (' ', '')
+        : (line[0], line.substring(1));
+    switch (mark) {
+      case ' ':
+        open = null;
+        final (before, after) = (was.next(words), now.next(words));
+        if (before.section != after.section && !_isBlank(after)) {
+          runs.add((taken: [before], added: [after]));
+        }
+      case '-' || '+':
+        if (open == null) runs.add(open = (taken: [], added: []));
+        final read = mark == '-' ? was.next(words) : now.next(words);
+        if (_isBlank(read)) continue;
+        (mark == '-' ? open.taken : open.added).add(read);
+      // Git's word that the line before it, the last of a side, is not ended.
+      case r'\':
+    }
   }
-
-  for (final [from, taken, to, added] in hunks) {
-    // A side with no line is told by the line it stands after, and one with
-    // some by the first of them.
-    final before = taken == 0 ? from : from - 1;
-    kept(before - wasRead);
-    runs.add((taken: was.lines(from, taken), added: now.lines(to, added)));
-    wasRead = before + taken;
-    nowRead = (added == 0 ? to : to - 1) + added;
-  }
-  kept(was.length - wasRead);
   return runs;
 }
 
@@ -419,36 +422,23 @@ List<_Run> _runsOf(
 /// without the blank ones.
 typedef _Run = ({List<_Line> taken, List<_Line> added});
 
-/// A line of a changelog that is not blank: its number, its words, and what
-/// the heading of its section names, null above the first. A heading stands
-/// in the section it opens.
+/// A line of a changelog: its number, its words, and what the heading of its
+/// section names, null above the first. A heading stands in the section it
+/// opens.
 typedef _Line = ({int number, String words, String? section});
 
-/// A changelog by its lines, numbered as git numbers them: from one, and each
-/// ended by a line feed alone.
-final class _Changelog {
-  _Changelog(String text) {
-    String? section;
-    for (final (index, line) in text.split('\n').indexed) {
-      section = _sectionNamed(line) ?? section;
-      _lines.add((
-        number: index + 1,
-        words: line.trimRight(),
-        section: section,
-      ));
-    }
-  }
+bool _isBlank(_Line line) => line.words.isEmpty;
 
-  final List<_Line> _lines = [];
+/// One side of a diff, the changelog as it was or as it is, read line by line
+/// from its first.
+final class _Side {
+  var _number = 0;
+  String? _section;
 
-  /// How many lines it has.
-  int get length => _lines.length;
-
-  /// The lines that are not blank among the [count] from the one numbered
-  /// [from], which git writes as none, 0, for no line of an empty file.
-  List<_Line> lines(int from, int count) => [
-    if (count > 0)
-      for (final line in _lines.skip(from - 1).take(count))
-        if (line.words.isNotEmpty) line,
-  ];
+  /// The next line, which holds [words].
+  _Line next(String words) => (
+    number: ++_number,
+    words: words.trimRight(),
+    section: _section = _sectionNamed(words) ?? _section,
+  );
 }

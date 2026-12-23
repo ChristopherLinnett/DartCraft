@@ -138,6 +138,35 @@ class TestTree {
     expect(result.exitCode, 0, reason: '${result.stderr}');
   }
 
+  /// Runs git in the tree for a command that makes a commit, which has to name
+  /// who made it.
+  void gitAsGate(List<String> arguments) => git([
+    for (final setting in ['name=gate', 'email=gate@example.com']) ...[
+      '-c',
+      'user.$setting',
+    ],
+    ...arguments,
+  ]);
+
+  /// The id [name] stands for in the tree's git.
+  String idOf(String name) {
+    final result = Process.runSync('git', [
+      'rev-parse',
+      '--verify',
+      name,
+    ], workingDirectory: root.path);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    return '${result.stdout}'.trim();
+  }
+
+  /// Takes the object [name] names out of the tree's git, which then holds what
+  /// names it and cannot read it, and answers its id.
+  String lose(String name) {
+    final id = idOf(name);
+    remove(p.join('.git', 'objects', id.substring(0, 2), id.substring(2)));
+    return id;
+  }
+
   /// Deletes [file] from the tree.
   void remove(String file) => File(p.join(root.path, file)).deleteSync();
 
@@ -151,16 +180,7 @@ class TestTree {
   /// Commits everything the tree holds, so the gate sees a clean tree.
   void commit() {
     git(['add', '--all']);
-    git([
-      '-c',
-      'user.name=gate',
-      '-c',
-      'user.email=gate@example.com',
-      'commit',
-      '--quiet',
-      '--message',
-      'tree',
-    ]);
+    gitAsGate(['commit', '--quiet', '--message', 'tree']);
   }
 }
 
