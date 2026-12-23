@@ -1070,7 +1070,8 @@ data class PreviewFailureMessage (
   val message: String,
   val detail: String? = null,
   val command: String? = null,
-  val step: Long? = null
+  val step: Long? = null,
+  val reason: String? = null
 )
  {
   companion object {
@@ -1080,7 +1081,8 @@ data class PreviewFailureMessage (
       val detail = pigeonVar_list[2] as String?
       val command = pigeonVar_list[3] as String?
       val step = pigeonVar_list[4] as Long?
-      return PreviewFailureMessage(kind, message, detail, command, step)
+      val reason = pigeonVar_list[5] as String?
+      return PreviewFailureMessage(kind, message, detail, command, step, reason)
     }
   }
   fun toList(): List<Any?> {
@@ -1090,6 +1092,7 @@ data class PreviewFailureMessage (
       detail,
       command,
       step,
+      reason,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1100,7 +1103,7 @@ data class PreviewFailureMessage (
       return true
     }
     val other = other as PreviewFailureMessage
-    return BridgePigeonUtils.deepEquals(this.kind, other.kind) && BridgePigeonUtils.deepEquals(this.message, other.message) && BridgePigeonUtils.deepEquals(this.detail, other.detail) && BridgePigeonUtils.deepEquals(this.command, other.command) && BridgePigeonUtils.deepEquals(this.step, other.step)
+    return BridgePigeonUtils.deepEquals(this.kind, other.kind) && BridgePigeonUtils.deepEquals(this.message, other.message) && BridgePigeonUtils.deepEquals(this.detail, other.detail) && BridgePigeonUtils.deepEquals(this.command, other.command) && BridgePigeonUtils.deepEquals(this.step, other.step) && BridgePigeonUtils.deepEquals(this.reason, other.reason)
   }
 
   override fun hashCode(): Int {
@@ -1110,10 +1113,11 @@ data class PreviewFailureMessage (
     result = 31 * result + BridgePigeonUtils.deepHash(this.detail)
     result = 31 * result + BridgePigeonUtils.deepHash(this.command)
     result = 31 * result + BridgePigeonUtils.deepHash(this.step)
+    result = 31 * result + BridgePigeonUtils.deepHash(this.reason)
     return result
   }
   override fun toString(): String {
-    return "PreviewFailureMessage(kind=$kind, message=$message, detail=$detail, command=$command, step=$step)"
+    return "PreviewFailureMessage(kind=$kind, message=$message, detail=$detail, command=$command, step=$step, reason=$reason)"
   }
 }
 
@@ -1885,7 +1889,20 @@ interface CraftBridgeApi {
    */
   suspend fun playPreview(preview: Long, token: Long, source: ByteArray, play: PreviewPlayMessage): PreviewStartMessage
   /**
-   * Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+   * Answers once the play of [token] has ended, whatever ended it, and at once where it has by then. Dart asks it of
+   * each play whose start was answered. A play's end is an answer of its own and no part of a [PreviewStatusMessage]:
+   * a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
+   * it can say neither that a play has ended nor which.
+   */
+  suspend fun awaitPlayEnd(preview: Long, token: Long)
+  /**
+   * Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+   * has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+   * as it would have done had it come first, and does not start.
+   */
+  suspend fun stopPlay(preview: Long, token: Long): PreviewAnswerMessage
+  /**
+   * Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
    * higher than that of every request made before the stop and lower than that of every request made after it, so
    * a play that reaches the native side after the stop that followed it does not start, and one asked after the
    * stop that reaches the native side before it is not stopped.
@@ -2277,6 +2294,47 @@ interface CraftBridgeApi {
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.playPreview(previewArg, tokenArg, sourceArg, playArg))
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitPlayEnd$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            val tokenArg = args[1] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                api.awaitPlayEnd(previewArg, tokenArg)
+                listOf(null)
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPlay$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val previewArg = args[0] as Long
+            val tokenArg = args[1] as Long
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.stopPlay(previewArg, tokenArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }

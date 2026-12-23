@@ -495,6 +495,33 @@ Future<void> pumpFrame(
   () => '',
 );
 
+/// How many images Flutter's Android texture can hold back at once: two of each size it has had,
+/// for the three sizes a test gives a texture at most between two looks at it.
+const int _imagesHeld = 6;
+
+/// Draws the frames that bring the newest image of a texture onto [tester]'s screen, so that what
+/// is read back after it is that image and none before it.
+///
+/// An image reaches Flutter a moment after it was put into the texture, on another thread. On
+/// Android Flutter then keeps it behind those it already holds, up to two of each size, and takes
+/// one up with each frame the app draws, the oldest first (`queueImage` and `dequeueImage` of its
+/// `FlutterRenderer.java`). It asks for frames until none is left, but a test's binding draws only
+/// the frames a test pumps, so after a single one the screen can show the image before the
+/// newest. On iOS Flutter takes the newest at once, and the frames after the first change nothing.
+Future<void> pumpTexture(WidgetController tester) async {
+  await pumpFrame(
+    tester,
+    'the frame that takes the texture up onto the screen',
+    after: const Duration(milliseconds: 150),
+  );
+  for (int taken = 1; taken < _imagesHeld; taken++) {
+    await pumpFrame(
+      tester,
+      'the frame that takes up the texture\'s next image',
+    );
+  }
+}
+
 /// Mounts [widget] and waits for the frame that draws it, under the same bound and the same
 /// recovery as [pumpFrame]: a mount whose frame never comes ends the test with [what]'s words
 /// and leaves the binding clean, rather than standing pending into the tear-down.

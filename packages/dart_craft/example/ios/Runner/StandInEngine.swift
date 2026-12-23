@@ -12,7 +12,8 @@ let standInNoun = "stand-in"
 ///
 /// Its methods, by the keys of their JSON parameters:
 /// - `echo`: answers the parameters as they came.
-/// - `fail` (`kind`, `detail`, `command`, `step`): refuses with the parent's error of that kind.
+/// - `fail` (`kind`, `detail`, `command`, `step`, `reason`): refuses with the parent's error of that kind; a `gpu` one
+///   for the reason Dart names `reason` is in the words of `gpuWords`, in place of `detail`.
 /// - `work` (`ms`): holds the engine's queue for that long.
 /// - `big` (`bytes`): answers a JSON string of about that size, which it keeps until another size is asked, so a
 ///   program that walks the sizes up never has the smaller ones in memory beside the one it measures.
@@ -405,12 +406,25 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
         case "unsupported": return CraftError.Unsupported(detail: detail)
         case "cancelled": return CraftError.Cancelled
         case "io": return CraftError.Io(detail: detail)
-        case "gpu": return CraftError.Gpu(detail: detail)
+        case "gpu":
+            return CraftError.Gpu(detail: (params["reason"] as? String).flatMap { Self.gpuWords[$0] } ?? detail)
         case "internal": return CraftError.Internal(detail: detail)
         case "busy": return CraftError.Busy(detail: detail)
         default: return NSError(domain: "stand-in", code: 1, userInfo: [NSLocalizedDescriptionKey: "no such kind"])
         }
     }
+
+    /// Words the parent's core reads each reason of a GPU refusal in, by the name Dart knows the reason by. A
+    /// `CraftError.Gpu` holds its words alone and the core reads the reason from them, so only these make one of a
+    /// given reason.
+    static let gpuWords = [
+        "surfaceChanged": "the preview surface changed size or format; it is configured again, so the next frame draws",
+        "surfaceLost": "the preview surface was lost; attach a new surface to preview again",
+        "noSurface": "no surface",
+        "noDevice": "there is no device to preview on",
+        "surfaceRefused": "the preview surface does not offer Fifo, only [Mailbox]",
+        "deviceError": "no Metal adapter",
+    ]
 
     /// Runs `work` on the engine's queue and resumes the caller from it, as the parent's engine answers.
     private func onEngineQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {

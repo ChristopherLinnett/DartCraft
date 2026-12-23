@@ -76,6 +76,9 @@ internal class Preview(
          */
         val started = CompletableDeferred<Replied<PreviewStartMessage>>()
 
+        /** Completed as the play ends, whatever ends it, with the ticket of the last report the preview had posted. */
+        val ended = CompletableDeferred<Replied<Unit>>()
+
         /** What the play is refused with, set when it ends before its first frame is taken. */
         var refusal: FlutterError? = null
         var pacer: Pacer? = null
@@ -85,7 +88,10 @@ internal class Preview(
         var lastFrame: Long? = null
         var over = false
 
-        /** The ticket of the last report posted for any frame of this play; null while none has. Guarded by [state]. */
+        /**
+         * The ticket of the last report posted for any frame of this play, or for anything before it was taken; null
+         * while there is none. Guarded by [state].
+         */
         var told: Long? = null
 
         /** What the preview had drawn when the play began, and the longest its pacer went between two vsyncs. */
@@ -149,13 +155,22 @@ internal class Preview(
     private var shown: PreviewShownMessage? = null
     private var play: Play? = null
 
+    /** The newest play taken, over or not: Dart asks for its end once its start is answered, by when it may be over. */
+    private var newest: Play? = null
+
+    /** The ticket of the last report posted, for whatever; null while none has been. */
+    private var posted: Long? = null
+
     /**
-     * The highest token a request came with, the highest a play came with, and the one the last stop came with:
-     * Dart numbers what it asks of a preview in the order it asks.
+     * The highest token a request came with, the highest a play came with, and the one the last stop of whatever plays
+     * came with: Dart numbers what it asks of a preview in the order it asks.
      */
     private var newestToken = -1L
     private var newestPlay = -1L
     private var stoppedBefore = -1L
+
+    /** The plays whose own stop came first: each is on its way, and leaves this as it comes. */
+    private val stoppedAhead = mutableSetOf<Long>()
     private val counts = PreviewCounts()
     private var statsSentAtMicros: Long? = null
     private var statsWaiting = false
@@ -191,19 +206,28 @@ internal class Preview(
     ): Replied<PreviewStartMessage> {
         val starting = Play(token, source, PlayClock(how.from, how.framesPerSecond, how.rate, how.until, how.loop), how.reportShown)
         synchronized(state) {
+            val overtaken = token < stoppedBefore || token < newestPlay
+            // Taken in whatever comes of the play, so that a stop of it finds that it has come.
+            newestPlay = maxOf(newestPlay, token)
+            val stopped = stoppedAhead.remove(token)
             refuseGone()
             if (surfaceGone) {
                 throw FlutterError("preview-lost", "the preview has no surface to play on until the app is back on the screen", null)
             }
+            if (!overtaken) {
+                newestToken = maxOf(newestToken, token)
+                // One its own stop came before ends the play it replaces too: the stop is of no play but its own.
+                play?.let { end(it, "a newer play replaced it") }
+            }
             // The calls of one channel are answered on many threads, so a play can arrive after the stop or the
             // play that was asked after it. Its token says so, and it does not start.
-            if (token < stoppedBefore || token < newestPlay) {
+            if (overtaken || stopped) {
                 throw FlutterError("preview-play-ended", "the play was stopped or replaced before it started", null)
             }
-            newestPlay = token
-            newestToken = maxOf(newestToken, token)
-            play?.let { end(it, "a newer play replaced it") }
             play = starting
+            newest = starting
+            // Dart takes this play's start for the end of the play before it, so what that one ended with is told first.
+            starting.told = posted
             starting.drawnBefore = counts.drawn
             // Started under the lock, so that whatever ends the play finds the pacer it has to stop.
             starting.pacer = pacers.start { micros -> onVsync(starting, micros) }
@@ -212,26 +236,50 @@ internal class Preview(
     }
 
     /**
-     * Stops the play asked before the stop, waits for the frame of it that is being drawn, and answers the last frame
-     * drawn. [token] is higher than that of every request Dart made before the stop, and lower than that of every
-     * request made after it.
+     * Answers once the play of [token] has ended. One that is not the newest is over, and its answer waits for all the
+     * preview had posted by now, since the status it ended with may be on its way still.
      */
-    suspend fun stop(token: Long): Replied<PreviewAnswerMessage> {
-        var stopped: Play? = null
-        val drawing =
+    suspend fun playEnd(token: Long): Replied<Unit> {
+        val (asked, told) =
             synchronized(state) {
                 refuseEnded()
-                stoppedBefore = maxOf(stoppedBefore, token)
-                // A play asked after the stop can reach the preview before it: that play is not the stop's to end.
-                val playing = play?.takeIf { it.token < token } ?: return Replied(Result.success(answer(shown)), null)
-                end(playing, "it was stopped")
-                stopped = playing
-                inFlight?.takeIf { it.play === playing }?.left
+                newest?.takeIf { it.token == token } to posted
             }
-        drawing?.await()
-        // A stop that ended a play answers with what that play's frames had told by the one it waited for; one that
-        // matched no play has told nothing.
-        return synchronized(state) { Replied(Result.success(answer(shown)), stopped?.told) }
+        return asked?.ended?.await() ?: Replied(Result.success(Unit), told)
+    }
+
+    /**
+     * Stops whatever play was asked before the stop, as [stopIf] does. [token] is higher than that of every request Dart
+     * made before the stop, and lower than that of every request made after it: a play asked after the stop can reach
+     * the preview before it, and is not the stop's to end.
+     */
+    suspend fun stop(token: Long): Replied<PreviewAnswerMessage> =
+        stopIf({ stoppedBefore = maxOf(stoppedBefore, token) }) { it.token < token }
+
+    /** Stops the play of [token] and no other, as [stopIf] does. It can reach the preview before that play does. */
+    suspend fun stopPlay(token: Long): Replied<PreviewAnswerMessage> =
+        stopIf({ if (token > newestPlay) stoppedAhead += token }) { it.token == token }
+
+    /**
+     * Ends the play under way where [isMeant] says that it is the stop's, waits for the frame being drawn where that is a
+     * frame of a play that is over, whatever ended it, and answers the last frame drawn. What the stop says of the plays
+     * still on their way is [remember]ed first.
+     */
+    private suspend fun stopIf(
+        remember: () -> Unit,
+        isMeant: (Play) -> Boolean,
+    ): Replied<PreviewAnswerMessage> {
+        val (stopped, drawing) =
+            synchronized(state) {
+                refuseEnded()
+                remember()
+                val stopped = play?.takeIf(isMeant)?.also { end(it, "it was stopped") }
+                stopped to inFlight?.takeIf { it.play?.over == true }
+            }
+        drawing?.left?.await()
+        // It answers after what the play whose frame it waited for had told by then, or the play it ended where it waited
+        // for none; one that did neither has nothing to wait for.
+        return synchronized(state) { Replied(Result.success(answer(shown)), (drawing?.play ?: stopped)?.told) }
     }
 
     /** The last frame drawn, or no frame. */
@@ -272,9 +320,9 @@ internal class Preview(
             generation.incrementAndGet()
             if (ended) return
             surfaceGone = true
-            play?.let { end(it, "the platform took the surface") }
             // An engine that has ended is what the preview is told of, and the surface has nothing to add to it.
             if (!engineGone) tell(PreviewStateMessage.LOST, null)
+            play?.let { end(it, "the platform took the surface") }
         }
         // A write under way finishes, and every later one finds the generation moved. This is the main thread, so the
         // wait is cut short whatever holds the surface, and whatever the engine is doing.
@@ -305,10 +353,10 @@ internal class Preview(
         synchronized(state) {
             if (ended || engineGone) return
             engineGone = true
+            tell(PreviewStateMessage.UNAVAILABLE, null)
             play?.let { end(it, "the engine has ended") }
             waiting?.let { leave(it, notStarted(engineHandle)) }
             waiting = null
-            tell(PreviewStateMessage.UNAVAILABLE, null)
         }
     }
 
@@ -525,8 +573,10 @@ internal class Preview(
             }
         drawnGeneration = drawn.generation
         if (!ended) {
-            // A frame that landed just before the platform took the surface does not make the preview ready.
-            if (!surfaceGone && !engineGone) tell(PreviewStateMessage.READY, null, ask)
+            // Only a frame the surface showed makes the preview ready, and clears a failure: a present that showed
+            // nothing leaves the texture, and so the status, as they were. Nor does a frame that landed just before the
+            // platform took the surface.
+            if (drawn.shown && !surfaceGone && !engineGone) tell(PreviewStateMessage.READY, null, ask)
             // The answer of `stop` is final: a frame of a play that has ended is told to nobody, and a frame
             // the surface showed nothing of is told to nobody whatever asked it.
             if (report != null && (playing == null || (playing.reportShown && !playing.over))) post(event(shown = report), ask)
@@ -551,26 +601,34 @@ internal class Preview(
         val error = failure.toFlutterError()
         // A surface that cannot be written changes the state. A request the engine refuses fails by itself, which is
         // all a `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it
-        // is the status's error, and the next frame drawn clears it.
+        // is the status's error, and the next frame shown clears it.
         if (failure is SurfaceLost && !ended && !engineGone) tell(PreviewStateMessage.LOST, error, ask)
         ask.play?.let {
             val ongoing = it.started.isCompleted && !it.over
+            if (ongoing && failure !is SurfaceLost && !ended && !engineGone && !surfaceGone) told(error, ask)
             end(it, "a frame of it could not be drawn: ${error.message}", error)
-            if (ongoing && failure !is SurfaceLost && !ended && status.state == PreviewStateMessage.READY) {
-                tell(PreviewStateMessage.READY, error, ask)
-            }
         }
         if (ask.answer == null && ask.play == null) {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
             // otherwise be asked for the same picture as fast as it can refuse.
             redrawFailedAt = seen
-            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is:
-            // the surface is there to draw on, and the next frame drawn clears it.
-            if (failure !is SurfaceLost && !ended && !engineGone && !surfaceGone) tell(PreviewStateMessage.READY, error, ask)
+            // Nobody asked for this picture, so the status is the one place its refusal can be told, as a play's is,
+            // and the next frame shown clears it.
+            if (failure !is SurfaceLost && !ended && !engineGone && !surfaceGone) told(error, ask)
             trace.note(id, "the texture's picture could not be drawn again: ${error.message}")
         }
         leave(ask, if (ended) null else error)
     }
+
+    /**
+     * Tells [error] as the status's, keeping the state the preview has, for [serving]: only a frame shown makes a
+     * preview ready, so a refusal leaves a lost preview lost and a ready one ready, each with the refusal to say why.
+     * Called under [state].
+     */
+    private fun told(
+        error: FlutterError,
+        serving: Ask,
+    ) = tell(status.state, error, serving)
 
     /** Completes [ask] as left undrawn: failed with [error], or replaced when there is none. */
     private fun leave(
@@ -639,7 +697,10 @@ internal class Preview(
         return more
     }
 
-    /** Ends [playing] for [why]: its pacer stops, and the frame of it that waits is dropped. Called under [state]. */
+    /**
+     * Ends [playing] for [why]: its pacer stops, the frame of it that waits is dropped, and Dart is answered that it has
+     * ended, after what the preview was told of it, which comes before this. Called under [state].
+     */
     private fun end(
         playing: Play,
         why: String,
@@ -658,6 +719,7 @@ internal class Preview(
             // A frame of it that is being drawn may still land, and start it: it is refused once that frame has left.
             if (inFlight?.play !== playing) refuse(playing)
         }
+        playing.ended.complete(Replied(Result.success(Unit), posted))
         trace.note(
             id,
             "a play ended ($why): it put ${counts.drawn - playing.drawnBefore} frames into the texture, and the longest gap " +
@@ -691,6 +753,7 @@ internal class Preview(
         serving: Ask?,
     ) {
         val ticket = events.post(event)
+        posted = ticket
         serving?.let {
             it.told = ticket
             it.play?.told = ticket
@@ -767,6 +830,7 @@ internal fun FlutterError.toPreviewFailure(): PreviewFailureMessage {
         detail = parts?.get("detail") as? String,
         command = parts?.get("command") as? String,
         step = (parts?.get("step") as? Number)?.toLong(),
+        reason = parts?.get("reason") as? String,
     )
 }
 

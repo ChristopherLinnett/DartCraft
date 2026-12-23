@@ -18,8 +18,8 @@ import 'state/composition_values.dart';
 ///
 /// The engine reads the reference anew for each frame, so a source made with none follows the active composition, and
 /// one whose reference names no composition (an item that is none, a composition that has gone) is the engine's own
-/// [NotFoundException] of the `show`, or the error of the status a play under way ends with. The engine can give an id
-/// out again once the project is replaced, and the frame is then of whichever composition holds it.
+/// [NotFoundException]: a `show` fails with it, and a play under way ends as the status is told with it. The engine can
+/// give an id out again once the project is replaced, and the frame is then of whichever composition holds it.
 PreviewSource compositionSource([ItemReference? comp]) => PreviewSource(
   encodeJson(
     requestFields(<String, Object?>{PreviewRequestMethodKeys.comp: comp}),
@@ -95,7 +95,7 @@ extension CompositionPreviews on PreviewController {
   /// Throws an [InvalidParamsException], with nothing handed to the preview, for the numbers and the loop
   /// [refusePlay] refuses — which a route that reads the composition first asks before it reads, so that a refused
   /// play leaves the play before it running — and the [CraftException] the preview refuses the play with.
-  Future<PreviewPlayback> playComp(
+  PreviewPlay playComp(
     CompositionState composition, {
     ItemReference? comp,
     double from = 0,

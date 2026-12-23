@@ -1,7 +1,10 @@
 import CoreVideo
+import CraftBridge
+import CraftBridgeEffects
 import Flutter
 import Foundation
 import Testing
+import os
 
 @testable import dart_craft
 
@@ -12,6 +15,9 @@ import Testing
 /// plugin's registration of the engine, which the app's own Flutter engine runs, and the host and the preview the
 /// core's plugin makes, called as Pigeon calls them. Its figures and the pixels the texture is held to are the ones the
 /// Dart test reads, from the one asset both read.
+///
+/// Beside it, the same engine refuses a preview's frame because no surface is attached, and what the call and the lost
+/// preview's status carry names the reason the parent reads in that refusal.
 @Suite(.timeLimit(.minutes(2))) struct GpuPreviewAcceptanceTests {
     /// The noun the plugin registers its engine's starter under, which Dart's `EffectsEngine.start` names.
     private static let noun = "effects"
@@ -59,6 +65,52 @@ import Testing
             try pixel(of: buffer, x: scene.width / 2, y: scene.height / 2), scene.pixels.solid, "the middle")
         scene.expectPixel(try pixel(of: buffer, x: 0, y: 0), scene.pixels.nothing, "the corner")
 
+        try await host.endPreview(preview: preview.preview)
+        try await host.shutDown(handle: engine)
+    }
+
+    /// The bridge has the engine attach a buffer and present into it in one call, so no preview of it presents with no
+    /// surface. The engine's door here is the plugin's but for that call, which, once the first frame has kept the
+    /// preview on the GPU, presents into a slot of the engine's own that has been let go.
+    @Test func aFramePresentedWithNoSurfaceAttachedIsRefusedWithTheReasonNoSurface() async throws {
+        let noun = "effects-no-surface"
+        EngineRegistry.register(noun) { folders, gpu in
+            let engine = try await EffectsEngine.start(folders: folders, gpu: gpu.parentChoice)
+            let isFirst = OSAllocatedUnfairLock(initialState: true)
+            return ParentEngineDoor(
+                request: engine.requestJSON, mcp: engine.mcp, frame: engine.frameJSON(params:format:),
+                job: engine.jobJSON, recovery: engine.recovery, shutDown: engine.shutDown,
+                previewInto: { params, buffer, turn in
+                    let first = isFirst.withLock { first in
+                        defer { first = false }
+                        return first
+                    }
+                    if first { return try await engine.previewShownJSON(params: params, into: buffer, turn: turn) }
+                    let slot = try await engine.attachPreviewSlot(buffer, turn: turn)
+                    try await slot.detach(turn: turn)
+                    return try await slot.presentShown(params: params, turn: turn)
+                }, endPreview: engine.endPreview(turn:)
+            ).asPreviewingBridgeEngine()
+        }
+        let plugin = DartCraftPlugin(textures: KeptTextures())
+        let told = Told()
+        plugin.previewSender.onListen(
+            withArguments: nil, sink: PigeonEventSink<PreviewEventMessage>({ told.hear($0 as? PreviewEventMessage) }))
+        let host = plugin.host
+        let session = try await host.beginSession().session
+        let engine = try await host.startEngine(noun: noun, options: StartMessage(folders: nil, gpu: .preferred))
+        _ = try await exec("comp.new", ["width": 64, "height": 64], on: engine, of: host, session: session)
+        let preview = try await host.createPreview(
+            session: session, handle: engine, size: PreviewSizeMessage(width: 64, height: 64))
+        let source = FlutterStandardTypedData(bytes: Data("{}".utf8))
+        #expect(try await host.showPreview(preview: preview.preview, token: 1, source: source, seconds: 0).shown != nil)
+        let refused = await #expect(throws: PigeonError.self) {
+            _ = try await host.showPreview(preview: preview.preview, token: 2, source: source, seconds: 0)
+        }
+        #expect(refused?.code == "gpu")
+        #expect((refused?.details as? [String: any Sendable])?["reason"] as? String == "noSurface")
+        // The show is answered once what it told is sent, so the status of its loss is here.
+        #expect(told.statuses.last?.state == .lost && told.statuses.last?.failure?.reason == "noSurface")
         try await host.endPreview(preview: preview.preview)
         try await host.shutDown(handle: engine)
     }

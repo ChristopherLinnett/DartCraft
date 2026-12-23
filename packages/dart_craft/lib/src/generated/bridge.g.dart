@@ -1024,6 +1024,7 @@ class PreviewFailureMessage {
     this.detail,
     this.command,
     this.step,
+    this.reason,
   });
 
   String kind;
@@ -1036,8 +1037,10 @@ class PreviewFailureMessage {
 
   int? step;
 
+  String? reason;
+
   List<Object?> _toList() {
-    return <Object?>[kind, message, detail, command, step];
+    return <Object?>[kind, message, detail, command, step, reason];
   }
 
   Object encode() {
@@ -1052,6 +1055,7 @@ class PreviewFailureMessage {
       detail: result[2] as String?,
       command: result[3] as String?,
       step: result[4] as int?,
+      reason: result[5] as String?,
     );
   }
 
@@ -1068,7 +1072,8 @@ class PreviewFailureMessage {
         _deepEquals(message, other.message) &&
         _deepEquals(detail, other.detail) &&
         _deepEquals(command, other.command) &&
-        _deepEquals(step, other.step);
+        _deepEquals(step, other.step) &&
+        _deepEquals(reason, other.reason);
   }
 
   @override
@@ -1077,7 +1082,7 @@ class PreviewFailureMessage {
 
   @override
   String toString() {
-    return 'PreviewFailureMessage(kind: $kind, message: $message, detail: $detail, command: $command, step: $step)';
+    return 'PreviewFailureMessage(kind: $kind, message: $message, detail: $detail, command: $command, step: $step, reason: $reason)';
   }
 }
 
@@ -2041,7 +2046,53 @@ class CraftBridgeApi {
     return pigeonVar_replyValue! as PreviewStartMessage;
   }
 
-  /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+  /// Answers once the play of [token] has ended, whatever ended it, and at once where it has by then. Dart asks it of
+  /// each play whose start was answered. A play's end is an answer of its own and no part of a [PreviewStatusMessage]:
+  /// a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
+  /// it can say neither that a play has ended nor which.
+  Future<void> awaitPlayEnd(int preview, int token) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitPlayEnd$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview, token],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+  /// has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+  /// as it would have done had it come first, and does not start.
+  Future<PreviewAnswerMessage> stopPlay(int preview, int token) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPlay$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[preview, token],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PreviewAnswerMessage;
+  }
+
+  /// Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
   /// higher than that of every request made before the stop and lower than that of every request made after it, so
   /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
   /// stop that reaches the native side before it is not stopped.

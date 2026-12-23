@@ -47,6 +47,8 @@ const _previewBridgeNames = {
   'createPreview',
   'showPreview',
   'playPreview',
+  'awaitPlayEnd',
+  'stopPlay',
   'stopPreview',
   'shownPreview',
   'sizePreview',

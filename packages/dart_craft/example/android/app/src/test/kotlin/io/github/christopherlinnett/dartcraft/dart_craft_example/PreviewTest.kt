@@ -39,6 +39,12 @@ import io.github.christopherlinnett.dartcraft.PreviewRequests
 import io.github.christopherlinnett.dartcraft.PreviewSurface
 import io.github.christopherlinnett.dartcraft.StartMessage
 import io.github.christopherlinnett.dartcraft.utf8Length
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.future.asCompletableFuture
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -52,6 +58,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -280,6 +287,8 @@ class PreviewTest : HostTesting() {
             listOf<suspend () -> Unit>(
                 { host.showPreview(GONE, 1, source(), 0.0) },
                 { host.playPreview(GONE, 1, source(), play()) },
+                { host.awaitPlayEnd(GONE, 1) },
+                { host.stopPlay(GONE, 1) },
                 { host.stopPreview(GONE, 1) },
                 { host.shownPreview(GONE) },
                 { host.sizePreview(GONE, size(1, 1)) },
@@ -1086,21 +1095,193 @@ class PreviewTest : HostTesting() {
         }
     }
 
-    @Test fun `a play stopped while its first frame is being drawn starts at that frame, which the stop answers`() {
+    /**
+     * Asks for the end of the play of [token], as Dart does once its start is answered. Where the play goes on, the call
+     * waits for its end when this returns.
+     */
+    private fun endOf(
+        preview: PreviewMessage,
+        token: Long,
+        on: CraftBridgeHost = host,
+    ): CompletableFuture<Unit> = onTheHostsDispatcher { on.awaitPlayEnd(preview.preview, token) }.asCompletableFuture()
+
+    @Test fun `a play's end is answered once it is over, whatever ended it, and at once to who asks for it later`() {
+        val ends =
+            listOf<Pair<String, (PreviewMessage) -> Unit>>(
+                "a stop" to { pigeon { host.stopPreview(it.preview, tokens.incrementAndGet()) } },
+                "its own stop" to { pigeon { host.stopPlay(it.preview, tokens.get()) } },
+                "a newer play" to { played(it) },
+                "a trip off the screen" to { main.call { surface.watching!!.onSurfaceCleanup() } },
+                "the engine's end" to { pigeon { host.shutDown(engine) } },
+                "its preview's end" to { pigeon { host.endPreview(it.preview) } },
+            )
+        for ((why, end) in ends) {
+            engine = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+            val preview = created()
+            val token = tokens.incrementAndGet()
+            val started = played(preview, token = token)
+            assertTrue(vsync(T0))
+            started.answer()
+            val ended = endOf(preview, token)
+            // The play goes on, and its end with it: the frame after the one it was asked at is drawn.
+            assertTrue(vsync(T0 + FRAME_MICROS))
+            assertFalse(why, ended.isDone)
+            end(preview)
+            ended.answer()
+            if (why != "its preview's end") endOf(preview, token).answer()
+        }
+    }
+
+    @Test fun `a play's end is answered to everyone who asks for it, however the asking and the end meet`() {
+        val ends =
+            listOf<Pair<String, suspend (PreviewMessage) -> Unit>>(
+                "a stop" to { host.stopPreview(it.preview, tokens.incrementAndGet()) },
+                "its own stop" to { host.stopPlay(it.preview, tokens.get()) },
+                "a newer play" to { playing(it) },
+                "a refused frame" to { pacers.vsync(T0 + 2 * FRAME_MICROS) },
+                "a trip off the screen" to { main.call { surface.watching!!.onSurfaceCleanup() } },
+                "its preview's end" to { host.endPreview(it.preview) },
+            )
+        repeat(CYCLES) { cycle ->
+            val (why, end) = ends[cycle % ends.size]
+            engine = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+            val preview = created()
+            val token = tokens.incrementAndGet()
+            val started = played(preview, token = token, source = source(64, 64, fail = "notFound", failAfter = 2))
+            assertTrue(vsync(T0))
+            started.answer()
+            val ending = AtomicBoolean()
+            pigeon {
+                withTimeout(TimeUnit.SECONDS.toMillis(WAIT_SECONDS)) {
+                    // No play has this number, so none of it is under way.
+                    host.awaitPlayEnd(preview.preview, UNASKED)
+
+                    fun ask(start: CoroutineStart = CoroutineStart.DEFAULT) =
+                        async(Dispatchers.IO, start) {
+                            runCatching { host.awaitPlayEnd(preview.preview, token) }.exceptionOrNull().also {
+                                assertTrue("$why: answered while the play went on", ending.get())
+                            }
+                        }
+                    // Each waits for the end before anything can end the play or its preview.
+                    val before = List(2) { ask(CoroutineStart.UNDISPATCHED) }
+                    // The play goes on for a frame, in which an answer that waits for nothing comes.
+                    assertTrue(vsync(T0 + FRAME_MICROS))
+                    ending.set(true)
+                    val meanwhile = List(2) { ask() }
+                    end(preview)
+                    assertEquals(why, listOf(null, null), before.awaitAll())
+                    // One that asks once its preview is gone is told that, which says as much.
+                    val refused = meanwhile.awaitAll().filterNotNull()
+                    assertTrue("$why: $refused", refused.all { why == "its preview's end" && (it as FlutterError).code == "unknown-preview" })
+                }
+                if (why != "its preview's end") host.endPreview(preview.preview)
+            }
+        }
+    }
+
+    @Test fun `a refusal of another request leaves the play under way, whether it loses the preview or not`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        val started = CompletableFuture.supplyAsync { pigeon { asking.playPreview(preview.preview, 2, source(), play()) } }
+        eventually("the pacer starts") { pacers.started.size == 1 }
+        assertTrue(vsync(T0))
+        started.answer()
+        val ended = endOf(preview, 2, asking)
+        // A show the GPU refuses loses the preview, and the play's next frame finds it again.
+        door.presentFailures.add(GpuException("the device failed", "the device failed", GpuRefusal.DEVICE_ERROR))
+        assertEquals("gpu", failure { asking.showPreview(preview.preview, 3, source(), 3.0) }.code)
+        assertEquals(PreviewStateMessage.LOST, statusOf(preview).state)
+        assertTrue(vsync(T0 + FRAME_MICROS))
+        assertEquals(PreviewStateMessage.READY, statusOf(preview).state)
+        // Nor does the play end where the picture drawn again at a new size is refused.
+        door.presentFailures.add(InvalidParamsException("`frame`: an unknown comp", "the request is refused"))
+        pigeon { asking.sizePreview(preview.preview, size(270, 480)) }
+        eventually("the refusal is told") { statusOf(preview).failure != null }
+        assertTrue(vsync(T0 + 2 * FRAME_MICROS))
+        assertNull(statusOf(preview).failure)
+        assertFalse(pacers.started.single().stopped)
+        assertFalse(ended.isDone)
+        pigeon { asking.stopPreview(preview.preview, 4) }
+        ended.answer()
+    }
+
+    @Test fun `a play that stands at its end has not ended until it is stopped, and an older play has`() {
         val preview = created()
-        val starting = played(preview, token = 1)
-        val rendering = Gate().also { surface.loadGate = it }
-        pacers.vsync(T0)
-        rendering.awaitArrival()
-        val stopped = CompletableFuture.supplyAsync { pigeon { host.stopPreview(preview.preview, 2) } }
-        eventually("the stop ends the play") { pacers.started.single().stopped }
-        surface.loadGate = null
-        rendering.open()
-        // The frame lands, so the preview holds the play: its answer says it started, where a refusal would say not.
-        assertEquals(T0, starting.answer().startMicros)
-        val answer = stopped.answer()
-        assertEquals(1L, answer.shown!!.token)
-        assertEquals(emptyList<Long>(), answer.released)
+        val older = tokens.incrementAndGet()
+        val first = played(preview, token = older)
+        assertTrue(vsync(T0))
+        first.answer()
+        val token = tokens.incrementAndGet()
+        val started = played(preview, play(until = 0.0), token = token)
+        assertFalse(vsync(T0))
+        started.answer()
+        val ended = endOf(preview, token)
+        endOf(preview, older).answer()
+        assertNotNull(pigeon { host.stopPreview(preview.preview, token) }.shown)
+        assertFalse("a stop older than the play ends nothing of it", ended.isDone)
+        pigeon { host.stopPreview(preview.preview, tokens.incrementAndGet()) }
+        ended.answer()
+    }
+
+    @Test fun `a play's end is answered after the status it ended with has been told, however late it is asked for`() {
+        val ends =
+            listOf<Triple<String, PreviewStateMessage, (PreviewMessage) -> Unit>>(
+                Triple("a refused frame", PreviewStateMessage.READY) { pacers.vsync(T0 + FRAME_MICROS) },
+                Triple("a refused frame, with a newer play begun since", PreviewStateMessage.READY) {
+                    val pacer = pacers.started.last()
+                    pacers.vsync(T0 + FRAME_MICROS)
+                    eventually("the refusal ends the play") { pacer.stopped }
+                    played(it)
+                },
+                Triple("a trip off the screen", PreviewStateMessage.LOST) { surface.watching!!.onSurfaceCleanup() },
+                Triple("the engine's end", PreviewStateMessage.UNAVAILABLE) { pigeon { host.shutDown(engine) } },
+            )
+        for ((why, state, end) in ends) {
+            engine = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+            val preview = created()
+            val token = tokens.incrementAndGet()
+            val started = played(preview, token = token, source = source(fail = "notFound", failAfter = 1))
+            assertTrue(vsync(T0))
+            started.answer()
+            main.settle()
+            val heard = CopyOnWriteArrayList<String>()
+            val held = holdMain(heard)
+            val pacer = pacers.started.last()
+            try {
+                end(preview)
+                eventually("$why ends the play") { pacer.stopped }
+                // Asked for only now, as Dart asks once it has read the start's answer: the status is on its way still.
+                val ended = answeredHeard(heard) { pigeon { host.awaitPlayEnd(preview.preview, token) } }
+                answerWaitsForMain(ended)
+                releaseAndWeigh(held, heard, ended)
+                assertEquals(why, state, statusOf(preview).state)
+                assertEquals(why, state == PreviewStateMessage.READY, statusOf(preview).failure != null)
+            } finally {
+                held.open()
+            }
+        }
+    }
+
+    @Test fun `a play stopped while its first frame is being drawn starts at that frame, which the stop answers`() {
+        for (stop in listOf<suspend (Long) -> PreviewAnswerMessage>({ host.stopPreview(it, 2) }, { host.stopPlay(it, 1) })) {
+            val preview = created()
+            val starting = played(preview, token = 1)
+            val rendering = Gate().also { surface.loadGate = it }
+            pacers.vsync(T0)
+            rendering.awaitArrival()
+            val stopped = CompletableFuture.supplyAsync { pigeon { stop(preview.preview) } }
+            eventually("the stop ends the play") { pacers.started.last().stopped }
+            surface.loadGate = null
+            rendering.open()
+            // The frame lands, so the preview holds the play: its answer says it started, where a refusal would say not.
+            assertEquals(T0, starting.answer().startMicros)
+            val answer = stopped.answer()
+            assertEquals(1L, answer.shown!!.token)
+            assertEquals(emptyList<Long>(), answer.released)
+            // It was over before it started, and its end is answered all the same.
+            endOf(preview, 1).answer()
+        }
     }
 
     @Test fun `a frame of a play that a new size overtakes is drawn again at the new size while the play goes on`() {
@@ -1133,6 +1314,48 @@ class PreviewTest : HostTesting() {
         rendering.open()
         assertEquals(0.1, stopped.answer()!!.seconds, 0.0)
         assertEquals(listOf(0.0), events().mapNotNull { it.shown?.seconds })
+    }
+
+    @Test fun `a stop of a play already over answers the frame of it that is still being drawn, once that has landed and is told`() {
+        val stops =
+            listOf<Pair<String, suspend (Long) -> PreviewAnswerMessage>>(
+                "a stop of whatever plays" to { host.stopPreview(it, 4) },
+                "the play's own stop" to { host.stopPlay(it, 1) },
+            )
+        val ends =
+            listOf<Pair<String, (PreviewMessage) -> Unit>>(
+                "a stop" to { CompletableFuture.supplyAsync { pigeon { host.stopPreview(it.preview, 2) } } },
+                "a newer play" to { played(it, token = 3) },
+            )
+        for ((what, stop) in stops) {
+            for ((why, end) in ends) {
+                val preview = created()
+                played(preview, token = 1)
+                vsync(T0)
+                val pacer = pacers.started.last()
+                val rendering = Gate().also { surface.loadGate = it }
+                pacers.vsync(T0 + 100_000)
+                rendering.awaitArrival()
+                end(preview)
+                eventually("$why ends the play") { pacer.stopped }
+                // A second after the last statistics the next go at once, and they are all this frame tells.
+                clock.addAndGet(1_000_000)
+                val heard = CopyOnWriteArrayList<String>()
+                val held = holdMain(heard)
+                try {
+                    val again = answeredHeard(heard) { pigeon { stop(preview.preview) }.shown }
+                    Thread.sleep(SETTLE_MILLIS)
+                    assertFalse("$what, after $why, waited for no frame", again.isDone)
+                    surface.loadGate = null
+                    rendering.open()
+                    eventually("the frame lands") { shownReport()!!.seconds == 0.1 }
+                    answerWaitsForMain(again)
+                    assertEquals("$what, after $why", 0.1, releaseAndWeigh(held, heard, again)!!.seconds, 0.0)
+                } finally {
+                    held.open()
+                }
+            }
+        }
     }
 
     @Test fun `a stop answers when the surface is taken from under the frame it waits for`() {
@@ -1284,6 +1507,55 @@ class PreviewTest : HostTesting() {
         assertEquals(2, pacers.started.size)
     }
 
+    @Test fun `a play's own stop ends that play and no other, however late it comes`() {
+        val preview = created()
+        for (token in 1L..2L) {
+            val started = played(preview, token = token)
+            assertTrue(vsync(T0))
+            started.answer()
+        }
+        val ended = endOf(preview, 2)
+
+        fun stops(token: Long) = pigeon { host.stopPlay(preview.preview, token) }.shown!!.token
+        // The older play is over, and the newer one plays on.
+        assertEquals(2L, stops(1))
+        assertTrue(vsync(T0 + FRAME_MICROS))
+        assertFalse(ended.isDone)
+        repeat(2) { assertEquals(2L, stops(2)) }
+        ended.answer()
+        assertTrue(pacers.started.last().stopped)
+    }
+
+    @Test fun `a play whose own stop came first ends the play before it, as it would have, and does not start`() {
+        val preview = created()
+        assertNull(pigeon { host.stopPlay(preview.preview, 2) }.shown)
+        // The stop is of the play on its way alone: the one before that starts, and plays until it comes, though the stop
+        // is asked again meanwhile.
+        val older = played(preview, token = 1)
+        assertTrue(vsync(T0))
+        older.answer()
+        val ended = endOf(preview, 1)
+        assertEquals(1L, pigeon { host.stopPlay(preview.preview, 2) }.shown!!.token)
+        assertTrue(vsync(T0 + FRAME_MICROS))
+        assertFalse(ended.isDone)
+        val stopped = failure { host.playPreview(preview.preview, 2, source(), play()) }
+        assertEquals("preview-play-ended", stopped.code)
+        assertEquals("the play was stopped or replaced before it started", stopped.message)
+        ended.answer()
+        assertTrue(pacers.started.single().stopped)
+        val newer = played(preview, token = 3)
+        assertTrue(vsync(T0))
+        newer.answer()
+        // One that comes after a play asked after it takes no place, so it ends nothing and the newer plays on.
+        pigeon { host.stopPlay(preview.preview, 4) }
+        val newest = played(preview, token = 5)
+        assertTrue(vsync(T0))
+        newest.answer()
+        assertEquals("preview-play-ended", failure { host.playPreview(preview.preview, 4, source(), play()) }.code)
+        assertFalse(pacers.started.last().stopped)
+        assertTrue(vsync(T0 + FRAME_MICROS))
+    }
+
     @Test fun `a stop that reaches the preview after a play asked after it leaves that play playing`() {
         val preview = created()
         played(preview, token = 5)
@@ -1376,7 +1648,7 @@ class PreviewTest : HostTesting() {
         }
     }
 
-    @Test fun `a picture the engine refuses as it is drawn again is the error of a ready status, asked again only when the surface changes, and a frame clears it`() {
+    @Test fun `a picture the engine refuses as it is drawn again is the status's error in the state the preview had, asked again only when the surface changes, and a frame clears it`() {
         val preview = created()
         show(preview, 1.0, source = source(fail = "gpu", failAfter = 1))
         assertEquals(1, made.previewsAsked.get())
@@ -1388,12 +1660,14 @@ class PreviewTest : HostTesting() {
         assertEquals("gpu", told.failure!!.kind)
         // Refused, it is not asked for again at once.
         assertEquals(2, made.previewsAsked.get())
-        // The surface's next change asks once more, and the refusal is told again over the surface's own `lost`.
+        // The surface's next change asks once more, and the refusal is told over the surface's own `lost`, which it
+        // keeps: nothing has been drawn on the surface that came back.
         main.call { surface.watching!!.onSurfaceCleanup() }
         main.call { surface.watching!!.onSurfaceAvailable() }
         eventually("the return asks again") { made.previewsAsked.get() == 3 }
         eventually("the second refusal is told") { events().mapNotNull { it.status }.last().failure != null }
-        assertEquals(PreviewStateMessage.READY, states().last())
+        assertEquals(PreviewStateMessage.LOST, states().last())
+        assertEquals("gpu", events().mapNotNull { it.status }.last().failure!!.kind)
         // The next frame drawn clears it, and nothing was asked between.
         assertNotNull(show(preview, 2.0))
         assertEquals(4, made.previewsAsked.get())
@@ -1690,14 +1964,15 @@ class PreviewTest : HostTesting() {
             // The play's newest news: a further frame is drawn and has told it while main holds back, and the
             // call that started the play was answered with long ago.
             vsync(T0 + FRAME_MICROS)
-            // The stop matches no play: its token does not outrank the play's, so it posts nothing. It should
-            // answer, with the frame last drawn, while the hold stands, waiting on nothing the play left on
-            // its way. The wait is bounded: a stop that waited wrongly on the held send fails the test by name.
-            val stopped =
-                CompletableFuture
-                    .supplyAsync { pigeon { host.stopPreview(preview.preview, playedToken) }.shown }
-                    .answer()
-            assertEquals(2L, stopped!!.drawn)
+            // The stop matches no play: its token does not outrank the play's, or is an older play's own, so it posts
+            // nothing. It should answer, with the frame last drawn, while the hold stands, waiting on nothing the play
+            // left on its way. The wait is bounded: a stop that waited wrongly on the held send fails the test by name.
+            for (stop in listOf<suspend () -> PreviewAnswerMessage>(
+                { host.stopPreview(preview.preview, playedToken) },
+                { host.stopPlay(preview.preview, playedToken - 1) },
+            )) {
+                assertEquals(2L, CompletableFuture.supplyAsync { pigeon(stop).shown }.answer()!!.drawn)
+            }
         } finally {
             held.open()
         }
@@ -1823,12 +2098,17 @@ class PreviewTest : HostTesting() {
         repeat(CYCLES) { cycle ->
             val preview = created()
             show(preview, 1.0)
+            var ended: CompletableFuture<Unit>? = null
             if (cycle % 2 == 0) {
-                played(preview)
+                val token = tokens.incrementAndGet()
+                played(preview, token = token)
                 vsync(T0)
+                ended = endOf(preview, token)
             }
             pigeon { host.endPreview(preview.preview) }
             assertEquals("unknown-preview", failure { host.shownPreview(preview.preview) }.code)
+            // Nobody waits on for the end of a play that is gone.
+            ended?.answer()
         }
         // Every texture let go once, on the main thread, with nobody left to tell; every play's pacer stopped.
         assertEquals(CYCLES, surfaces.made.size)
@@ -1942,6 +2222,10 @@ class PreviewTest : HostTesting() {
     ): PreviewMessage =
         created(of = handle, on = asking).also { assertNotNull(pigeon { asking.showPreview(it.preview, 1, source(), 1.0) }.shown) }
 
+    /** The name Dart knows [reason] by: the parent's own, spelled as Swift spells it. */
+    private fun nameInDart(reason: GpuRefusal): String =
+        reason.name.lowercase().split('_').reduce { name, part -> name + part.replaceFirstChar(Char::uppercase) }
+
     /** The newest status told of [of]. */
     private fun statusOf(of: PreviewMessage) = events().filter { it.preview == of.preview }.mapNotNull { it.status }.last()
 
@@ -2018,6 +2302,152 @@ class PreviewTest : HostTesting() {
         // One send carries the counts as they stand, the skipped present's replacement among them.
         assertEquals(listOf(1L, 2L), events().mapNotNull { it.stats?.drawn })
         assertEquals(1L, events().mapNotNull { it.stats }.last().replaced)
+    }
+
+    @Test fun `a present that showed nothing after a refusal keeps the preview lost with it, and only a shown frame makes it ready`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        door.presentFailures.add(GpuException("the device failed", "the device failed", GpuRefusal.DEVICE_ERROR))
+        assertEquals("gpu", failure { asking.showPreview(preview.preview, 2, source(), 2.0) }.code)
+        val lost = statusOf(preview)
+        assertEquals(PreviewStateMessage.LOST, lost.state)
+        assertEquals("deviceError", lost.failure!!.reason)
+        // The engine answers the next present and the surface shows nothing of it: the texture is as it was, and so is
+        // what Dart is told of it.
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
+        assertEquals(3, door.presentsBegun.get())
+        assertEquals(lost, statusOf(preview))
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 4, source(), 4.0) }.shown)
+        assertEquals(PreviewStateMessage.READY, statusOf(preview).state)
+        assertNull(statusOf(preview).failure)
+    }
+
+    @Test fun `a preview none of whose presents showed anything is still starting, and its first shown frame makes it ready`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
+        assertEquals(emptyList<PreviewStateMessage>(), states())
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
+        assertEquals(listOf(PreviewStateMessage.READY), states())
+    }
+
+    @Test fun `a picture drawn again on the return that shows nothing leaves the preview lost until a frame is shown`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        main.call { surface.watching!!.onSurfaceCleanup() }
+        repeat(2) { door.presentAnswers.add(Presented.SKIPPED) }
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        // The show waits for the picture drawn again, and shows nothing itself, so what is told by its answer is what
+        // the picture left.
+        assertNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
+        assertEquals(3, door.presents.size)
+        assertEquals(PreviewStateMessage.LOST, statusOf(preview).state)
+        assertNull(statusOf(preview).failure)
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
+        assertEquals(PreviewStateMessage.READY, statusOf(preview).state)
+    }
+
+    @Test fun `a play's refusal after a first frame that showed nothing is told while the preview is still starting`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
+        val played = CompletableFuture.supplyAsync { pigeon { asking.playPreview(preview.preview, 1, source(), play()) } }
+        eventually("the pacer starts") { pacers.started.size == 1 }
+        door.presentAnswers.add(Presented.SKIPPED)
+        assertTrue(vsync(T0, drawsFrame = false))
+        played.answer()
+        // The surface is not what fails, so the refusal is no loss: the play it ended has no call left to tell it.
+        door.presentFailures.add(InvalidParamsException("`frame`: an unknown comp", "the request is refused"))
+        pacers.vsync(T0 + FRAME_MICROS)
+        eventually("the play's refusal is told") { events().any { it.status?.failure != null } }
+        val told = events().mapNotNull { it.status }.single()
+        assertEquals(PreviewStateMessage.STARTING, told.state)
+        assertEquals("invalidParams", told.failure!!.kind)
+        assertTrue(pacers.started.single().stopped)
+    }
+
+    @Test fun `a play that ends as the one before it did has its end answered, and the status is not told again`() {
+        val ends =
+            listOf<Pair<String, (GpuStandIn, Long) -> Unit>>(
+                "a refusal" to { door, at ->
+                    door.presentFailures.add(InvalidParamsException("`frame`: an unknown comp", "the request is refused"))
+                    pacers.vsync(at)
+                },
+                "a loss" to { door, at ->
+                    door.presentFailures.add(GpuException("the device failed", "the device failed", GpuRefusal.DEVICE_ERROR))
+                    pacers.vsync(at)
+                },
+                "a trip off the screen" to { _, _ -> main.call { surface.watching!!.onSurfaceCleanup() } },
+            )
+        for ((why, end) in ends) {
+            val door = GpuStandIn()
+            val (asking, noun) = gpuDoor(door)
+            val preview = drawnPreview(asking, noun)
+            val before = statusOf(preview)
+            for (token in 2L..3L) {
+                val at = T0 + token * 1_000_000
+                val pacer = pacers.started.size
+                val started = CompletableFuture.supplyAsync { pigeon { asking.playPreview(preview.preview, token, source(), play()) } }
+                eventually("the pacer starts") { pacers.started.size == pacer + 1 }
+                // Its first frame shows nothing, so the status the play before it ended with stands.
+                door.presentAnswers.add(Presented.SKIPPED)
+                pacers.vsync(at)
+                started.answer()
+                val ended = endOf(preview, token, asking)
+                end(door, at + FRAME_MICROS)
+                ended.answer()
+                if (why == "a trip off the screen") {
+                    val presents = door.presentsBegun.get()
+                    door.presentAnswers.add(Presented.SKIPPED)
+                    main.call { surface.watching!!.onSurfaceAvailable() }
+                    eventually("the picture is drawn again") { door.presents.size > presents }
+                }
+            }
+            val told = events().filter { it.preview == preview.preview }.mapNotNull { it.status }
+            assertEquals("$why, told twice: $told", 2, told.size)
+            assertEquals(before, told.first())
+            assertEquals(why, if (why == "a refusal") PreviewStateMessage.READY else PreviewStateMessage.LOST, told.last().state)
+        }
+    }
+
+    @Test fun `a play's start is answered after the status the play before it ended with, whatever its own first frame tells`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+
+        fun starting(token: Long): CompletableFuture<PreviewStartMessage> {
+            val before = pacers.started.size
+            return CompletableFuture.supplyAsync { pigeon { asking.playPreview(preview.preview, token, source(), play()) } }
+                .also { eventually("the pacer starts") { pacers.started.size == before + 1 } }
+        }
+        val first = starting(2)
+        pacers.vsync(T0)
+        first.answer()
+        main.settle()
+        val heard = CopyOnWriteArrayList<String>()
+        val held = holdMain(heard)
+        try {
+            val pacer = pacers.started.last()
+            door.presentFailures.add(InvalidParamsException("`frame`: an unknown comp", "the request is refused"))
+            pacers.vsync(T0 + FRAME_MICROS)
+            eventually("the refusal ends the play") { pacer.stopped }
+            // The newer play's first frame shows nothing, so nothing of its own is told, and Dart takes its start for
+            // the end of the play before it.
+            door.presentAnswers.add(Presented.SKIPPED)
+            val newer = answeredHeard(heard) { starting(3).answer() }
+            eventually("the newer play's pacer starts") { pacers.started.last() !== pacer }
+            pacers.vsync(T0 + 1_000_000)
+            answerWaitsForMain(newer)
+            assertEquals(T0 + 1_000_000, releaseAndWeigh(held, heard, newer).startMicros)
+            assertNotNull(statusOf(preview).failure)
+        } finally {
+            held.open()
+        }
     }
 
     @Test fun `an answer names each request the preview has let go of once, when it is neither shown nor drawn again`() {
@@ -2192,11 +2622,11 @@ class PreviewTest : HostTesting() {
             door.presentFailures.add(refusal)
             val refused = ++token
             val error = failure { asking.showPreview(preview.preview, refused, source(), refused.toDouble()) }
-            // The engine's own refusal, in its kind and its words, which say why: one present was asked, and nothing
-            // was tried in its place, no other slot, no other window and no frame.
+            // The engine's own refusal, in its kind and its words and with its reason: one present was asked, and
+            // nothing was tried in its place, no other slot, no other window and no frame.
             assertEquals("gpu", error.code)
             assertEquals(refusal.message, error.message)
-            assertEquals(mapOf("detail" to refusal.detail), error.details)
+            assertEquals(mapOf("detail" to refusal.detail, "reason" to nameInDart(reason)), error.details)
             assertEquals(presents + 1, door.presentsBegun.get())
             assertEquals(slots, door.slots.toList())
             assertEquals(0, door.frames.get())
@@ -2204,6 +2634,7 @@ class PreviewTest : HostTesting() {
             val lost = events().mapNotNull { it.status }.last()
             assertEquals(PreviewStateMessage.LOST, lost.state)
             assertEquals(refusal.message, lost.failure!!.message)
+            assertEquals(nameInDart(reason), lost.failure!!.reason)
             assertTrue(trace.notes.any { "the words of $reason" in it })
             val next = ++token
             assertNotNull(pigeon { asking.showPreview(preview.preview, next, source(), next.toDouble()) }.shown)
@@ -2299,11 +2730,25 @@ class PreviewTest : HostTesting() {
         val lost = events().mapNotNull { it.status }.last().failure!!
         assertEquals("gpu", lost.kind)
         assertEquals("the engine cannot take this window", lost.message)
+        assertEquals("surfaceRefused", lost.reason)
         // Nothing is being drawn now: a frame asked next is drawn at once, by one attach of its own. A picture asked
         // for again and again would be drawing still, and this frame would wait for it, and count its attaches too.
         door.refusesAttach = null
         assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
         assertEquals(2, door.attachAttempts.get() - before)
+    }
+
+    @Test fun `a surface no longer live as it is attached loses the preview with the engine's refusal, which has no reason of the GPU's`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        door.dropSlots()
+        door.refusesAttach = InvalidParamsException("the surface is not a live window", "the surface is not a live window")
+        assertEquals("invalidParams", failure { asking.showPreview(preview.preview, 2, source(), 2.0) }.code)
+        val lost = statusOf(preview)
+        assertEquals(PreviewStateMessage.LOST, lost.state)
+        assertEquals("invalidParams", lost.failure!!.kind)
+        assertNull(lost.failure!!.reason)
     }
 
     @Test fun `a slot the engine let go with its GPU is attached again by the next frame, whose refusal loses the preview until a frame draws`() {
@@ -2650,6 +3095,9 @@ class PreviewTest : HostTesting() {
         const val FRAME_MICROS = 33_334L
         const val T1 = 9_000_000L
         const val WAIT_SECONDS = 20L
+
+        /** A number no test gives a play. */
+        const val UNASKED = 1_000_000_000L
         const val SETTLE_MILLIS = 60L
         const val HELD_MILLIS = 1_500L
         const val MAIN_THREAD_BOUND_MILLIS = 1_000L

@@ -31,7 +31,12 @@ const _refusals = <CraftException>[
   UnsupportedException('prores', message: 'unsupported: prores'),
   CancelledException(message: 'cancelled'),
   IoException('/c/a.mp4: full', message: 'i/o: /c/a.mp4: full'),
-  GpuException('no device', message: 'gpu: no device'),
+  GpuException('no adapter', message: 'gpu: no adapter'),
+  GpuException(
+    'no device',
+    reason: GpuRefusal.noDevice,
+    message: 'gpu: no device',
+  ),
   InternalErrorException('a panic', message: 'internal: a panic'),
   BusyException('export', message: 'busy: export'),
   ReplyTooLargeException(size: 20, limit: 10, message: 'too long to carry'),
@@ -52,7 +57,7 @@ Object _told(CraftException failure) => (
     UnsupportedException(:final detail) => detail,
     CancelledException() => null,
     IoException(:final detail) => detail,
-    GpuException(:final detail) => detail,
+    GpuException(:final detail, :final reason) => (detail, reason),
     InternalErrorException(:final detail) => detail,
     BusyException(:final detail) => detail,
     ReplyTooLargeException(:final size, :final limit) => (size, limit),
@@ -598,17 +603,17 @@ void main() {
         'all the same', () async {
       final preview = await made();
       await expectUnanswered(preview.show(source, seconds: 1.5));
-      await expectUnanswered(
-        preview.play(
-          other,
-          from: 1,
-          framesPerSecond: 24,
-          rate: -2,
-          until: 3,
-          loop: true,
-          reportShown: false,
-        ),
+      final play = preview.play(
+        other,
+        from: 1,
+        framesPerSecond: 24,
+        rate: -2,
+        until: 3,
+        loop: true,
+        reportShown: false,
       );
+      await expectUnanswered(play);
+      await expectUnanswered(play.stop());
       await expectUnanswered(preview.stop());
       await expectUnanswered(preview.currentShown());
       await expectUnanswered(preview.setPixelSize(const Size(20, 10)));
@@ -628,6 +633,7 @@ void main() {
           reportShown: false,
         ),
       ]);
+      expect(host.previewPlayStops, host.previewPlays);
       expect(host.previewStops, [number]);
       expect(host.previewShownCalls, [number]);
       expect(host.previewSizes, [(preview: number, width: 20, height: 10)]);
@@ -650,9 +656,11 @@ void main() {
         ..onPreviewSize(refuse)
         ..onPreviewEnd(refuse);
       final preview = await made();
+      late PreviewPlay play;
       for (final call in <Future<Object?> Function()>[
         () => preview.show(source, seconds: 2),
-        () => preview.play(source, from: 2, framesPerSecond: 24),
+        () => play = preview.play(source, from: 2, framesPerSecond: 24),
+        () => play.stop(),
         preview.stop,
         preview.currentShown,
         () => preview.setPixelSize(const Size(20, 10)),
@@ -672,6 +680,7 @@ void main() {
       expect(asked, [
         host.previewShows.single,
         host.previewPlays.single,
+        number,
         number,
         number,
         host.previewSizes.single,
@@ -873,13 +882,123 @@ void main() {
 
     test('a refusal told of an earlier play leaves one that has not started '
         'to its start', () async {
+      for (final state in [PreviewState.ready, PreviewState.starting]) {
+        anotherHost();
+        final preview = await drawing();
+        final start = Completer<PreviewStarted>();
+        host.onPreviewPlay((_) => start.future);
+        final playing = preview.play(source, from: 0, framesPerSecond: 10);
+        await stands(state, noComposition);
+        start.complete((startMicros: 250));
+        expect((await playing).startMicros, 250, reason: '$state');
+      }
+    });
+
+    test('a loss told of an earlier request leaves a play that has not '
+        'started to its own answer', () async {
       final preview = await drawing();
       final start = Completer<PreviewStarted>();
       host.onPreviewPlay((_) => start.future);
       final playing = preview.play(source, from: 0, framesPerSecond: 10);
-      await stands(PreviewState.ready, noComposition);
+      await stands(
+        PreviewState.lost,
+        const GpuException('gone', message: 'gpu: gone'),
+      );
       start.complete((startMicros: 250));
       expect((await playing).startMicros, 250);
+    });
+
+    test('a refusal that is said to be another request\'s is told, and leaves '
+        'the play under way', () async {
+      final preview = await drawing();
+      host.onPreviewPlay((_) => (startMicros: 250));
+      final playing = await preview.play(source, from: 0, framesPerSecond: 10);
+      for (final state in [
+        PreviewState.ready,
+        PreviewState.starting,
+        PreviewState.lost,
+      ]) {
+        await host.reportPreview(
+          PreviewReport(
+            preview: number,
+            status: PreviewStatus(state, error: noComposition),
+            endsPlay: false,
+          ),
+        );
+        await pumpEventQueue();
+        expect(preview.handle.status.value.state, state);
+        expect(preview.handle.status.value.error, isNotNull);
+        expect(preview.handle.playback.value, same(playing), reason: '$state');
+      }
+      // The frame reported next is the play's.
+      await drew(0.1, 300);
+      expect(preview.handle.shown.value?.source, same(source));
+      await stands(PreviewState.ready, noComposition);
+      await pumpEventQueue();
+      expect(preview.handle.playback.value, isNull);
+    });
+
+    test('a play is never said to go on once the platform has taken the '
+        'surface or the engine has ended', () async {
+      final preview = await drawing();
+      for (final state in [PreviewState.lost, PreviewState.unavailable]) {
+        await expectLater(
+          host.reportPreview(
+            PreviewReport(
+              preview: number,
+              status: PreviewStatus(state),
+              endsPlay: false,
+            ),
+          ),
+          throwsA(
+            isA<ArgumentError>().having(
+              (error) => error.message,
+              'message',
+              startsWith('a play goes on after the refusal of another request'),
+            ),
+          ),
+        );
+        expect(preview.handle.status.value.state, PreviewState.starting);
+      }
+    });
+
+    test(
+      'a play that is refused is over to whoever asks for its end',
+      () async {
+        final preview = await drawing();
+        host.onPreviewPlay((_) => throw noComposition);
+        await expectLater(
+          preview.play(source, from: 0, framesPerSecond: 10),
+          throwsA(isA<NotFoundException>()),
+        );
+        final token = host.callsOf('playPreview').single[1];
+        expect(await host.handlers['awaitPlayEnd']!([number, token]), [null]);
+      },
+    );
+
+    test('a status the preview stands at already is not told again, and ends '
+        'the play it ends', () async {
+      final preview = await drawing();
+      host.onPreviewPlay((_) => (startMicros: 250));
+      var told = 0;
+      preview.handle.status.addListener(() => told++);
+      for (var play = 1; play <= 2; play++) {
+        await preview.play(source, from: 0, framesPerSecond: 10);
+        // Each is a refusal of its own that reads the same, as an engine's of one missing composition does.
+        await stands(
+          PreviewState.ready,
+          NotFoundException('$number', message: 'no composition $number'),
+        );
+        await pumpEventQueue();
+        expect(preview.handle.playback.value, isNull, reason: 'play $play');
+        expect(told, 1, reason: 'play $play');
+      }
+      // Another refusal is another status.
+      await stands(
+        PreviewState.ready,
+        const NotFoundException('2', message: 'no composition 2'),
+      );
+      expect(told, 2);
     });
 
     test('a play that is over draws no frame: what is drawn after it is the '
@@ -890,6 +1009,10 @@ void main() {
             (
               'refused a frame',
               (preview) => stands(PreviewState.ready, noComposition),
+            ),
+            (
+              'refused a frame before one was shown',
+              (preview) => stands(PreviewState.starting, noComposition),
             ),
             ('lost', (preview) => stands(PreviewState.lost)),
             (
@@ -1091,6 +1214,8 @@ void main() {
     test('a call of a preview the host does not hold is refused as a real host '
         'refuses it', () async {
       final preview = await drawing();
+      host.onPreviewPlay((_) => (startMicros: 1));
+      final playback = await preview.play(source, from: 0, framesPerSecond: 10);
       final another = StandInHost()
         ..install(binding.defaultBinaryMessenger.setMockMessageHandler)
         ..onPreviewShow((_) => (seconds: 1.0, presentedMicros: 1))
@@ -1103,6 +1228,7 @@ void main() {
       for (final call in <Future<Object?> Function()>[
         () => preview.show(source, seconds: 1),
         () => preview.play(source, from: 0, framesPerSecond: 10),
+        playback.stop,
         preview.stop,
         preview.currentShown,
         () => preview.setPixelSize(const Size(2, 2)),
@@ -1507,6 +1633,7 @@ void main() {
           'previewCreates',
           'previewShows',
           'previewPlays',
+          'previewPlayStops',
           'previewStops',
           'previewShownCalls',
           'previewSizes',

@@ -36,7 +36,7 @@ import UIKit
 
     // MARK: failures
 
-    @Test(arguments: ["invalidParams", "notFound", "unsupported", "io", "gpu", "internal", "busy"])
+    @Test(arguments: ["invalidParams", "notFound", "unsupported", "io", "internal", "busy"])
     func eachKindTheParentRefusesWithCrossesAsItsKindWordItsWordsAndItsParts(kind: String) async throws {
         let host = host()
         let handle = try await host.startEngine(noun: standInNoun, options: options)
@@ -48,6 +48,19 @@ import UIKit
         #expect(error?.code == kind)
         #expect(error?.message?.contains("the detail") == true)
         #expect(error?.details as? [String: String] == ["detail": "the detail"])
+    }
+
+    /// A GPU failure in words the core knows no reason in is a `deviceError`, as the core reads it.
+    @Test func aGpuFailureCrossesWithTheReasonTheCoreReadsInIt() async throws {
+        let host = host()
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let error = await failure {
+            _ = try await host.request(
+                session: theSession, handle: handle, method: "fail",
+                params: json(#"{"kind":"gpu","detail":"the detail"}"#))
+        }
+        #expect(error?.code == "gpu" && error?.message?.contains("the detail") == true)
+        #expect(error?.details as? [String: String] == ["detail": "the detail", "reason": "deviceError"])
     }
 
     @Test func cancelledCarriesNoDetail() async throws {

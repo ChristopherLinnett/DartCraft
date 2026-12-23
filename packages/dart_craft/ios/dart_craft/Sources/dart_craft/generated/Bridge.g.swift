@@ -1002,6 +1002,7 @@ struct PreviewFailureMessage: Hashable, CustomStringConvertible {
   var detail: String? = nil
   var command: String? = nil
   var step: Int64? = nil
+  var reason: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -1011,13 +1012,15 @@ struct PreviewFailureMessage: Hashable, CustomStringConvertible {
     let detail: String? = nilOrValue(pigeonVar_list[2])
     let command: String? = nilOrValue(pigeonVar_list[3])
     let step: Int64? = nilOrValue(pigeonVar_list[4])
+    let reason: String? = nilOrValue(pigeonVar_list[5])
 
     return PreviewFailureMessage(
       kind: kind,
       message: message,
       detail: detail,
       command: command,
-      step: step
+      step: step,
+      reason: reason
     )
   }
   func toList() -> [Any?] {
@@ -1027,13 +1030,14 @@ struct PreviewFailureMessage: Hashable, CustomStringConvertible {
       detail,
       command,
       step,
+      reason,
     ]
   }
   static func == (lhs: PreviewFailureMessage, rhs: PreviewFailureMessage) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return BridgePigeonInternal.deepEquals(lhs.kind, rhs.kind) && BridgePigeonInternal.deepEquals(lhs.message, rhs.message) && BridgePigeonInternal.deepEquals(lhs.detail, rhs.detail) && BridgePigeonInternal.deepEquals(lhs.command, rhs.command) && BridgePigeonInternal.deepEquals(lhs.step, rhs.step)
+    return BridgePigeonInternal.deepEquals(lhs.kind, rhs.kind) && BridgePigeonInternal.deepEquals(lhs.message, rhs.message) && BridgePigeonInternal.deepEquals(lhs.detail, rhs.detail) && BridgePigeonInternal.deepEquals(lhs.command, rhs.command) && BridgePigeonInternal.deepEquals(lhs.step, rhs.step) && BridgePigeonInternal.deepEquals(lhs.reason, rhs.reason)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -1043,10 +1047,11 @@ struct PreviewFailureMessage: Hashable, CustomStringConvertible {
     BridgePigeonInternal.deepHash(value: detail, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: command, hasher: &hasher)
     BridgePigeonInternal.deepHash(value: step, hasher: &hasher)
+    BridgePigeonInternal.deepHash(value: reason, hasher: &hasher)
   }
 
   public var description: String {
-    return "PreviewFailureMessage(kind: \(String(describing: kind)), message: \(String(describing: message)), detail: \(String(describing: detail)), command: \(String(describing: command)), step: \(String(describing: step)))"
+    return "PreviewFailureMessage(kind: \(String(describing: kind)), message: \(String(describing: message)), detail: \(String(describing: detail)), command: \(String(describing: command)), step: \(String(describing: step)), reason: \(String(describing: reason)))"
   }
 }
 
@@ -1706,7 +1711,16 @@ protocol CraftBridgeApi {
   /// first frame, shown or not. A play that ends before then is refused, but for one whose first frame is being drawn
   /// as it ends: that frame starts it where it lands.
   func playPreview(preview: Int64, token: Int64, source: FlutterStandardTypedData, play: PreviewPlayMessage) async throws -> PreviewStartMessage
-  /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+  /// Answers once the play of [token] has ended, whatever ended it, and at once where it has by then. Dart asks it of
+  /// each play whose start was answered. A play's end is an answer of its own and no part of a [PreviewStatusMessage]:
+  /// a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
+  /// it can say neither that a play has ended nor which.
+  func awaitPlayEnd(preview: Int64, token: Int64) async throws
+  /// Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+  /// has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+  /// as it would have done had it come first, and does not start.
+  func stopPlay(preview: Int64, token: Int64) async throws -> PreviewAnswerMessage
+  /// Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
   /// higher than that of every request made before the stop and lower than that of every request made after it, so
   /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
   /// stop that reaches the native side before it is not stopped.
@@ -2143,7 +2157,54 @@ class CraftBridgeApiSetup {
     } else {
       playPreviewChannel.setMessageHandler(nil)
     }
-    /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+    /// Answers once the play of [token] has ended, whatever ended it, and at once where it has by then. Dart asks it of
+    /// each play whose start was answered. A play's end is an answer of its own and no part of a [PreviewStatusMessage]:
+    /// a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
+    /// it can say neither that a play has ended nor which.
+    let awaitPlayEndChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitPlayEnd\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.awaitPlayEnd\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      awaitPlayEndChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        let tokenArg = args[1] as! Int64
+        Task {
+          do {
+            try await api.awaitPlayEnd(preview: previewArg, token: tokenArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      awaitPlayEndChannel.setMessageHandler(nil)
+    }
+    /// Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+    /// has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+    /// as it would have done had it come first, and does not start.
+    let stopPlayChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPlay\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.stopPlay\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      stopPlayChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let previewArg = args[0] as! Int64
+        let tokenArg = args[1] as! Int64
+        Task {
+          do {
+            let result = try await api.stopPlay(preview: previewArg, token: tokenArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      stopPlayChannel.setMessageHandler(nil)
+    }
+    /// Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
     /// higher than that of every request made before the stop and lower than that of every request made after it, so
     /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
     /// stop that reaches the native side before it is not stopped.

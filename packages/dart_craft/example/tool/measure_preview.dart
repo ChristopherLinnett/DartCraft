@@ -369,7 +369,7 @@ Future<Object?> _run(String command, Map<String, String> query) async {
           );
           final source = standInSource(costMillis: 5);
           // A frame being drawn, a play that has started and a play that has not: each ended at once.
-          final asked = switch (n % 3) {
+          final Future<Object?> asked = switch (n % 3) {
             0 => controller.show(source, seconds: 1),
             1 => controller.play(source, from: 0, framesPerSecond: 60),
             _ => () async {

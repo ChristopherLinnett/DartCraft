@@ -312,6 +312,14 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         }
     }
 
+    func awaitPlayEnd(preview: Int64, token: Int64) async throws {
+        try await bridged { try await self.previews.answered(preview) { try await $0.playEnd(token: token) } }
+    }
+
+    func stopPlay(preview: Int64, token: Int64) async throws -> PreviewAnswerMessage {
+        try await bridged { try await self.previews.answered(preview) { try await $0.stopPlay(token: token) } }
+    }
+
     func stopPreview(preview: Int64, token: Int64) async throws -> PreviewAnswerMessage {
         try await bridged { try await self.previews.answered(preview) { try await $0.stop(token: token) } }
     }

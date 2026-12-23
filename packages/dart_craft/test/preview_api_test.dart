@@ -41,10 +41,12 @@ const _recorded = {
     'bool ==(Object other)',
     'String toString()',
   ],
+  'PreviewPlay': ['PreviewSource source', 'Future<PreviewShown?> stop()'],
   'PreviewPlayback': [
     'PreviewPlayback({required PreviewSource source, required int startMicros, '
         'required double from, required double framesPerSecond, double? until, '
-        'double rate = 1, bool loop = false})',
+        'double rate = 1, bool loop = false, '
+        'Future<PreviewShown?> Function()? stop})',
     'PreviewSource source',
     'int startMicros',
     'double from',
@@ -53,6 +55,7 @@ const _recorded = {
     'double framesPerSecond',
     'bool loop',
     'double timeAt(int micros)',
+    'Future<PreviewShown?> stop()',
     'String toString()',
   ],
   'PreviewStats': [
@@ -71,6 +74,7 @@ const _recorded = {
     'PreviewFeed feed',
     'ValueListenable<Size> get pixelSize',
     'ValueListenable<PreviewStatus> get status',
+    'ValueListenable<PreviewPlayback?> get playback',
     'ValueListenable<PreviewShown?> get shown',
     'ValueListenable<PreviewStats> get stats',
   ],
@@ -80,7 +84,7 @@ const _recorded = {
         '{required Size pixelSize})',
     'Future<PreviewShown?> show(PreviewSource source, '
         '{required double seconds})',
-    'Future<PreviewPlayback> play(PreviewSource source, {required double from, '
+    'PreviewPlay play(PreviewSource source, {required double from, '
         'required double framesPerSecond, double rate = 1, double? until, '
         'bool loop = false, bool reportShown = true})',
     'Future<PreviewShown?> stop()',

@@ -358,6 +358,55 @@ void main() {
   );
 
   boundedTestWidgets(
+    'a play\'s own stop ends that play, started or not, and no other',
+    (tester) async {
+      final controller = await preview(270, 480);
+      final source = standInSource();
+      final playback = controller.handle.playback;
+      PreviewPlay plays(double from) =>
+          controller.play(source, from: from, framesPerSecond: 30);
+      final older = plays(1);
+      await answered(older, 'the older play asked from 1 second');
+      final newer = await answered(
+        plays(2),
+        'the newer play asked from 2 seconds',
+      );
+      await answered(older.stop(), 'the stop of the play that is over');
+      // An end of the newer one would have been told by then.
+      await pumpFrame(
+        tester,
+        'the frames of the newer play after the older one\'s stop',
+        after: const Duration(milliseconds: 300),
+      );
+      expect(playback.value, same(newer));
+      final last = await answered(
+        newer.stop(),
+        'the newer play\'s last frame, held by its own stop',
+      );
+      expect(last!.seconds, greaterThanOrEqualTo(2));
+      expect(playback.value, isNull);
+      final pending = plays(3);
+      // It starts where its first frame was being drawn as the stop came, and is refused otherwise.
+      final [outcome, _] = await answered(
+        Future.wait(<Future<Object?>>[
+          pending.then<Object>(
+            (playback) => playback,
+            onError: (Object refusal) => refusal,
+          ),
+          pending.stop(),
+        ]),
+        'a play and the stop asked with it',
+      );
+      expect(
+        outcome,
+        anyOf(isA<PreviewPlayback>(), isA<InternalErrorException>()),
+      );
+      expect(playback.value, isNull);
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
     'a play is paced natively: it answers its clock once the first '
     'frame is in the texture, draws every frame, and stops with the last '
     'one',
@@ -391,6 +440,7 @@ void main() {
         controller.stop(),
         'the play\'s last frame, held by the stop after two seconds',
       );
+      expect(controller.handle.playback.value, isNull);
       final drawnAtStop = await answered(
         controller.currentShown(),
         'the frame shown when the stop answered',
@@ -552,7 +602,11 @@ void main() {
     (tester) async {
       final controller = await preview(270, 480);
       final status = controller.handle.status;
-      await answered(
+      final heard = <PreviewPlayback?>[];
+      controller.handle.playback.addListener(
+        () => heard.add(controller.handle.playback.value),
+      );
+      final playback = await answered(
         controller.play(
           standInSource(
             fail: {'kind': 'notFound', 'detail': 'the layer is gone'},
@@ -580,6 +634,14 @@ void main() {
           'the layer is gone',
         ),
       );
+      await pumpUntil(
+        tester,
+        () => controller.handle.playback.value == null,
+        'the end of the refused play, told as the play under way',
+        standsAt: () => controller.handle.playback.value,
+        every: const Duration(milliseconds: 50),
+      );
+      expect(heard, [same(playback), null]);
       final lastDrawn = controller.handle.stats.value.drawn;
       await pumpFrame(
         tester,
@@ -601,6 +663,42 @@ void main() {
       expect(
         status.value,
         const PreviewStatus(PreviewState.ready, feed: PreviewFeed.frame),
+      );
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
+    'the status of a play a GPU refusal ended carries the refusal\'s reason',
+    (tester) async {
+      final controller = await preview(270, 480);
+      final status = controller.handle.status;
+      await answered(
+        controller.play(
+          standInSource(
+            fail: {'kind': 'gpu', 'reason': GpuRefusal.noSurface.word},
+            failAfter: 1,
+          ),
+          from: 0,
+          framesPerSecond: 30,
+        ),
+        'the play whose second frame the engine is to refuse',
+      );
+      await pumpUntil(
+        tester,
+        () => status.value.error != null,
+        'the GPU refusal of the play\'s second frame, told as the preview\'s '
+        'status',
+        standsAt: () => status.value,
+        every: const Duration(milliseconds: 50),
+      );
+      expect(
+        status.value.error,
+        isA<GpuException>().having(
+          (error) => error.reason,
+          'reason',
+          GpuRefusal.noSurface,
+        ),
       );
     },
     timeout: testLimit,

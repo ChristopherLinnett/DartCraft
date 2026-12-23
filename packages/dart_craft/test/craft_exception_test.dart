@@ -105,7 +105,25 @@ const List<ReportRow> rows = <ReportRow>[
     'no device was found',
     <String, Object?>{'detail': 'no device was found'},
     GpuException,
-    'gpu | no device was found',
+    'gpu | no device was found | null',
+  ),
+  ReportRow(
+    'gpu',
+    'no surface',
+    <String, Object?>{'detail': 'no surface', 'reason': 'noSurface'},
+    GpuException,
+    'gpu | no surface | GpuRefusal(noSurface)',
+  ),
+  // A reason a later parent adds is handed on by its name.
+  ReportRow(
+    'gpu',
+    'the surface sleeps',
+    <String, Object?>{
+      'detail': 'the surface sleeps',
+      'reason': 'surfaceAsleep',
+    },
+    GpuException,
+    'gpu | the surface sleeps | GpuRefusal(surfaceAsleep)',
   ),
   ReportRow(
     'internal',
@@ -145,7 +163,8 @@ String partsOf(CraftException failure) => switch (failure) {
   UnsupportedException(:final String detail) => 'unsupported | $detail',
   CancelledException() => 'cancelled',
   IoException(:final String detail) => 'io | $detail',
-  GpuException(:final String detail) => 'gpu | $detail',
+  GpuException(:final String detail, :final GpuRefusal? reason) =>
+    'gpu | $detail | $reason',
   ReplyTooLargeException(:final int size, :final int limit) =>
     'reply-too-large | $size | $limit',
   InternalErrorException(:final String detail) => 'internal | $detail',
@@ -399,6 +418,13 @@ void main() {
         'detail': 'it blew up',
         'command': 9,
       }, 'a report of kind commandFailed with no command text');
+    });
+
+    test('a reason that is no text', () {
+      expectMalformed('gpu', 'a sentence', <String, Object?>{
+        'detail': 'no surface',
+        'reason': 3,
+      }, 'a report of kind gpu whose reason is no text');
     });
 
     test('a step that is no count', () {

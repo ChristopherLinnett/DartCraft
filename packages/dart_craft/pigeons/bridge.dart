@@ -290,6 +290,7 @@ class PreviewFailureMessage {
     required this.detail,
     required this.command,
     required this.step,
+    required this.reason,
   });
 
   String kind;
@@ -297,6 +298,7 @@ class PreviewFailureMessage {
   String? detail;
   String? command;
   int? step;
+  String? reason;
 }
 
 /// A preview's state, the failure that caused it when one did, and the feed that drew its last frame shown, null
@@ -538,7 +540,22 @@ abstract class CraftBridgeApi {
     PreviewPlayMessage play,
   );
 
-  /// Stops the preview's play and answers with the last frame drawn, or with no frame when none was. [token] is
+  /// Answers once the play of [token] has ended, whatever ended it, and at once where it has by then. Dart asks it of
+  /// each play whose start was answered. A play's end is an answer of its own and no part of a [PreviewStatusMessage]:
+  /// a status says where the preview stands, is told only as it changes, and can overtake the answer of a start, so
+  /// it can say neither that a play has ended nor which.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  void awaitPlayEnd(int preview, int token);
+
+  /// Stops the play of [token], and answers as [stopPreview] does: nothing is stopped where that play is over, or another
+  /// has taken its place. A play that reaches the native side after its own stop takes the place of the play before it,
+  /// as it would have done had it come first, and does not start.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  PreviewAnswerMessage stopPlay(int preview, int token);
+
+  /// Stops whatever play the preview has and answers with the last frame drawn, or with no frame when none was. [token] is
   /// higher than that of every request made before the stop and lower than that of every request made after it, so
   /// a play that reaches the native side after the stop that followed it does not start, and one asked after the
   /// stop that reaches the native side before it is not stopped.

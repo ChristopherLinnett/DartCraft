@@ -59,10 +59,27 @@ private func report(of error: any Error) -> PigeonError {
     case .Io(let detail):
         return PigeonError(code: "io", message: words, details: ["detail": detail])
     case .Gpu(let detail):
-        return PigeonError(code: "gpu", message: words, details: ["detail": detail])
+        // The parent's own field, optional since no other case has a reason; absent, not null, where it is nil.
+        var parts: [String: any Sendable] = ["detail": detail]
+        if let reason = refusal.gpuRefusal { parts["reason"] = word(of: reason) }
+        return PigeonError(code: "gpu", message: words, details: parts)
     case .Internal(let detail):
         return PigeonError(code: "internal", message: words, details: ["detail": detail])
     case .Busy(let detail):
         return PigeonError(code: "busy", message: words, details: ["detail": detail])
+    }
+}
+
+/// The name `reason` crosses to Dart by, which Dart's `GpuRefusal` holds a constant of: the parent's own name for it.
+/// The `switch` has no `default`, so a reason the parent adds is a compile error here until Dart's docs say what an app
+/// does about it.
+private func word(of reason: GpuRefusal) -> String {
+    switch reason {
+    case .surfaceChanged: "surfaceChanged"
+    case .surfaceLost: "surfaceLost"
+    case .noSurface: "noSurface"
+    case .noDevice: "noDevice"
+    case .surfaceRefused: "surfaceRefused"
+    case .deviceError: "deviceError"
     }
 }

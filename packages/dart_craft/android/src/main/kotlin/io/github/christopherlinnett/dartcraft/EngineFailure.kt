@@ -10,6 +10,7 @@ import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
 import io.github.christopherlinnett.craftbridge.core.IoException
 import io.github.christopherlinnett.craftbridge.core.NotFoundException
 import io.github.christopherlinnett.craftbridge.core.UnsupportedException
+import io.github.christopherlinnett.craftbridge.ffi.core.GpuRefusal
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -77,7 +78,32 @@ private fun CraftException.report(): FlutterError =
         is UnsupportedException -> FlutterError("unsupported", message, mapOf("detail" to detail))
         is CancelledException -> FlutterError("cancelled", message, emptyMap<String, Any>())
         is IoException -> FlutterError("io", message, mapOf("detail" to detail))
-        is GpuException -> FlutterError("gpu", message, mapOf("detail" to detail))
+        is GpuException ->
+            FlutterError(
+                "gpu",
+                message,
+                // A reason is absent, not null, in an exception made with none, which no engine's call throws.
+                buildMap {
+                    put("detail", detail)
+                    reason?.let { put("reason", it.word) }
+                },
+            )
         is InternalErrorException -> FlutterError("internal", message, mapOf("detail" to detail))
         is BusyException -> FlutterError("busy", message, mapOf("detail" to detail))
     }
+
+/**
+ * The name [this] reason crosses to Dart by, which Dart's `GpuRefusal` holds a constant of: the parent's own name for
+ * it, as Swift spells it. The `when` has no `else`, so a reason the parent adds is a compile error here until Dart's
+ * docs say what an app does about it.
+ */
+private val GpuRefusal.word: String
+    get() =
+        when (this) {
+            GpuRefusal.SURFACE_CHANGED -> "surfaceChanged"
+            GpuRefusal.SURFACE_LOST -> "surfaceLost"
+            GpuRefusal.NO_SURFACE -> "noSurface"
+            GpuRefusal.NO_DEVICE -> "noDevice"
+            GpuRefusal.SURFACE_REFUSED -> "surfaceRefused"
+            GpuRefusal.DEVICE_ERROR -> "deviceError"
+        }

@@ -5,8 +5,11 @@ import 'package:dart_craft/dart_craft.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/public_api.dart';
+
 /// Where the parent's generated Swift boundary is in the built parent of the pin, the one the plugin's own Swift
-/// package builds against: its `CraftError` cases are the refusals the engine answers with.
+/// package builds against: its `CraftError` cases are the refusals the engine answers with, and its `GpuRefusal` cases
+/// the reasons of a GPU one.
 const _boundary =
     '$builtParentSwiftPackage/Sources/CraftBridgeFFI/Platform/Generated/craftbridge_core_ffi.swift';
 
@@ -45,25 +48,30 @@ Future<List<List<SwiftSymbol>>> _declaredIn(
   return declared!;
 }
 
+/// The built parent of the pin, and its [_boundary]. The pin sits at the workspace root above this package; the run that
+/// says it has no built parent skips what asks for one, and looking for one refuses.
+(Directory built, File boundary) _builtBoundary() {
+  final built = Parent.read(
+    pinRepositoryFrom(Directory.current)!,
+  ).built(Platform.environment);
+  final boundary = File(p.join(built.path, _boundary));
+  expect(
+    boundary.existsSync(),
+    isTrue,
+    reason: 'the built parent in ${built.path} has no $_boundary',
+  );
+  return (built, boundary);
+}
+
 void main() {
   late Directory scratch;
   setUp(() => scratch = Directory.systemTemp.createTempSync('error-kinds-'));
   tearDown(() => scratch.deleteSync(recursive: true));
 
-  // On the one run that says it cannot reach the built parent, the hosted one, this is listed as skipped with
-  // that reason. Every other run reads the parent, and fails naming the fix where it is not built.
+  // On the one run that says it cannot reach the built parent, the hosted one, each test that reads it is listed as
+  // skipped with that reason. Every other run reads the parent, and fails naming the fix where it is not built.
   test('every kind the parent can refuse with has a type in Dart', () async {
-    // The pin sits at the workspace root above this package; the run that
-    // is skipped has no built parent, and looking for one refuses.
-    final built = Parent.read(
-      pinRepositoryFrom(Directory.current)!,
-    ).built(Platform.environment);
-    final boundary = File(p.join(built.path, _boundary));
-    expect(
-      boundary.existsSync(),
-      isTrue,
-      reason: 'the built parent in ${built.path} has no $_boundary',
-    );
+    final (built, boundary) = _builtBoundary();
     final sdk = Directory(p.join(built.path, _sdk));
     expect(
       sdk.existsSync(),
@@ -94,6 +102,35 @@ void main() {
             'add one to CraftException',
       );
     }
+  }, skip: runWithoutParent());
+
+  test('the reasons of a GPU refusal are the parent\'s, each under the '
+      'parent\'s own name, and no other', () async {
+    final (_, boundary) = _builtBoundary();
+    final [declared] = await _declaredIn([boundary], scratch);
+    final reasons = [
+      for (final symbol in declared)
+        if (symbol.name == 'GpuRefusal')
+          for (final reason in symbol.children)
+            if (reason.kind == SwiftSymbol.enumCaseKind) reason.name,
+    ];
+    expect(
+      reasons,
+      isNotEmpty,
+      reason: 'the boundary no longer has GpuRefusal',
+    );
+    final named = await resolvedLibrary(
+      'lib/src/gpu_refusal.dart',
+      (library) => {
+        for (final field in library.getClass('GpuRefusal')!.fields)
+          if (field.isStatic)
+            field.name: field
+                .computeConstantValue()
+                ?.getField('word')
+                ?.toStringValue(),
+      },
+    );
+    expect(named, {for (final reason in reasons) reason: reason});
   }, skip: runWithoutParent());
 
   test(

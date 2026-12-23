@@ -17,7 +17,11 @@ import io.github.christopherlinnett.dartcraft.PreviewHost
 import io.github.christopherlinnett.dartcraft.ReplyMessage
 import io.github.christopherlinnett.dartcraft.StartMessage
 import io.github.christopherlinnett.dartcraft.TaskEventSender
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.fail
 import org.junit.Before
@@ -67,6 +71,18 @@ abstract class HostTesting {
     )
 
     protected fun <T> pigeon(body: suspend () -> T): T = runBlocking(Dispatchers.Unconfined) { body() }
+
+    /**
+     * Starts [call] of a host as Pigeon does, which goes on: its answer comes when the call ends. The call has run up
+     * to its first wait when this returns.
+     *
+     * The bridge takes a call up after its hop onto the IO dispatcher, so a call started from any other dispatcher
+     * begins whenever a worker gets to it, which a test cannot see. Started on that dispatcher the call takes no hop.
+     */
+    protected fun <T> onTheHostsDispatcher(call: suspend () -> T): Deferred<T> {
+        @Suppress("OPT_IN_USAGE")
+        return GlobalScope.async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { call() }
+    }
 
     /** The bytes of this reply, from the message or from the block it names in [from], whichever it crossed as. */
     protected fun ReplyMessage.bytes(from: CountingMemory = hostMemory): ByteArray =

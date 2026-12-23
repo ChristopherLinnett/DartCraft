@@ -113,6 +113,8 @@ final class Preview: @unchecked Sendable {
         /// Given the answer of `released(_:)` beside the vsync the play started at, when its first frame is taken,
         /// shown or not, or the refusal once it has ended with none taken; either with the ticket it was given with.
         let started = Answer<Replied<PreviewStartMessage>>()
+        /// Given as the play ends, whatever ends it, with the ticket of the last report the preview had posted.
+        let ended = Answer<Replied<Void>>()
         /// What the play is refused with, set when it ends before its first frame is taken.
         var refusal: PigeonError?
         var pacer: (any PreviewPacer)?
@@ -121,7 +123,8 @@ final class Preview: @unchecked Sendable {
         var vsyncPeriodMicros: Int64 = 0
         var lastFrame: Int64?
         var over = false
-        /// The ticket of the last report posted for any frame of this play; nil while none has. Guarded by `state`.
+        /// The ticket of the last report posted for any frame of this play, or for anything before it was taken; nil
+        /// while there is none. Guarded by `state`.
         var told: Int?
         /// What the preview had drawn, and Flutter taken, when the play began, and the longest its pacer went between
         /// two vsyncs.
@@ -208,11 +211,17 @@ final class Preview: @unchecked Sendable {
     private var bufferWait = 0
     private var shown: PreviewShownMessage?
     private var play: Play?
-    /// The highest token a request came with, the highest a play came with, and the one the last stop came with:
-    /// Dart numbers what it asks of a preview in the order it asks.
+    /// The newest play taken, over or not: Dart asks for its end once its start is answered, by when it may be over.
+    private var newest: Play?
+    /// The ticket of the last report posted, for whatever; nil while none has been.
+    private var posted: Int?
+    /// The highest token a request came with, the highest a play came with, and the one the last stop of whatever plays
+    /// came with: Dart numbers what it asks of a preview in the order it asks.
     private var newestToken: Int64 = -1
     private var newestPlay: Int64 = -1
     private var stoppedBefore: Int64 = -1
+    /// The plays whose own stop came first: each is on its way, and leaves this as it comes.
+    private var stoppedAhead: Set<Int64> = []
     private var counts = PreviewCounts()
     private var statsSentAtMicros: Int64?
     private var statsWaiting = false
@@ -270,6 +279,10 @@ final class Preview: @unchecked Sendable {
                 from: how.from, framesPerSecond: how.framesPerSecond, rate: how.rate, until: how.until, loop: how.loop),
             reportShown: how.reportShown)
         try state.withLock {
+            let overtaken = token < stoppedBefore || token < newestPlay
+            // Taken in whatever comes of the play, so that a stop of it finds that it has come.
+            newestPlay = max(newestPlay, token)
+            let stopped = stoppedAhead.remove(token) != nil
             try refuseGone()
             if offScreen {
                 throw PigeonError(
@@ -277,17 +290,22 @@ final class Preview: @unchecked Sendable {
                     message: "the preview has no surface to play on until the app is back on the screen",
                     details: nil)
             }
+            if !overtaken {
+                newestToken = max(newestToken, token)
+                // One its own stop came before ends the play it replaces too: the stop is of no play but its own.
+                if let playing = play { end(playing, "a newer play replaced it") }
+            }
             // The calls of one channel are answered on many threads, so a play can arrive after the stop or the play
             // that was asked after it. Its token says so, and it does not start.
-            if token < stoppedBefore || token < newestPlay {
+            if overtaken || stopped {
                 throw PigeonError(
                     code: "preview-play-ended", message: "the play was stopped or replaced before it started",
                     details: nil)
             }
-            newestPlay = token
-            newestToken = max(newestToken, token)
-            if let playing = play { end(playing, "a newer play replaced it") }
             play = starting
+            newest = starting
+            // Dart takes this play's start for the end of the play before it, so what that one ended with is told first.
+            starting.told = posted
             starting.drawnBefore = counts.drawn
             starting.takenBefore = texture.buffersTaken
             // Started under the lock, so that whatever ends the play finds the pacer it has to stop.
@@ -296,24 +314,45 @@ final class Preview: @unchecked Sendable {
         return try await starting.started.value()
     }
 
-    /// Stops the play asked before the stop, waits for the frame of it that is being drawn, and answers the last frame
-    /// drawn. `token` is higher than that of every request Dart made before the stop, and lower than that of every
-    /// request made after it.
-    func stop(token: Int64) async throws -> Replied<PreviewAnswerMessage> {
-        var stopped: Play?
-        let drawing = try state.withLock { () -> Answer<Void>? in
+    /// Answers once the play of `token` has ended. One that is not the newest is over, and its answer waits for all the
+    /// preview had posted by now, since the status it ended with may be on its way still.
+    func playEnd(token: Int64) async throws -> Replied<Void> {
+        let (asked, told) = try state.withLock { () -> (Play?, Int?) in
             try refuseEnded()
-            stoppedBefore = max(stoppedBefore, token)
-            // A play asked after the stop can reach the preview before it: that play is not the stop's to end.
-            guard let playing = play, playing.token < token else { return nil }
-            end(playing, "it was stopped")
-            stopped = playing
-            return inFlight?.play === playing ? inFlight?.left : nil
+            return (newest?.token == token ? newest : nil, posted)
         }
-        try await drawing?.value()
-        // A stop that ended a play answers with what that play's frames had told by the one it waited for; one that
-        // matched no play has told nothing.
-        return state.withLock { Replied(result: .success(answer(shown)), ticket: stopped?.told) }
+        return try await asked?.ended.value() ?? Replied(result: .success(()), ticket: told)
+    }
+
+    /// Stops whatever play was asked before the stop, as `stopIf` does. `token` is higher than that of every request
+    /// Dart made before the stop, and lower than that of every request made after it: a play asked after the stop can
+    /// reach the preview before it, and is not the stop's to end.
+    func stop(token: Int64) async throws -> Replied<PreviewAnswerMessage> {
+        try await stopIf({ $0.token < token }, remembering: { stoppedBefore = max(stoppedBefore, token) })
+    }
+
+    /// Stops the play of `token` and no other, as `stopIf` does. It can reach the preview before that play does.
+    func stopPlay(token: Int64) async throws -> Replied<PreviewAnswerMessage> {
+        try await stopIf({ $0.token == token }, remembering: { if token > newestPlay { stoppedAhead.insert(token) } })
+    }
+
+    /// Ends the play under way where `isMeant` says that it is the stop's, waits for the frame being drawn where that is
+    /// a frame of a play that is over, whatever ended it, and answers the last frame drawn. What the stop says of the
+    /// plays still on their way is remembered first.
+    private func stopIf(_ isMeant: (Play) -> Bool, remembering remember: () -> Void) async throws
+        -> Replied<PreviewAnswerMessage>
+    {
+        let (stopped, drawing) = try state.withLock { () -> (Play?, Ask?) in
+            try refuseEnded()
+            remember()
+            let stopped = play.flatMap { isMeant($0) ? $0 : nil }
+            if let stopped { end(stopped, "it was stopped") }
+            return (stopped, inFlight?.play?.over == true ? inFlight : nil)
+        }
+        try await drawing?.left.value()
+        // It answers after what the play whose frame it waited for had told by then, or the play it ended where it waited
+        // for none; one that did neither has nothing to wait for.
+        return state.withLock { Replied(result: .success(answer(shown)), ticket: (drawing?.play ?? stopped)?.told) }
     }
 
     /// The last frame drawn, or no frame.
@@ -350,9 +389,9 @@ final class Preview: @unchecked Sendable {
             if ended { return }
             generation += 1
             offScreen = true
-            if let playing = play { end(playing, "the app left the screen") }
             // An engine that has ended is what the preview is told of, and leaving the screen has nothing to add to it.
             if !engineGone { tell(.lost, nil) }
+            if let playing = play { end(playing, "the app left the screen") }
         }
         trace(id, "the app left the screen")
     }
@@ -376,10 +415,10 @@ final class Preview: @unchecked Sendable {
         state.withLock {
             if ended || engineGone { return }
             engineGone = true
+            tell(.unavailable, nil)
             if let playing = play { end(playing, "the engine has ended") }
             if let ask = waiting { leave(ask, notStarted(engineHandle)) }
             waiting = nil
-            tell(.unavailable, nil)
         }
     }
 
@@ -679,8 +718,8 @@ final class Preview: @unchecked Sendable {
         if lost && !ended && !engineGone { tell(.lost, error, serving: ask) }
         if let playing = ask.play {
             let ongoing = playing.started.isGiven && !playing.over
-            end(playing, "a frame of it could not be drawn: \(error.message ?? error.code)", error)
             if ongoing && !lost && !ended && !engineGone && !offScreen { told(error, serving: ask) }
+            end(playing, "a frame of it could not be drawn: \(error.message ?? error.code)", error)
         }
         if ask.isRedraw {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
@@ -768,7 +807,8 @@ final class Preview: @unchecked Sendable {
         return more
     }
 
-    /// Ends `playing` for `why`: its pacer stops, and the frame of it that waits is dropped. Called under `state`.
+    /// Ends `playing` for `why`: its pacer stops, the frame of it that waits is dropped, and Dart is answered that it has
+    /// ended, after what the preview was told of it, which comes before this. Called under `state`.
     private func end(_ playing: Play, _ why: String, _ error: PigeonError? = nil) {
         if playing.over { return }
         playing.over = true
@@ -789,6 +829,7 @@ final class Preview: @unchecked Sendable {
             // A frame of it that is being drawn may still land, and start it: it is refused once that frame has left.
             if inFlight?.play !== playing { refuse(playing) }
         }
+        playing.ended.give(.success(Replied(result: .success(()), ticket: posted)))
         trace(
             id,
             "a play ended (\(why)): it put \(counts.drawn - playing.drawnBefore) frames into the texture, Flutter took up "
@@ -819,6 +860,7 @@ final class Preview: @unchecked Sendable {
     /// is the highest.
     private func post(_ event: PreviewEventMessage, serving: Ask?) {
         let ticket = events.post(event)
+        posted = ticket
         serving?.told = ticket
         serving?.play?.told = ticket
     }
@@ -875,7 +917,8 @@ func previewFailure(_ error: PigeonError) -> PreviewFailureMessage {
     let parts = error.details as? [String: Any]
     return PreviewFailureMessage(
         kind: error.code, message: error.message ?? error.code, detail: parts?["detail"] as? String,
-        command: parts?["command"] as? String, step: (parts?["step"] as? NSNumber)?.int64Value)
+        command: parts?["command"] as? String, step: (parts?["step"] as? NSNumber)?.int64Value,
+        reason: parts?["reason"] as? String)
 }
 
 /// The refusal of a call that names a preview this host does not hold: one that ended, or was never made.
