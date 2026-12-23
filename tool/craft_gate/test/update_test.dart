@@ -947,6 +947,29 @@ void main() {
       expect(Parent.read(world.repo.root).release?.maven, 'central');
     });
 
+    test('refuses a place that the reader of the pin could not read back, '
+        'writing nothing', () async {
+      core();
+      final before = world.tree;
+      expect(
+        await world.update([
+          '--release',
+          '0.1.0',
+          '--maven',
+          // YAML takes a word that ends in a colon for a key.
+          '$_standInMaven:',
+          '--swift',
+          _standInSwift,
+        ]),
+        1,
+      );
+      expect(world.said, [
+        'update: ${path(parentFile)} could not be edited to name the release: '
+            'it is not written.',
+      ]);
+      expect(world.tree, before);
+    });
+
     for (final (option, value, line) in [
       (
         '--maven',
