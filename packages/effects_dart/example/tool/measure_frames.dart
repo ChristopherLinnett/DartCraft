@@ -1,8 +1,9 @@
 // What a frame costs a phone with the real engine, at the three sizes a phone's frames come in: build the
 // example in release with this file as its target (`flutter build apk --release -t tool/measure_frames.dart`),
 // start it, and read the rows it prints, each a line `FX4 <json>`, and the same lines in `fx4_rows.jsonl` in its
-// temporary folder. It ends itself with `FX4 DONE`. A phone that locks its screen suspends the app, so the phone
-// is kept awake by hand.
+// temporary folder. It ends itself with `FX4 DONE`, or `FX4 FAILED` and why; a step that has not answered by
+// [fixedRunLimit] ends it too, with an `overdue` row naming that step ([endMeasuring]). A phone that locks its screen
+// suspends the app, so the phone is kept awake by hand.
 //
 // For each size, a composition of that size with one solid in it:
 //
@@ -18,13 +19,10 @@
 //   beside the time of its last. This program reads both around each call, of one frame in flight, and keeps the
 //   time only for a call that left the count exactly one further on: the copy of the frame it is beside, no other.
 
-// The rows are this program's output.
-// ignore_for_file: avoid_print
-
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:app_trip/measuring_run.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -44,14 +42,6 @@ const int runs = 9;
 const MethodChannel _copyClock = MethodChannel(
   'effects_dart_example/copy_clock',
 );
-
-late final File _rows;
-
-void _row(String part, Map<String, Object?> row) {
-  final String line = jsonEncode(<String, Object?>{'part': part, ...row});
-  print('FX4 $line');
-  _rows.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
-}
 
 int _median(List<int> values) => (values.toList()..sort())[values.length ~/ 2];
 
@@ -106,7 +96,11 @@ Future<int> _render(EffectsEngine engine, ItemReference comp) async {
   return (median * 1000).round();
 }
 
-Future<void> _size(EffectsEngine engine, (int, int) size) async {
+Future<void> _size(
+  EffectsEngine engine,
+  (int, int) size,
+  MeasuringRun run,
+) async {
   final ItemReference comp = await makeSolidComposition(
     engine,
     2,
@@ -156,7 +150,7 @@ Future<void> _size(EffectsEngine engine, (int, int) size) async {
     image.dispose();
   }
   final int render = await _render(engine, comp);
-  _row('frame', <String, Object?>{
+  run.row('frame', <String, Object?>{
     'size': '${size.$1}x${size.$2}',
     'frameMB':
         (size.$1 * size.$2 * FrameData.bytesPerPixel / 1048576 * 10).round() /
@@ -177,30 +171,30 @@ Future<void> _size(EffectsEngine engine, (int, int) size) async {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const SizedBox());
-  _rows = File('${Directory.systemTemp.path}/fx4_rows.jsonl');
-  if (_rows.existsSync()) {
-    _rows.deleteSync();
-  }
-  try {
-    final Directory scratch = Directory.systemTemp.createTempSync('fx4-');
-    final EffectsEngine engine = await EffectsEngine.start(
-      folders: foldersIn('${scratch.path}/container'),
+  exit(await exitCodeAfter(measureFrames()));
+}
+
+/// Measures every size under one deadline, [limit], and says the program's last word.
+Future<void> measureFrames({Duration limit = fixedRunLimit}) =>
+    measureFixed('FX4', _measure, limit: limit);
+
+/// Every size in turn, each named in [run] as a whole: a name around each timed call would be in its time.
+Future<void> _measure(MeasuringRun run) async {
+  final Directory scratch = Directory.systemTemp.createTempSync('fx4-');
+  final EffectsEngine engine = await run.on(
+    'the engine\'s start',
+    () => EffectsEngine.start(folders: foldersIn('${scratch.path}/container')),
+  );
+  run.row('device', <String, Object?>{
+    'system': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    'baseMB': (ProcessInfo.currentRss / 1048576).round(),
+  });
+  for (final (int, int) size in sizes) {
+    await run.on(
+      'the frame of ${size.$1}x${size.$2}',
+      () => _size(engine, size, run),
     );
-    _row('device', <String, Object?>{
-      'system':
-          '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
-      'baseMB': (ProcessInfo.currentRss / 1048576).round(),
-    });
-    for (final (int, int) size in sizes) {
-      await _size(engine, size);
-    }
-    await engine.shutDown();
-    scratch.deleteSync(recursive: true);
-    _row('done', <String, Object?>{});
-    print('FX4 DONE');
-  } on Object catch (error) {
-    _row('failed', <String, Object?>{'error': '$error'});
-    print('FX4 FAILED $error');
   }
-  exit(0);
+  await run.on('the engine\'s shut down', engine.shutDown);
+  scratch.deleteSync(recursive: true);
 }

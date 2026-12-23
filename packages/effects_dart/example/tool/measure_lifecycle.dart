@@ -58,6 +58,7 @@ import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:app_trip/app_trip.dart';
+import 'package:app_trip/measuring_run.dart';
 import 'package:app_trip/preview_measures.dart';
 import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/scheduler.dart';
@@ -65,6 +66,10 @@ import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter/widgets.dart';
 
 import '../integration_test/support.dart' show foldersIn, makeSolidComposition;
+
+// The rules this program ends by, which its tests hold it to.
+export 'package:app_trip/measuring_run.dart'
+    show MeasuringRun, doneWord, endMeasuring;
 
 /// The part this start runs, `turn`, `freeze`, `trips`, `memory`, `playhead` or `gpu`, so that one build installed once
 /// runs each: on Android the route the launch names (`am start ... --es route /freeze`); on iOS the word in the file
@@ -90,9 +95,6 @@ const Duration endAllowance = Duration(minutes: 1);
 /// The one deadline of the program, over every call it waits on, a call in flight across a freeze, the last show
 /// and the end of the preview and the engine among them: a call that never answers ends the program here.
 final Duration programLimit = handLimit + endAllowance;
-
-/// The word the program's last line is, whatever ended it, which whoever started it waits for.
-const String doneWord = 'LC1B DONE';
 
 /// The beat of the `freeze` part: a timer of this period that runs later than [standstill] says the whole process
 /// stood still.
@@ -143,6 +145,9 @@ const CompositionState figures = CompositionState(
 late final File _rows;
 final ValueNotifier<String> _say = ValueNotifier<String>('Starting...');
 
+/// Prints [line] as one of this program's.
+void _print(String line) => print('LC1B $line');
+
 /// Prints [row] of [kind] and keeps it in the rows' file: the run's own writer, [MeasuringRun.row], is the one way a
 /// part writes a row, and only the end writes here itself.
 void _writeRow(String kind, Map<String, Object?> row) {
@@ -151,7 +156,7 @@ void _writeRow(String kind, Map<String, Object?> row) {
     'wallMillis': DateTime.now().millisecondsSinceEpoch,
     ...row,
   });
-  print('LC1B $line');
+  _print(line);
   _rows.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
 }
 
@@ -188,101 +193,6 @@ List<Map<String, Object?>> _statusesOf(
   return told;
 }
 
-/// A measuring run: the calls it waits on, each named while it is, so that a run its deadline ends can say which it
-/// was; and the one writer of its rows, which writes nothing once the run has ended, so the program's last word
-/// comes after every row of it.
-final class MeasuringRun {
-  MeasuringRun._(this._write);
-
-  final void Function(String kind, Map<String, Object?> row) _write;
-  final List<_Wait> _pending = <_Wait>[];
-  bool _ended = false;
-
-  /// The calls waited on now, the outermost first.
-  List<String> get pending => <String>[
-    for (final _Wait wait in _pending) wait.what,
-  ];
-
-  /// Writes [row] of [kind], or nothing once the run has ended: a call that answers after the end, as a show may in
-  /// the moments before the program exits, adds nothing after the last word.
-  void row(String kind, Map<String, Object?> row) {
-    if (!_ended) {
-      _write(kind, row);
-    }
-  }
-
-  /// Makes [call] and waits for it, named [what] from before it is made until it has answered, so a call it makes
-  /// in its turn is named after it.
-  Future<T> on<T>(String what, Future<T> Function() call) async {
-    final _Wait wait = _Wait(what);
-    _pending.add(wait);
-    try {
-      return await call();
-    } finally {
-      _pending.remove(wait);
-    }
-  }
-}
-
-/// One call waited on, told from another of the same name by its identity.
-final class _Wait {
-  _Wait(this.what);
-
-  final String what;
-}
-
-/// Runs [measure] under one deadline, [limit], over every call it waits on, and ends as the program ends: with a
-/// `done` row when it ended within it, a `failed` row with what it threw, or an `overdue` row naming the calls it
-/// was still waiting on when the deadline came, the outermost first; and then, whatever came, with [doneWord], its
-/// last word. A call that takes long, as one across a freeze does, is waited for to its end within the deadline.
-///
-/// The run has ended from the moment its measurement ends or the deadline comes, and from then on writes no row of
-/// its own ([MeasuringRun.row]). [doneWord] is said however the end itself was written: a write of it that throws is
-/// thrown after the word.
-Future<void> endMeasuring(
-  Duration limit,
-  Future<void> Function(MeasuringRun run) measure, {
-  void Function(String kind, Map<String, Object?> row) row = _writeRow,
-  void Function(String line) say = print,
-}) async {
-  final MeasuringRun run = MeasuringRun._(row);
-  final Completer<List<String>?> ended = Completer<List<String>?>();
-  void end(void Function() how) {
-    if (!ended.isCompleted) {
-      run._ended = true;
-      how();
-    }
-  }
-
-  final Timer deadline = Timer(
-    limit,
-    () => end(() => ended.complete(run.pending)),
-  );
-  unawaited(
-    measure(run).then(
-      (_) => end(() => ended.complete(null)),
-      onError: (Object error, StackTrace stack) =>
-          end(() => ended.completeError(error, stack)),
-    ),
-  );
-  try {
-    final List<String>? overdue = await ended.future;
-    if (overdue == null) {
-      row('done', <String, Object?>{});
-    } else {
-      row('overdue', <String, Object?>{
-        'limitSeconds': limit.inMilliseconds / 1000,
-        'waitingOn': overdue,
-      });
-    }
-  } on Object catch (error) {
-    row('failed', <String, Object?>{'error': '$error'});
-  } finally {
-    deadline.cancel();
-    say(doneWord);
-  }
-}
-
 Future<void> main() async {
   final WidgetsBinding binding = WidgetsFlutterBinding.ensureInitialized();
   // The UI isolate is kept busy here, inside the app, and nowhere else on the phone.
@@ -299,14 +209,14 @@ Future<void> main() async {
     _rows.deleteSync();
   }
   runApp(const _Screen());
-  int code = 0;
-  try {
-    await endMeasuring(programLimit, (MeasuringRun run) => _measure(part, run));
-  } on Object {
-    // The end could not be written, and the last word was said all the same: nothing is printed after it, and the
-    // exit says so.
-    code = 1;
-  }
+  final int code = await exitCodeAfter(
+    endMeasuring(
+      programLimit,
+      (MeasuringRun run) => _measure(part, run),
+      row: _writeRow,
+      say: _print,
+    ),
+  );
   _say.value = 'Done: thank you.';
   // The last row has reached the log and the file, and whoever started the program waits for its end.
   await Future<void>.delayed(const Duration(seconds: 2));

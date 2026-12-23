@@ -7,7 +7,9 @@
 // launch through the environment variable `CORE56_SCRIPT`, which the example's native side reads for it, its
 // commands separated by `;`, and it prints each
 // answer as a line `CORE56 <json>` and writes the same lines to `core56_rows.jsonl` in its temporary folder,
-// with a line `BEGIN <command>` before each command runs, and ends itself after the line `DONE`.
+// with a line `BEGIN <command>` before each command runs, and ends itself after the line `DONE`. One deadline,
+// [scriptLimit], bounds the whole script, so a command that never answers ends the program too, with an `overdue`
+// row naming that command ([endMeasuring]). `DONE` is its last line: no row comes after it, whatever answers late.
 //
 // The commands, each with its parameters as a query:
 // - `engine` (`gpu=cpu`): starts the stand-in engine every later preview is made of.
@@ -57,6 +59,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:app_trip/app_trip.dart';
+import 'package:app_trip/measuring_run.dart';
 import 'package:app_trip/preview_measures.dart';
 import 'package:dart_craft/dart_craft.dart';
 import 'package:dart_craft_example/main.dart' show standInNoun;
@@ -72,6 +75,10 @@ const _port = 8765;
 const _tan = 0xD2B48C;
 const _blue = 0x2D4BFF;
 const _probe = MethodChannel('dart_craft_example/probe');
+
+/// The one deadline of a script, over every command it waits on: a command that never answers ends the program here.
+/// A phone session's script runs for some ten minutes, and what needs longer than this is given in two scripts.
+const Duration scriptLimit = Duration(minutes: 30);
 
 /// One preview the tool holds, with everything it was told.
 final class _Held {
@@ -138,7 +145,14 @@ Future<void> _start() async {
   } on MissingPluginException {
     script = null;
   }
-  await (script == null ? _serve() : _follow(script));
+  if (script == null) {
+    await _serve();
+    return;
+  }
+  final code = await exitCodeAfter(followScript(script));
+  // The last line has reached the log and the file, and whoever started the program waits for its end.
+  await Future<void>.delayed(const Duration(milliseconds: 500));
+  exit(code);
 }
 
 final class _Lifecycle with WidgetsBindingObserver {
@@ -172,41 +186,56 @@ Future<void> _serve() async {
   }
 }
 
-Future<void> _follow(String script) async {
+/// Runs the commands of [script] one after another under one deadline, [limit], and ends with the line [doneWord],
+/// whatever came. A command that fails is a row that says so, and the next one runs.
+Future<void> followScript(String script, {Duration limit = scriptLimit}) {
   final rows = File('${Directory.systemTemp.path}/core56_rows.jsonl');
-  void row(String line) {
+  void say(String line) {
     print('CORE56 $line');
     rows.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
   }
 
-  for (final step in script.split(';').where((step) => step.isNotEmpty)) {
-    final uri = Uri.parse(step.trim());
-    Object? answer;
-    // Said before the step runs: whoever watches the rows acts on a step that waits for them.
-    row('BEGIN ${step.trim()}');
-    try {
-      answer = await _run(uri.path, uri.queryParameters);
-      if (answer case final List<int> bytes) {
-        final name = uri.queryParameters['name'] ?? 'shot';
-        File('${Directory.systemTemp.path}/core56_$name.png')
-            .writeAsBytesSync(bytes, flush: true);
-        answer = <String, Object?>{'bytes': bytes.length};
+  return endMeasuring(
+    limit,
+    (run) async {
+      for (final step
+          in script
+              .split(';')
+              .map((step) => step.trim())
+              .where((step) => step.isNotEmpty)) {
+        // Said before the step runs: whoever watches the rows acts on a step that waits for them.
+        run.row(_begin, {'step': step});
+        try {
+          final answer = await run.on(step, () => _answerTo(step));
+          run.row('step', {'step': step, 'ok': true, ...answer});
+        } on Object catch (error) {
+          run.row('step', {'step': step, 'ok': false, 'error': '$error'});
+        }
       }
-      row(
-        jsonEncode(<String, Object?>{
-          'step': step.trim(),
-          'ok': true,
-          ..._row(answer),
-        }),
-      );
-    } on Object catch (error) {
-      row(jsonEncode({'step': step.trim(), 'ok': false, 'error': '$error'}));
-    }
+    },
+    row: (kind, row) => say(
+      kind == _begin
+          ? 'BEGIN ${row['step']}'
+          : jsonEncode({'kind': kind, ...row}),
+    ),
+    say: say,
+  );
+}
+
+/// The kind of the one row that is no JSON: the line said before a command runs.
+const _begin = 'begin';
+
+/// Runs [step] and answers what its row says of it: a picture is kept as a file, and the row says how long it is.
+Future<Map<String, Object?>> _answerTo(String step) async {
+  final uri = Uri.parse(step);
+  final answer = await _run(uri.path, uri.queryParameters);
+  if (answer case final List<int> bytes) {
+    final name = uri.queryParameters['name'] ?? 'shot';
+    File('${Directory.systemTemp.path}/core56_$name.png')
+        .writeAsBytesSync(bytes, flush: true);
+    return {'bytes': bytes.length};
   }
-  row('DONE');
-  // The program has nothing more to do, and whoever started it is waiting for it to end.
-  await Future<void>.delayed(const Duration(milliseconds: 500));
-  exit(0);
+  return _row(answer);
 }
 
 /// What a command answered, as the row it is: every command answers a map, or nothing.
