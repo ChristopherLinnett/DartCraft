@@ -4,7 +4,7 @@ The universal core of the Craft apps' Flutter plugins. It is the Dart side of [C
 
 An app depends on a plugin, such as `effects_dart`, and gets this package with it.
 
-**Status:** pre-release. Nothing is on pub.dev yet: an app takes the packages from GitHub, as below.
+**Status:** pre-release. Nothing goes to pub.dev: an app takes the packages from GitHub, as below.
 
 ## Use it from GitHub
 
@@ -31,7 +31,7 @@ dependency_overrides:
 Whether the machine needs anything more depends on the `parent.yaml` at the root of the repository at that commit:
 
 - **With a `release` block:** nothing. Gradle and the Swift Package Manager take CraftBridge's libraries from its release.
-- **Without one:** CraftBridge's libraries at the commit it pins, built once, on a Mac, by the commands below. One build makes the libraries of both platforms, so an app of one alone needs all of it too: Xcode with its iOS platform, the Android SDK with an NDK, JDK 21 and Rust. It takes about 20 minutes on an Apple M5 Max, longer on a slower Mac, and up to 35 GB of disk, nearly all of it in the `.checkouts` folder it leaves, which may be deleted afterwards. An Android app on a machine that is no Mac takes the finished folder from one: the folder in `$CRAFTBRIDGE_PARENTS` named by the first twelve characters of CraftBridge's commit.
+- **Without one:** CraftBridge's libraries at the commit it pins, built once, on a Mac, by the commands below. One build makes the libraries of both platforms, so an app of one alone needs all of it too: Xcode with its iOS platform, the Android SDK with an NDK, JDK 21 and Rust. It takes about 20 minutes on an Apple M5 Max, longer on a slower Mac, and leaves a `.checkouts` folder of build state under `$CRAFTBRIDGE_PARENTS`: about 35 GB on a Mac that had built many parents. A finished parent reads nothing of that folder, so it may be deleted whenever nothing is building, and a build that finds it gone clones again. An Android app on a machine that is no Mac copies only part of the finished folder from a Mac that built one: nothing beyond the folder's `maven` folder was needed to build for Android, proved with the built parent held to that one folder alone. Put it in `$CRAFTBRIDGE_PARENTS`, in a folder named by the first twelve characters of CraftBridge's commit.
 
 ```bash
 git clone https://github.com/ChristopherLinnett/DartCraft && cd DartCraft

@@ -278,7 +278,9 @@ void main() {
     test('names the parent by the url it is taken from, a built one by the '
         'repository it was built from', () {
       // Each name is the `identity` that `swift package dump-package` prints
-      // for a dependency on the url, in lower case there.
+      // for a dependency on the url, in lower case there. The query of the
+      // third-to-last stays part of the name, as it does there: the last part
+      // no longer ends in `.git`, so nothing is taken off it.
       for (final (url, name) in [
         ('https://example.com/owner/craftbridge', 'craftbridge'),
         ('https://example.com/owner/craftbridge.git', 'craftbridge'),
@@ -286,6 +288,10 @@ void main() {
         ('https://example.com/owner/Another', 'Another'),
         ('git@example.com:owner/craftbridge.git', 'craftbridge'),
         ('git@example.com:craftbridge.git', 'git@example.com:craftbridge'),
+        (
+          'https://example.com/owner/craftbridge.git?q=1',
+          'craftbridge.git?q=1',
+        ),
         ('https://example.com/owner//', null),
         ('https://example.com/owner/.git', null),
       ]) {
