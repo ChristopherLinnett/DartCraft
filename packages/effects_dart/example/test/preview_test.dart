@@ -37,8 +37,26 @@ const double start = 0;
 /// ticks, far finer than a frame.
 const double tick = 1e-3;
 
+/// What an Android preview refuses a frame with while the engine renders an export.
+const BusyException exporting = BusyException(
+  'export',
+  message: 'the engine is running export',
+);
+
 /// The edge of the bar that says no place, at either end of it.
 const double barEdge = 8;
+
+/// What ends a scrub and tells of it.
+enum _Moment {
+  /// The preview refuses the last frame the scrub asked for.
+  refusal,
+
+  /// The finger leaves the bar.
+  lift,
+
+  /// The document has read where the scrub left the playhead.
+  settling,
+}
 
 void main() {
   late PreviewRig rig;
@@ -151,6 +169,27 @@ void main() {
         .getSize(find.byKey(const Key('preview-scrub')))
         .width;
     return (barEdge + (width - 2 * barEdge) * seconds / duration) / width;
+  }
+
+  /// Moves [finger] on to [seconds] and holds the answer of the frame that asks for, once every
+  /// frame before it is drawn: the completer is the answer, for the test to give.
+  Future<Completer<void>> holdFrameAt(
+    WidgetTester tester,
+    TestGesture finger,
+    double seconds,
+  ) async {
+    await drawUntil(tester, () => rig.presented.length == rig.shows.length);
+    final Completer<void> answer = rig.drawing = Completer<void>();
+    final int begun = rig.shows.length;
+    final Rect strip = tester.getRect(find.byKey(const Key('preview-scrub')));
+    await finger.moveTo(
+      Offset(
+        strip.left + strip.width * fractionAt(tester, seconds),
+        strip.center.dy,
+      ),
+    );
+    await drawUntil(tester, () => rig.shows.length > begun);
+    return answer;
   }
 
   /// Where the playhead stands once the engine has taken the place of a finger at [fraction] of the
@@ -503,6 +542,179 @@ void main() {
       expect(await asksUntilMoved(tester, asked), isEmpty);
     });
 
+    // The refusal of a scrub's last frame is told by the preview, the finger's lift by the system and
+    // the settling by the document, each on a way of its own.
+    const _Moment refusal = _Moment.refusal;
+    const _Moment lift = _Moment.lift;
+    const _Moment settling = _Moment.settling;
+    for (final List<_Moment> order in <List<_Moment>>[
+      <_Moment>[refusal, lift, settling],
+      <_Moment>[lift, refusal, settling],
+      <_Moment>[lift, settling, refusal],
+    ]) {
+      for (final (String where, double place, double frame)
+          in <(String, double, double)>[
+            ('on a frame', 1.2, 1.2),
+            ('between two frames', 1.21, 1.2),
+          ]) {
+        for (final bool again in <bool>[false, true]) {
+          testWidgets(
+            'a scrub that ends $where, its last frame refused in the order '
+            '${order.map((_Moment moment) => moment.name).join(', ')}, asks '
+            'once for the frame where the playhead stands, and '
+            '${again ? 'not again once that is refused too' : 'shows it'}',
+            (WidgetTester tester) async {
+              final ProjectSession session = await openAndShow(tester);
+              final TestGesture finger = await fingerOnBar(
+                tester,
+                0.1,
+                <double>[0.3],
+              );
+              await drawUntil(tester, () => rig.playheadSeconds > start);
+              // From here on the round that settles the scrub and the answer of its last frame are
+              // the test's to give.
+              final Completer<void> read = rig.round = Completer<void>();
+              final Completer<void> answer = await holdFrameAt(
+                tester,
+                finger,
+                place,
+              );
+              expect(rig.shows.last.seconds, closeTo(place, tick));
+              final int asked = rig.host.previewShows.length;
+              final int drawn = rig.presented.length;
+              for (final _Moment moment in order) {
+                switch (moment) {
+                  case _Moment.refusal:
+                    rig.drawing = null;
+                    if (again) rig.refuseShow = exporting;
+                    answer.completeError(exporting);
+                    await drawUntil(tester, () => answer.isCompleted);
+                    await drawAWhile(tester);
+                  case _Moment.lift:
+                    await finger.up();
+                    await drawAWhile(tester);
+                    expect(session.edits.value, isFalse);
+                  case _Moment.settling:
+                    rig.round = null;
+                    read.complete();
+                    await drawUntil(tester, () => session.edits.value);
+                    expect(rig.playheadSeconds, closeTo(frame, tick));
+                }
+              }
+              await drawAWhile(tester);
+              expect(
+                rig.presented.skip(drawn),
+                again ? isEmpty : <Matcher>[closeTo(frame, tick)],
+              );
+              expect(
+                find.text(exporting.message),
+                again ? findsOneWidget : findsNothing,
+              );
+              expect(await asksUntilMoved(tester, asked), <Matcher>[
+                closeTo(frame, tick),
+              ]);
+            },
+          );
+        }
+      }
+    }
+
+    testWidgets('a scrub whose last frame is refused once a newer place was '
+        'asked for asks for nothing more', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      const double frame = 1.2;
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[0.3]);
+      final Completer<void> answer = await holdFrameAt(tester, finger, frame);
+      await finger.up();
+      await drawUntil(tester, () => session.edits.value);
+      final int asked = rig.host.previewShows.length;
+      await tester.runAsync(() async {
+        await rig.document.engine.time.set_(time: 2);
+        await rig.document.refresh();
+      });
+      await drawUntil(tester, () => rig.host.previewShows.length > asked);
+      rig.drawing = null;
+      answer.completeError(exporting);
+      await drawUntil(tester, () => (rig.presented.last - 2).abs() < tick);
+      expect(await asksUntilMoved(tester, asked), <Matcher>[closeTo(2, tick)]);
+    });
+
+    testWidgets('a scrub whose last frame is refused once the next scrub has '
+        'begun leaves the frame to that one\'s end', (
+      WidgetTester tester,
+    ) async {
+      final ProjectSession session = await openAndShow(tester);
+      const double frame = 1.2;
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[0.3]);
+      final Completer<void> answer = await holdFrameAt(tester, finger, frame);
+      await finger.up();
+      await drawUntil(tester, () => session.edits.value);
+      final int asked = rig.host.previewShows.length;
+      final Rect strip = tester.getRect(find.byKey(const Key('preview-scrub')));
+      final TestGesture next = await tester.startGesture(
+        Offset(
+          strip.left + strip.width * fractionAt(tester, frame),
+          strip.center.dy,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(session.edits.value, isFalse);
+      final int drawn = rig.host.previewShows.length;
+      rig.drawing = null;
+      answer.completeError(exporting);
+      await drawAWhile(tester);
+      expect(rig.host.previewShows, hasLength(drawn));
+      await next.up();
+      await drawUntil(tester, () => session.edits.value);
+      await drawAWhile(tester);
+      expect(rig.presented.last, closeTo(frame, tick));
+      expect(await asksUntilMoved(tester, asked), <Matcher>[
+        closeTo(frame, tick),
+      ]);
+    });
+
+    testWidgets('a scrub whose last frame is refused once its pane has gone '
+        'asks for nothing', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[0.3]);
+      final Completer<void> answer = await holdFrameAt(tester, finger, 1.2);
+      await finger.up();
+      await drawUntil(tester, () => session.edits.value);
+      final int asked = rig.host.previewShows.length;
+      await tester.pumpWidget(const SizedBox());
+      rig.drawing = null;
+      answer.completeError(exporting);
+      await drawAWhile(tester);
+      expect(rig.host.previewShows, hasLength(asked));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a scrub that came back to a place whose first frame was '
+        'refused is shown the frame it asked for as it came back, and asks for '
+        'nothing more', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      const double frame = 1.2;
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[0.3]);
+      final Completer<void> answer = await holdFrameAt(tester, finger, frame);
+      final Rect strip = tester.getRect(find.byKey(const Key('preview-scrub')));
+      Offset at(double fraction) =>
+          Offset(strip.left + strip.width * fraction, strip.center.dy);
+      await finger.moveTo(at(0.6));
+      await tester.pump(const Duration(milliseconds: 20));
+      await finger.moveTo(at(fractionAt(tester, frame)));
+      await tester.pump(const Duration(milliseconds: 20));
+      final int asked = rig.host.previewShows.length;
+      final int drawn = rig.presented.length;
+      rig.drawing = null;
+      answer.completeError(exporting);
+      await drawUntil(tester, () => rig.presented.length > drawn);
+      await finger.up();
+      await drawUntil(tester, () => session.edits.value);
+      expect(rig.presented.last, closeTo(frame, tick));
+      expect(rig.playheadSeconds, closeTo(frame, tick));
+      expect(await asksUntilMoved(tester, asked), isEmpty);
+    });
+
     testWidgets('a scrub that ends before its preview could be asked for a '
         'place shows the frame where the playhead stands', (
       WidgetTester tester,
@@ -760,6 +972,71 @@ void main() {
         closeTo(stood, tick),
       ]);
     });
+
+    testWidgets('a play that a refused frame ends asks for the frame where '
+        'the playhead stands', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      await play(tester);
+      await drawUntil(tester, () => rig.playheadSeconds > start);
+      final int asked = rig.host.previewShows.length;
+      await tester.runAsync(() => rig.refusedPlay(exporting));
+      await drawUntil(tester, () => session.edits.value);
+      final double stood = rig.playheadSeconds;
+      expect(await asksUntilMoved(tester, asked), <Matcher>[
+        closeTo(stood, tick),
+      ]);
+    });
+
+    // A play's clock comes to stand while its last frame is drawn still, so that frame can be
+    // refused before the play has settled and after.
+    for (final bool settled in <bool>[false, true]) {
+      for (final bool again in <bool>[false, true]) {
+        testWidgets('a play at its end whose last frame is refused '
+            '${settled ? 'once it has settled' : 'before it has settled'} asks '
+            'once for the frame where the playhead stands, and '
+            '${again ? 'not again once that is refused too' : 'shows it'}', (
+          WidgetTester tester,
+        ) async {
+          final ProjectSession session = await openAndShow(tester);
+          await tester.runAsync(() async {
+            await rig.document.engine.time.set_(time: lastFrame - 0.2);
+            await rig.document.refresh();
+          });
+          await drawUntil(
+            tester,
+            () => (rig.lastShow! - (lastFrame - 0.2)).abs() < tick,
+          );
+          await play(tester);
+          final Completer<void> read = rig.round = Completer<void>();
+          await drawUntil(
+            tester,
+            () => find.byIcon(Icons.play_arrow).evaluate().isNotEmpty,
+          );
+          Future<void> settle() async {
+            rig.round = null;
+            read.complete();
+            await drawUntil(tester, () => session.edits.value);
+          }
+
+          expect(session.edits.value, isFalse);
+          if (settled) await settle();
+          final int asked = rig.host.previewShows.length;
+          final int drawn = rig.presented.length;
+          if (again) rig.refuseShow = exporting;
+          await tester.runAsync(() => rig.refusedPlay(exporting));
+          if (!settled) await settle();
+          expect(rig.playheadSeconds, closeTo(lastFrame, tick));
+          await drawAWhile(tester);
+          expect(
+            rig.presented.skip(drawn),
+            again ? isEmpty : <Matcher>[closeTo(lastFrame, tick)],
+          );
+          expect(await asksUntilMoved(tester, asked), <Matcher>[
+            closeTo(lastFrame, tick),
+          ]);
+        });
+      }
+    }
 
     testWidgets('a pause pressed again before the bar is drawn anew asks '
         'nothing more of the preview', (WidgetTester tester) async {

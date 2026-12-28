@@ -73,9 +73,11 @@ class _StageState extends State<_Stage> {
   /// Whether a step of the preview's making or sizing is on its way.
   bool _keeping = false;
 
-  /// The place the preview was last asked for, in seconds: by [_showAt], or by a play, whose clock
-  /// a pause leaves at the frame last drawn. `null` until it is asked for one.
-  double? _asked;
+  /// What the preview was last asked for: by [_showAt], or by a play, whose clock a pause leaves at
+  /// the frame last drawn. `null` until it is asked for something, and once it has refused the last,
+  /// as it does while the engine renders an export: what it shows is then no place that was asked
+  /// for.
+  _Ask? _asked;
 
   /// Whether an edit of this pane's own is ending: the frame of the place its playhead comes to
   /// stand at is asked when the end lets it go, if it is to be asked at all, so the telling that
@@ -135,6 +137,7 @@ class _StageState extends State<_Stage> {
     if (_preview case final PreviewController preview?) {
       preview.handle.pixelSize.removeListener(_redraw);
       preview.handle.status.removeListener(_redraw);
+      preview.handle.playback.removeListener(_onPlayback);
       // A pane going away has nobody left to tell a refusal to: an end refused as its engine
       // was ending has left that engine's own end, which this screen's leave already asked,
       // to let go of what this end did not.
@@ -235,6 +238,7 @@ class _StageState extends State<_Stage> {
     _preview = made;
     made.handle.pixelSize.addListener(_redraw);
     made.handle.status.addListener(_redraw);
+    made.handle.playback.addListener(_onPlayback);
     _playback = PlaybackController(_document, made)
       ..isPlaying.addListener(_onPlaying)
       ..playhead.addListener(_onPlayTick);
@@ -250,14 +254,15 @@ class _StageState extends State<_Stage> {
     _showAt(_document.playhead.value?.secondsOf(_comp) ?? 0);
   }
 
-  /// Whether the preview was last asked for the place where the playhead stands. The two are
-  /// compared in ticks, the whole numbers the engine holds a time in: a place worked out of where a
-  /// finger is may miss the playhead's own double by its last bit.
-  bool get _askedWhereThePlayheadStands => switch (_asked) {
-    final double asked =>
-      (asked * EngineTicks.perSecond).round() ==
-          (_document.playhead.value?.ticksOf(_comp) ?? 0),
-    null => false,
+  /// What the preview was last asked for, where that is the place the playhead stands at. The two
+  /// are compared in ticks, the whole numbers the engine holds a time in: a place worked out of where
+  /// a finger is may miss the playhead's own double by its last bit.
+  _Ask? get _askWhereThePlayheadStands => switch (_asked) {
+    final _Ask ask
+        when (ask.seconds * EngineTicks.perSecond).round() ==
+            (_document.playhead.value?.ticksOf(_comp) ?? 0) =>
+      ask,
+    _ => null,
   };
 
   /// Asks for the frame at [seconds]. The newest ask outranks every one before it at the preview,
@@ -266,12 +271,31 @@ class _StageState extends State<_Stage> {
   void _showAt(double seconds) {
     final PlaybackController? playback = _playback;
     if (playback == null) return;
-    _asked = seconds;
+    final _Ask ask = _asked = _Ask(seconds);
     unawaited(
-      playback.seek(seconds).then<void>((_) {
-        if (_fault != null && mounted) setState(() => _fault = null);
-      }, onError: _failed),
+      playback
+          .seek(seconds)
+          .then<void>(
+            (_) {
+              if (_fault != null && mounted) setState(() => _fault = null);
+            },
+            onError: (Object failure) {
+              _failed(failure);
+              _refused(ask);
+            },
+          ),
     );
+  }
+
+  /// Takes in that the preview refused [ask]. One that a newer ask has outranked is that one's to
+  /// make good. The last one leaves an older picture standing: an edit that ends from here on asks
+  /// again as it settles ([_settle]), and for one that has settled on [ask] already nothing else
+  /// will, so it is asked again here. That is once: what is asked here is no edit's end, so its own
+  /// refusal asks for nothing.
+  void _refused(_Ask ask) {
+    if (!mounted || !identical(_asked, ask)) return;
+    _asked = null;
+    if (ask.endsAnEdit) _showWhereThePlayheadStands();
   }
 
   // ---- Playing and pausing.
@@ -318,17 +342,31 @@ class _StageState extends State<_Stage> {
     await settled;
   }
 
+  /// The playback's playhead moved. A seek moves it too, to the place [_showAt] has asked for itself.
   void _onPlayTick() {
     final PlaybackController? playback = _playback;
-    if (playback == null) return;
-    _asked = playback.playhead.value;
-    _played?.gesture.update(playback.playhead.value);
+    final _PlayheadEdit? play = _played;
+    if (playback == null || play == null) return;
+    _asked = _Ask(playback.playhead.value, ofPlay: true);
+    play.gesture.update(playback.playhead.value);
     _redraw();
   }
 
   void _onPlaying() {
     if (!(_playback?.isPlaying.value ?? false)) unawaited(_settle(_played));
     _redraw();
+  }
+
+  /// The preview plays another play or none. One that a refused frame ended had its clock go on past
+  /// the last frame it drew, and may have come to stand at its end by then, which is why the refusal
+  /// is heard here and not where the play stops running.
+  void _onPlayback() {
+    final PreviewHandle? handle = _preview?.handle;
+    final _Ask? ask = _asked;
+    if (handle == null || ask == null || !ask.ofPlay) return;
+    if (handle.playback.value == null && handle.status.value.error != null) {
+      _refused(ask);
+    }
   }
 
   // ---- This pane's own drag of the playhead.
@@ -364,9 +402,11 @@ class _StageState extends State<_Stage> {
   /// An edit that was refused something always asks: a last write of the playhead that was never
   /// taken leaves the playhead where the one before put it, and a play whose stop was refused may
   /// be drawing still. One that was refused nothing asks when the playhead stands elsewhere than
-  /// the preview was last asked for: a finger's last place may lie between two frames, and the
-  /// engine puts the playhead on one. Where that is is the document's to say, so it is looked at
-  /// only once the end has completed, which waits for the document to have read it.
+  /// the preview was last asked for, or the preview refused that frame: a finger's last place may lie
+  /// between two frames, and the engine puts the playhead on one. Where that is is the document's to
+  /// say, so it is looked at only once the end has completed, which waits for the document to have
+  /// read it. The preview may not have answered by then, and [_refused] asks again where it comes to
+  /// refuse the frame the edit was left on.
   ///
   /// An edit that is ending already, or has ended, is left to the end that has it. One dropped with
   /// its pane has no preview left to ask: a pane put in its place asks for itself, as its own
@@ -386,8 +426,11 @@ class _StageState extends State<_Stage> {
     if (!mounted) return;
     if (identical(_scrub, edit)) _scrub = null;
     if (identical(_played, edit)) _played = null;
-    if (refused || !_askedWhereThePlayheadStands) {
+    final _Ask? leftOn = refused ? null : _askWhereThePlayheadStands;
+    if (leftOn == null) {
       _showWhereThePlayheadStands();
+    } else {
+      leftOn.endsAnEdit = true;
     }
     _redraw();
   }
@@ -496,6 +539,21 @@ class _StageState extends State<_Stage> {
     }
     return null;
   }
+}
+
+/// One place the preview was asked to show. Two asks of one place are two: the refusal of the older
+/// says nothing of the newer.
+final class _Ask {
+  _Ask(this.seconds, {this.ofPlay = false});
+
+  /// The place, in seconds.
+  final double seconds;
+
+  /// Whether a play's clock came to the place, and no call of [_StageState._showAt].
+  final bool ofPlay;
+
+  /// Whether an edit has ended with the picture left to this ask.
+  bool endsAnEdit = false;
 }
 
 /// An edit of the playhead that holds the project's turn: a scrub, which the finger moves, or a

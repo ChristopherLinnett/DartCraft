@@ -149,7 +149,8 @@ class PreviewTest : HostTesting() {
         how: PreviewPlayMessage = play(),
         token: Long = tokens.incrementAndGet(),
         source: ByteArray = source(),
-    ): CompletableFuture<PreviewStartMessage> = CompletableFuture.supplyAsync { pigeon { host.playPreview(preview.preview, token, source, how) } }
+        on: CraftBridgeHost = host,
+    ): CompletableFuture<PreviewStartMessage> = CompletableFuture.supplyAsync { pigeon { on.playPreview(preview.preview, token, source, how) } }
 
     /** Starts a play and waits until its pacer is there to tick. */
     private fun played(
@@ -157,9 +158,10 @@ class PreviewTest : HostTesting() {
         how: PreviewPlayMessage = play(),
         token: Long = tokens.incrementAndGet(),
         source: ByteArray = source(),
+        on: CraftBridgeHost = host,
     ): CompletableFuture<PreviewStartMessage> {
         val before = pacers.started.size
-        return playing(preview, how, token, source).also { eventually("the pacer starts") { pacers.started.size == before + 1 } }
+        return playing(preview, how, token, source, on).also { eventually("the pacer starts") { pacers.started.size == before + 1 } }
     }
 
     private fun play(
@@ -1183,8 +1185,7 @@ class PreviewTest : HostTesting() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val preview = drawnPreview(asking, noun)
-        val started = CompletableFuture.supplyAsync { pigeon { asking.playPreview(preview.preview, 2, source(), play()) } }
-        eventually("the pacer starts") { pacers.started.size == 1 }
+        val started = played(preview, token = 2, on = asking)
         assertTrue(vsync(T0))
         started.answer()
         val ended = endOf(preview, 2, asking)
@@ -2158,6 +2159,8 @@ class PreviewTest : HostTesting() {
             object : PreviewFeed {
                 override val kind = PreviewFeedMessage.GPU
 
+                override val turn = PreviewTurn.UNLESS_BUSY
+
                 override fun <T> locked(work: () -> T): T = work()
 
                 override fun settle(millis: Long) = true
@@ -2419,13 +2422,7 @@ class PreviewTest : HostTesting() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val preview = drawnPreview(asking, noun)
-
-        fun starting(token: Long): CompletableFuture<PreviewStartMessage> {
-            val before = pacers.started.size
-            return CompletableFuture.supplyAsync { pigeon { asking.playPreview(preview.preview, token, source(), play()) } }
-                .also { eventually("the pacer starts") { pacers.started.size == before + 1 } }
-        }
-        val first = starting(2)
+        val first = played(preview, token = 2, on = asking)
         pacers.vsync(T0)
         first.answer()
         main.settle()
@@ -2439,7 +2436,7 @@ class PreviewTest : HostTesting() {
             // The newer play's first frame shows nothing, so nothing of its own is told, and Dart takes its start for
             // the end of the play before it.
             door.presentAnswers.add(Presented.SKIPPED)
-            val newer = answeredHeard(heard) { starting(3).answer() }
+            val newer = answeredHeard(heard) { played(preview, token = 3, on = asking).answer() }
             eventually("the newer play's pacer starts") { pacers.started.last() !== pacer }
             pacers.vsync(T0 + 1_000_000)
             answerWaitsForMain(newer)
@@ -2816,25 +2813,78 @@ class PreviewTest : HostTesting() {
         assertEquals(setOf(PreviewTurn.UNLESS_BUSY), door.turns.toSet())
     }
 
-    @Test fun `a frame whose request the engine answers in order waits behind a long job for it, and draws once the job has ended`() {
-        val door = GpuStandIn().apply { requestsInOrder = true }
+    @Test fun `a frame whose request the engine answers is answered busy at once at that request while the engine runs a long job, and one asked after it draws`() {
+        val door = GpuStandIn().apply { answersRequests = true }
         val (asking, noun) = gpuDoor(door)
         val preview = drawnPreview(asking, noun)
+        val before = door.taken.toList()
+        door.duringJob { job ->
+            val error = failureWithin { asking.showPreview(preview.preview, 2, source(), 2.0) }
+            assertEquals("busy", error.code)
+            assertEquals("the engine is running export", error.message)
+            assertFalse(job.isCompleted)
+            // Refused where it met the job: the slot was asked nothing.
+            assertEquals(before + "request", door.taken.toList())
+            assertNull(statusOf(preview).failure)
+        }
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
+        assertEquals(setOf(PreviewTurn.UNLESS_BUSY), door.turns.toSet())
+    }
+
+    @Test fun `a play under way as the engine begins a long job ends with the busy refusal of its next frame`() {
+        val door = GpuStandIn().apply { answersRequests = true }
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        val started = played(preview, token = 2, on = asking)
+        assertTrue(vsync(T0))
+        started.answer()
+        door.duringJob {
+            pacers.vsync(T0 + FRAME_MICROS)
+            eventually("the refusal ends the play") { pacers.started.single().stopped }
+        }
+        assertEquals("busy", statusOf(preview).failure!!.kind)
+        assertEquals(PreviewStateMessage.READY, statusOf(preview).state)
+    }
+
+    @Test fun `a picture drawn again while the engine runs a long job waits it out, a show asked meanwhile after it, and each draws once the job has ended`() {
+        val door = GpuStandIn().apply { answersRequests = true }
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        val asked = door.taken.count { it == "request" }
+        val presents = door.presentsBegun.get()
+        val drawing =
+            door.duringJob {
+                pigeon { asking.sizePreview(preview.preview, size(270, 480)) }
+                eventually("the picture's request reached the engine") { door.taken.count { it == "request" } == asked + 1 }
+                CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }.also {
+                    // The job runs on well past a second: nothing of the core's gives up on the request meanwhile.
+                    Thread.sleep(HELD_MILLIS)
+                    assertFalse(it.isDone)
+                }
+            }
+        assertEquals(2.0, drawing.answer()!!.seconds, 0.0)
+        // The picture and then the frame asked for: a busy sender may tell Dart of the two as one, so they are counted here.
+        assertEquals(presents + 2, door.presentsBegun.get())
+        assertNull(statusOf(preview).failure)
+        // The picture's request alone waited: what asks its slot is refused as busy, never held with the feed's lock.
+        assertEquals(1, door.turns.count { it == PreviewTurn.IN_ORDER })
+    }
+
+    @Test fun `a frame feed's request waits behind a long job as the engine's frame does, and is refused by nothing`() {
+        val door = GpuStandIn().apply { answersRequests = true }
+        door.refusesAttach = GpuException("no device", "the engine has no device", GpuRefusal.NO_DEVICE)
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        assertEquals(PreviewFeedMessage.FRAME, preview.feed)
+        val asked = door.taken.count { it == "request" }
         val drawing =
             door.duringJob {
                 CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }.also {
-                    eventually("the frame's request reached the engine") { door.taken.count { it == "request" } == 2 }
-                    // The job runs on well past a second: nothing of the core's gives up on the request meanwhile.
-                    Thread.sleep(HELD_MILLIS)
+                    eventually("the frame's request reached the engine") { door.taken.count { it == "request" } == asked + 1 }
                 }
             }
-        // The frame's request, which takes no turn, waited out the job: its slot, which the job would have refused, was
-        // asked nothing until the job had ended, and the frame drew then, refused by no one.
         assertEquals(2.0, drawing.answer()!!.seconds, 0.0)
-        val taken = door.taken.toList()
-        assertEquals(taken.toString(), "job ended", taken[taken.lastIndexOf("request") + 1])
-        assertEquals(taken.toString(), "present 2", taken.last())
-        assertEquals(PreviewStateMessage.READY, states().last())
+        assertEquals(2, door.frames.get())
     }
 
     @Test fun `a present the engine holds is waited for as long as it takes, and its frame is the show's answer`() {

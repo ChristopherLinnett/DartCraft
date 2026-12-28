@@ -30,17 +30,36 @@ const Timeout scenarioTimeout = Timeout(Duration(minutes: 10));
 Future<void> main() async {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  Future<String> textOf(String file) async => utf8.decode(
+    await parentAsset(
+      assetOf(file),
+      stamp: assetOf(corpusStamp),
+      command: corpusCommand,
+    ),
+  );
+
   final String text;
   final Plan plan;
+  final List<ReportedFailure> failures;
+  final List<Scenario> underContainer;
   try {
-    text = utf8.decode(
-      await parentAsset(
-        assetOf(corpusFile),
-        stamp: assetOf(corpusStamp),
-        command: corpusCommand,
+    text = await textOf(corpusFile);
+    plan = Plan.of(
+      Corpus.parse(
+        text,
+        figures: jsonDecode(await textOf(figuresFile)) as Map<String, Object?>,
       ),
     );
-    plan = Plan.of(Corpus.parse(text));
+    final String rules = await textOf(rulesFile);
+    failures = ReportedFailure.listIn(rules);
+    underContainer = <Scenario>[
+      for (final Map<String, Object?> row in ruleRows(
+        rules,
+        'container',
+        keys: const <String>{'corpus'},
+      ))
+        ...Corpus.parse(row['corpus']! as String).scenarios,
+    ];
   } on ParentAssetRefusal catch (refusal) {
     refuse(refusal.message);
     return;
@@ -61,9 +80,17 @@ Future<void> main() async {
       '$scenario',
       () {
         began.add(scenario.id);
-        return holdScenario(scenario);
+        return holdScenario(scenario, failures);
       },
       skip: reason == null ? null : 'left out: $reason',
+      timeout: scenarioTimeout,
+    );
+  }
+
+  for (final Scenario scenario in underContainer) {
+    boundedTest(
+      'a path of a step that says where the scenario\'s folder is leads into it',
+      () => holdScenario(scenario, failures),
       timeout: scenarioTimeout,
     );
   }
@@ -92,8 +119,12 @@ void refuse(String why) => boundedTest(
   timeout: testLimit,
 );
 
-/// Runs [scenario] on engines of its own, and fails with everything it found wrong.
-Future<void> holdScenario(Scenario scenario) async {
+/// Runs [scenario] on engines of its own, and fails with everything it found wrong, a failure of
+/// [failures] that an answer reports and the scenario states nothing of among it.
+Future<void> holdScenario(
+  Scenario scenario,
+  List<ReportedFailure> failures,
+) async {
   final Directory root = Directory.systemTemp.createTempSync('conformance-');
   addTearDown(() => root.deleteSync(recursive: true));
   final ScenarioRunner runner = ScenarioRunner(
@@ -102,6 +133,7 @@ Future<void> holdScenario(Scenario scenario) async {
     read: (String path) async => bytesOf(
       await answered(rootBundle.load(assetOf(path)), 'the corpus asset'),
     ),
+    failures: failures,
   );
   final Outcome outcome = await runner.run(scenario);
   // ignore: avoid_print

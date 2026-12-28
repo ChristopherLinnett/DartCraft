@@ -2,6 +2,7 @@ package io.github.christopherlinnett.dartcraft
 
 import io.github.christopherlinnett.craftbridge.core.InternalErrorException
 import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
+import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import org.json.JSONException
 import org.json.JSONObject
 import java.nio.charset.CharacterCodingException
@@ -24,26 +25,28 @@ private const val JSON_SPACE = " \t\n\r"
  * What is asked is the preview's source, the method's own parameters but the three the core adds for each frame:
  * `time` in seconds (the double the pacer chose, written so that it reads back as the same double), and `width` and
  * `height` of the box the content is fitted in. Of the answer the core reads `requestText`, `contentWidth` and
- * `contentHeight`, and nothing else it holds. [ask] sends one request to the engine and answers its reply's JSON text.
+ * `contentHeight`, and nothing else it holds. [ask] sends one request to the engine, on the turn it is given, and answers
+ * its reply's JSON text.
  */
 class EnginePreviewRequests(
-    private val ask: suspend (method: String, params: String) -> String,
+    private val ask: suspend (method: String, params: String, turn: PreviewTurn) -> String,
 ) : PreviewRequests {
     /**
-     * The engine's request for a frame of [source] at [seconds], fitted inside [width] x [height].
+     * The engine's request for a frame of [source] at [seconds], fitted inside [width] x [height], asked on [turn].
      *
      * @throws InvalidParamsException for a source that is no text in braces or a time that is no finite number,
      * [InternalErrorException] for an answer without the request and the size, and whatever the engine refuses the
-     * request with, a source that is no JSON among it.
+     * request with, a source that is no JSON and `BusyException` as [turn] says among it.
      */
     override suspend fun previewParams(
         source: ByteArray,
         seconds: Double,
         width: Int,
         height: Int,
+        turn: PreviewTurn,
     ): PreviewParams {
         if (!seconds.isFinite()) throw refused("a preview's time is no finite number")
-        return answerOf(ask(PREVIEW_REQUEST_METHOD, paramsOf(source, seconds, width, height)))
+        return answerOf(ask(PREVIEW_REQUEST_METHOD, paramsOf(source, seconds, width, height), turn))
     }
 
     /**

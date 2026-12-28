@@ -1,12 +1,11 @@
 // An export started through `BackgroundExport` on a device, over a real engine: it completes with
-// the finished files, and one asked to end ends as it was answered and holds its output to
-// nothing or the finished frames. Where the
-// platform has the example's foreground service the export runs under it, and a service that is
-// ended before Android has brought it to the foreground ends with the app running on; that the
-// export outlives the app's foreground, that Cancel in the notification stops it, and that the
-// service ends with the export, are what `tool/run_background_export.dart` proves, which needs the
-// app sent to the background and the notification tapped. Nothing in this file asks which platform
-// it runs on.
+// the finished files, and one asked to end ends as it was answered, with the finished frames where
+// that is done and nothing where it is cancelled. Where the platform has the example's foreground
+// service the export runs under it, and a service that is ended before Android has brought it to the
+// foreground ends with the app running on; that the export outlives the app's foreground, that
+// Cancel in the notification stops it, and that the service ends with the export, are what
+// `tool/run_background_export.dart` proves, which needs the app sent to the background and the
+// notification tapped. Nothing in this file asks which platform it runs on.
 
 import 'dart:io';
 

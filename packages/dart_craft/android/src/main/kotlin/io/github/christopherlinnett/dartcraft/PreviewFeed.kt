@@ -1,6 +1,7 @@
 package io.github.christopherlinnett.dartcraft
 
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
+import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -16,6 +17,13 @@ import kotlin.concurrent.withLock
 interface PreviewFeed {
     /** Which feed this is, as Dart is told. */
     val kind: PreviewFeedMessage
+
+    /**
+     * The turn this feed's calls of the engine take behind a long job. The request of a frame someone asked for, which is
+     * asked before the feed draws it, takes the same: one asked in order would wait out the job ahead of a draw that does
+     * not wait.
+     */
+    val turn: PreviewTurn
 
     /** Runs [work] under the lock every new size and every write of this feed is made under. */
     fun <T> locked(work: () -> T): T
@@ -93,6 +101,9 @@ internal class FrameFeed(
     private val lock = ReentrantLock()
 
     override val kind = PreviewFeedMessage.FRAME
+
+    /** The engine's `frame` takes no turn: it waits for every call before it, a long job among them. */
+    override val turn = PreviewTurn.IN_ORDER
 
     override fun <T> locked(work: () -> T): T = lock.withLock(work)
 

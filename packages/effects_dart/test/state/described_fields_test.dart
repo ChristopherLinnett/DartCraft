@@ -1,6 +1,7 @@
-// A field the parent's surface describes is read through its generated view alone, so a pin whose
-// engine renames it, drops it or answers it as another kind of value no longer compiles where the
-// field is read, and says so by the field's name. The engine's tick is the surface's as well.
+// Every field the document reads is one the parent's surface describes, read through its generated
+// view alone, so a pin whose engine renames it, drops it or answers it as another kind of value no
+// longer compiles where the field is read, and says so by the field's name. The engine's tick is the
+// surface's as well.
 
 import 'dart:convert';
 import 'dart:io';
@@ -34,15 +35,15 @@ const List<String> readers = <String>[
 typedef ViewRead = ({String source, int line, String getter, String view});
 
 /// What the readers do with the replies: the fields they read through a view, and each place that
-/// reads by hand what a view is there to read.
+/// reads one by a key written by hand, or a whole reply with no view.
 final class _Reads extends RecursiveAstVisitor<void> {
-  _Reads(this.source, this.unit, this.described);
+  _Reads(this.source, this.unit, this.views);
 
   final String source;
   final ResolvedUnitResult unit;
 
-  /// The fields each view describes, as the engine spells them, by the view's name.
-  final Map<String, Set<String>> described;
+  /// The names of the generated views.
+  final Set<String> views;
 
   final List<ViewRead> throughViews = <ViewRead>[];
   final List<String> byHand = <String>[];
@@ -58,17 +59,23 @@ final class _Reads extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (node.methodName.name == 'undescribed') {
-      final String? view = node.realTarget?.staticType?.element?.name;
-      final Expression key =
-          node.argumentList.arguments.single.argumentExpression;
-      if (key is! SimpleStringLiteral) {
-        _refuse(node, '`$key` is no key written in place');
-      } else if (described[view]?.contains(key.value) ?? true) {
-        _refuse(node, '`$view` describes `${key.value}`');
-      }
+    if (node.methodName.name == 'optional') {
+      _refuseKey(node, node.realTarget);
     }
     super.visitMethodInvocation(node);
+  }
+
+  @override
+  void visitIndexExpression(IndexExpression node) {
+    _refuseKey(node, node.realTarget);
+    super.visitIndexExpression(node);
+  }
+
+  /// Refuses [node], which reads a field of [target] by its key, where that is a value of a reply.
+  void _refuseKey(Expression node, Expression? target) {
+    if (target?.staticType?.element?.name == 'ReplyValue') {
+      _refuse(node, '`$node` reads a field with no view');
+    }
   }
 
   @override
@@ -76,7 +83,7 @@ final class _Reads extends RecursiveAstVisitor<void> {
     final Element? element = node.element;
     if (element is GetterElement) {
       final String? view = element.enclosingElement.name;
-      if (described.containsKey(view)) {
+      if (views.contains(view)) {
         throughViews.add((
           source: source,
           line: _line(node),
@@ -97,7 +104,7 @@ final class _Reads extends RecursiveAstVisitor<void> {
 
   bool _makesView(AstNode? node) =>
       node is InstanceCreationExpression &&
-      described.containsKey(node.staticType?.element?.name);
+      views.contains(node.staticType?.element?.name);
 }
 
 /// What [readers] read, with [overlays] laid over the tree.
@@ -108,15 +115,14 @@ Future<({List<ViewRead> throughViews, List<String> byHand})> readsOf({
     ...readers,
     repliesSource,
   ], overlays: overlays);
-  final Map<String, Set<String>> described = <String, Set<String>>{
+  final Set<String> views = <String>{
     for (final ExtensionTypeDeclaration view
         in units[repliesSource]!.unit.declarations
             .whereType<ExtensionTypeDeclaration>())
-      view.namePart.typeName.lexeme: _keysOf(view),
+      view.namePart.typeName.lexeme,
   };
   final List<_Reads> reads = <_Reads>[
-    for (final String source in readers)
-      _Reads(source, units[source]!, described),
+    for (final String source in readers) _Reads(source, units[source]!, views),
   ];
   for (final _Reads each in reads) {
     each.unit.unit.accept(each);
@@ -127,23 +133,6 @@ Future<({List<ViewRead> throughViews, List<String> byHand})> readsOf({
     ],
     byHand: <String>[for (final _Reads each in reads) ...each.byHand],
   );
-}
-
-/// The fields [view] reads, as the engine spells them.
-Set<String> _keysOf(ExtensionTypeDeclaration view) {
-  final _Keys keys = _Keys();
-  view.accept(keys);
-  return keys.found;
-}
-
-final class _Keys extends RecursiveAstVisitor<void> {
-  final Set<String> found = <String>{};
-
-  @override
-  void visitIndexExpression(IndexExpression node) {
-    found.add((node.index as SimpleStringLiteral).value);
-    super.visitIndexExpression(node);
-  }
 }
 
 /// The parent's surface, as JSON.
@@ -213,52 +202,49 @@ Object? renamedAt(Object? shape, int depth) => switch (shape) {
 };
 
 void main() {
-  test('no field a view describes is read by hand', () async {
+  test('no field is read by hand', () async {
     final (:List<ViewRead> throughViews, :List<String> byHand) =
         await readsOf();
     expect(byHand, isEmpty);
     expect(throughViews, isNotEmpty);
   }, timeout: _analysis);
 
-  test(
-    'the check finds a described field read by hand, each way it can be',
-    () async {
-      final String parsers = File(readers.first).readAsStringSync();
-      final String reads = File(readers.last).readAsStringSync();
-      String changed(String text, String from, String to) {
-        expect(text, contains(from));
-        return text.replaceFirst(from, to);
-      }
+  test('the check finds a field read by hand, each way it can be', () async {
+    final String parsers = File(readers.first).readAsStringSync();
+    final String reads = File(readers.last).readAsStringSync();
+    String changed(String text, String from, String to) {
+      expect(text, contains(from));
+      return text.replaceFirst(from, to);
+    }
 
-      final (:List<String> byHand, throughViews: _) = await readsOf(
-        overlays: <String, String>{
-          readers.first: changed(
-            changed(
-              parsers,
-              "node.undescribed('truncated')",
-              "node.undescribed('effect')",
-            ),
-            'width: reply.width.integer',
-            "width: reply.undescribed('wi' 'dth')!.integer",
+    final (:List<String> byHand, throughViews: _) = await readsOf(
+      overlays: <String, String>{
+        readers.first: changed(
+          changed(
+            parsers,
+            '_valueOfType(reply.value, type)',
+            "_valueOfType(reply.value['v'], type)",
           ),
-          readers.last: changed(
-            reads,
-            'readState(GetStateReply(reply))',
-            "readState(GetStateReply(reply['state']))",
-          ),
-        },
-      );
-      expect(
-        byHand.map((String each) => each.split(': ').skip(1).join(': ')),
-        unorderedEquals(<String>[
-          '`GetLayerReplyProperties` describes `effect`',
-          "`'wi' 'dth'` is no key written in place",
-          'a whole reply is read as `reply`, with no view',
-        ]),
-      );
-    },
-    timeout: _analysis,
-  );
+          '  value.number;',
+          "  value.optional('v');",
+        ),
+        readers.last: changed(
+          reads,
+          'readState(GetStateReply(reply))',
+          "readState(GetStateReply(reply['state']))",
+        ),
+      },
+    );
+    expect(
+      byHand.map((String each) => each.split(': ').skip(1).join(': ')),
+      unorderedEquals(<String>[
+        "`reply.value['v']` reads a field with no view",
+        "`value.optional('v')` reads a field with no view",
+        "`reply['state']` reads a field with no view",
+        'a whole reply is read as `reply`, with no view',
+      ]),
+    );
+  }, timeout: _analysis);
 
   test('the tick is the surface\'s: beside a facade of another, it is that '
       'one', () async {

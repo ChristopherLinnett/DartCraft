@@ -24,6 +24,9 @@ abstract final class FacadeCounts {
   /// The number of the methods of the engine's method table named in `EngineMethods`.
   static const int tableMethods = 19;
 
+  /// The number of the engine's doors that are no method of its table, named in `EngineDoors`.
+  static const int doors = 3;
+
   /// The engine version the facade was generated for.
   static const String engineVersion = '0.27.1';
 
@@ -34,5 +37,5 @@ abstract final class FacadeCounts {
   static const int ticksPerSecond = 254016000000;
 
   /// The schema version of the facade model it was generated from.
-  static const int schemaVersion = 5;
+  static const int schemaVersion = 6;
 }

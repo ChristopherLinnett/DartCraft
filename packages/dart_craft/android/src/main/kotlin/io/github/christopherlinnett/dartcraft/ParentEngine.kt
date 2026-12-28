@@ -35,7 +35,7 @@ fun Engine.asBridgeEngine(previewRequests: PreviewRequests): BridgeEngine = Prev
  */
 fun Engine.asPreviewingBridgeEngine(): BridgeEngine =
     // A frame's request is read here and never crosses to Dart, so it is asked for as the text it is read as.
-    PreviewingEngine(this, EnginePreviewRequests { method, params -> request(method, params) })
+    PreviewingEngine(this, EnginePreviewRequests(this::request))
 
 /** The parent's engine as the bridge calls an engine, with its GPU preview. */
 private open class ParentEngine(

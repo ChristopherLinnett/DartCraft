@@ -1,5 +1,6 @@
 // Small facade models and surfaces, built in a test, in the shape the parent writes them.
 
+import 'package:effects_dart/src/generated/engine_doors.dart';
 import 'package:effects_dart/src/generated/engine_methods.dart';
 
 import '../../tool/generator/model.dart';
@@ -133,18 +134,35 @@ Map<String, Object?> tableMethodJson(
   bool progress = false,
 }) => <String, Object?>{
   'changesDocument': changesDocument,
-  'keys': <Map<String, Object?>>[
-    for (final String key in keys)
-      <String, Object?>{
-        'doc': 'The key $key.',
-        'name': key,
-        'required': false,
-        'type': 'json',
-      },
-  ],
+  'keys': _requestKeysJson(keys),
   'name': name,
   'progress': progress,
 };
+
+/// The JSON of a door of the engine's named [name], a request of [call] (its own name when none is
+/// given), which takes [keys] and is marked as [changesDocument] says.
+Map<String, Object?> doorJson(
+  String name, {
+  String? call,
+  List<String> keys = const <String>[],
+  bool changesDocument = true,
+}) => <String, Object?>{
+  'call': call ?? name,
+  'changesDocument': changesDocument,
+  'keys': _requestKeysJson(keys),
+  'name': name,
+};
+
+List<Map<String, Object?>> _requestKeysJson(List<String> keys) =>
+    <Map<String, Object?>>[
+      for (final String key in keys)
+        <String, Object?>{
+          'doc': 'The key $key.',
+          'name': key,
+          'required': false,
+          'type': 'json',
+        },
+    ];
 
 /// The JSON of the engine's method table as the package's generated `EngineMethods` holds it,
 /// marks and keys alike: a facade written from a model of it writes the methods and the keys the
@@ -156,6 +174,17 @@ List<Map<String, Object?>> packageTableJson() => <Map<String, Object?>>[
       keys: EngineMethods.keysOf[method]!,
       changesDocument: !EngineMethods.changingNothing.contains(method),
       progress: EngineMethods.reportingProgress.contains(method),
+    ),
+];
+
+/// The JSON of the engine's doors as the package's generated `EngineDoors` holds them, for what
+/// [packageTableJson] is.
+List<Map<String, Object?>> packageDoorsJson() => <Map<String, Object?>>[
+  for (final String door in EngineDoors.all)
+    doorJson(
+      door,
+      keys: EngineDoors.keysOf[door]!,
+      changesDocument: !EngineDoors.changingNothing.contains(door),
     ),
 ];
 
@@ -191,14 +220,16 @@ List<Map<String, Object?>> packageReferenceFormsJson() =>
     ];
 
 /// The JSON of a model of [namespaces], whose method table is [table], or the package's own
-/// ([packageTableJson]) when none is given, and whose forms of reference are [referenceForms], or
-/// the package's own ([packageReferenceFormsJson]).
+/// ([packageTableJson]) when none is given, whose doors are [doors], or the package's own
+/// ([packageDoorsJson]), and whose forms of reference are [referenceForms], or the package's own
+/// ([packageReferenceFormsJson]).
 Map<String, Object?> modelJson(
   List<Map<String, Object?>> namespaces, {
   Object? schemaVersion = knownSchemaVersion,
   Map<String, Object?>? sdkTypes,
   Object? stepType = knownStepType,
   List<Map<String, Object?>>? table,
+  List<Map<String, Object?>>? doors,
   List<Map<String, Object?>>? referenceForms,
 }) => <String, Object?>{
   'schemaVersion': schemaVersion,
@@ -227,6 +258,7 @@ Map<String, Object?> modelJson(
       },
   'namespaces': namespaces,
   'methods': table ?? packageTableJson(),
+  'doors': doors ?? packageDoorsJson(),
   'referenceForms': referenceForms ?? packageReferenceFormsJson(),
 };
 
@@ -320,9 +352,10 @@ List<String> idsOf(List<Map<String, Object?>> namespaces) => <String>[
 /// What [planFacade] makes of [namespaces], with a surface of just their
 /// methods, of the commands [refused] that no app can call and of [tools],
 /// those [reading] names marked as changing nothing,
-/// the method table [table] or the package's own, the forms of reference
-/// [referenceForms] or the package's own, and the shapes [replies] gives the
-/// tools and the commands it names, within the real package's scope.
+/// the method table [table] or the package's own, the doors [doors] or the
+/// package's own, the forms of reference [referenceForms] or the package's own,
+/// and the shapes [replies] gives the tools and the commands it names, within
+/// the real package's scope.
 FacadePlan planOf(
   List<Map<String, Object?>> namespaces,
   GenerationScope scope, {
@@ -330,11 +363,17 @@ FacadePlan planOf(
   Iterable<String> tools = const <String>[],
   Iterable<String> reading = const <String>[],
   List<Map<String, Object?>>? table,
+  List<Map<String, Object?>>? doors,
   List<Map<String, Object?>>? referenceForms,
   Map<String, Object?> replies = const <String, Object?>{},
 }) => planFacade(
   FacadeModel.fromJson(
-    modelJson(namespaces, table: table, referenceForms: referenceForms),
+    modelJson(
+      namespaces,
+      table: table,
+      doors: doors,
+      referenceForms: referenceForms,
+    ),
   ),
   Surface.fromJson(
     surfaceJson(

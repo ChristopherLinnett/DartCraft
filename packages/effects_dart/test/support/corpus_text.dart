@@ -14,6 +14,16 @@ sides = "$sides"
 $body
 ''';
 
+/// Rules of the runners, as the parent writes them, that name three of the failures an answer can report: a
+/// call the engine refused, an MCP reply whose tool refused, and a script that failed.
+const String refusalRules = '''
+failure = [
+    { reports = { "/kind" = "string", "/error" = "string" }, fields = ["/kind", "/error"] },
+    { reports = { "/jsonrpc" = "string", "/result/isError" = "true" }, fields = ["/result/isError"] },
+    { reports = { "/ok" = "false" }, fields = ["/ok", "/first_failure"] },
+]
+''';
+
 /// The words of the [CorpusRefusal] [work] ends with, or fails when it is not refused.
 String corpusRefusalOf(void Function() work) {
   try {

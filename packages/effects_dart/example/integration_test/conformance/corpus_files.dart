@@ -14,6 +14,13 @@ const String corpusFile = 'corpus.toml';
 /// [corpusFile].
 const String fixturesFolder = 'fixtures';
 
+/// What every runner of the corpus holds alike and the corpus cannot say, in [corpusFolder] and in the
+/// parent, beside [corpusFile].
+const String rulesFile = 'runner-rules.toml';
+
+/// The figures of the pinned engine that the corpus names in place of their values, in [corpusFolder].
+const String figuresFile = 'pin-figures.json';
+
 /// The file beside the corpus that names the parent it was put there for.
 const String corpusStamp = 'corpus.parent';
 

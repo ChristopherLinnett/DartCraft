@@ -43,6 +43,11 @@ const String countsClass = 'FacadeCounts';
 /// methods, the keys each takes, and their marks.
 const String methodsClass = 'EngineMethods';
 
+/// The name of the generated class that holds the doors of the engine's that
+/// are no method of its table: their names, the keys each takes, and their
+/// mark.
+const String doorsClass = 'EngineDoors';
+
 /// The suffix of the name of the generated class that holds a command's keys:
 /// `LayerTimingKeys` holds those of `layer.timing`.
 const String keysSuffix = 'Keys';
@@ -53,12 +58,17 @@ const String keysSuffix = 'Keys';
 /// of the same words would name alike.
 const String methodKeysSuffix = 'MethodKeys';
 
-/// The name of the map, in [methodsClass], of the keys each method takes.
+/// The suffix of the name of the generated class that holds the keys of a door
+/// of the engine's: `FrameDoorKeys` holds those of `frame`.
+const String doorKeysSuffix = 'DoorKeys';
+
+/// The name of the map, in [methodsClass] and in [doorsClass], of the keys each
+/// method and each door takes.
 const String keysOfName = 'keysOf';
 
-/// The name of the set, in [methodsClass] and in [toolsClass], of the methods
-/// and of the tools the engine's surface marks as changing nothing in the
-/// document.
+/// The name of the set, in [methodsClass], in [doorsClass] and in [toolsClass],
+/// of the methods, the doors and the tools the engine's surface marks as
+/// changing nothing in the document.
 const String changingNothingName = 'changingNothing';
 
 /// The name of the set, in [methodsClass], of the methods that report
@@ -382,11 +392,11 @@ final class PlannedTool {
   final bool changesDocument;
 }
 
-/// One key of a method of the engine's method table, as the class of the
-/// method's keys holds it.
-final class PlannedTableKey {
+/// One key of a method of the engine's method table or of a door, as the class
+/// of its keys holds it.
+final class PlannedRequestKey {
   /// A key.
-  const PlannedTableKey({
+  const PlannedRequestKey({
     required this.key,
     required this.constant,
     required this.doc,
@@ -402,37 +412,30 @@ final class PlannedTableKey {
   final String doc;
 }
 
-/// One method of the engine's method table: its constant in [methodsClass],
-/// the class of its keys, and its marks.
-final class PlannedTableMethod {
-  /// A method.
-  const PlannedTableMethod({
-    required this.name,
+/// What the engine takes a request for by the keys it holds, a method of its
+/// table or a door ([model] says which, with its name and its marks): its
+/// constant in the class of its kind, and the class of its keys.
+final class PlannedRequest<T extends RequestModel> {
+  /// A request.
+  const PlannedRequest({
+    required this.model,
     required this.constant,
     required this.keysClass,
     required this.keys,
-    required this.changesDocument,
-    required this.reportsProgress,
   });
 
-  /// The method's name, as the engine spells it.
-  final String name;
+  /// The method or the door as the model gives it.
+  final T model;
 
   /// The constant's name.
   final String constant;
 
-  /// The name of the class of its keys, which is written only for a method
-  /// that takes a key.
+  /// The name of the class of its keys, which is written only for one that
+  /// takes a key.
   final String keysClass;
 
   /// Its keys, in the order the engine names them.
-  final List<PlannedTableKey> keys;
-
-  /// Whether the engine's surface marks it as able to change the document.
-  final bool changesDocument;
-
-  /// Whether it reports progress, and so runs as a job.
-  final bool reportsProgress;
+  final List<PlannedRequestKey> keys;
 }
 
 /// One command id's constant.
@@ -581,6 +584,7 @@ final class FacadePlan {
     required this.commandIds,
     required this.keys,
     required this.table,
+    required this.doors,
     required this.references,
     required this.ticksPerSecond,
     required this.views,
@@ -603,7 +607,10 @@ final class FacadePlan {
   final List<PlannedMethod> keys;
 
   /// The engine's method table, in the model's order.
-  final List<PlannedTableMethod> table;
+  final List<PlannedRequest<TableMethodModel>> table;
+
+  /// The engine's doors that are no method of the table, in the model's order.
+  final List<PlannedRequest<DoorModel>> doors;
 
   /// The constructors of the item reference, one for each form of the model,
   /// in its order.
@@ -657,9 +664,37 @@ FacadePlan planFacade(
   final List<PlannedTool> tools = _planTools(surface, scope);
   final List<PlannedCommandId> commandIds = _planCommandIds(model, scope);
   final List<PlannedMethod> keys = _planKeys(namespaces, scope);
-  final List<PlannedTableMethod> table = _planTable(model, scope);
+  final List<PlannedRequest<TableMethodModel>> table = _planRequests(
+    model.table,
+    holder: methodsClass,
+    keysSuffix: methodKeysSuffix,
+    beside: const <String, String>{
+      allName: 'the list of every method',
+      keysOfName: 'the map of each method\'s keys',
+      changingNothingName: 'the set of the methods that change nothing',
+      reportingProgressName: 'the set of the methods that report progress',
+    },
+    scope: scope,
+  );
+  final List<PlannedRequest<DoorModel>> doors = _planRequests(
+    model.doors,
+    holder: doorsClass,
+    keysSuffix: doorKeysSuffix,
+    beside: const <String, String>{
+      allName: 'the list of every door',
+      keysOfName: 'the map of each door\'s keys',
+      changingNothingName: 'the set of the doors that change nothing',
+    },
+    scope: scope,
+  );
   final List<PlannedView> views = _planViews(surface, scope);
-  _checkTopLevelNames(namespaces, keys, table, views, scope);
+  _checkTopLevelNames(
+    namespaces,
+    keys,
+    <PlannedRequest<RequestModel>>[...table, ...doors],
+    views,
+    scope,
+  );
   return FacadePlan(
     model: model,
     namespaces: namespaces,
@@ -667,6 +702,7 @@ FacadePlan planFacade(
     commandIds: commandIds,
     keys: keys,
     table: table,
+    doors: doors,
     references: _planReferences(model, scope),
     ticksPerSecond: surface.ticksPerSecond,
     views: views,
@@ -1362,7 +1398,7 @@ List<PlannedMethod> _planKeys(
 void _checkTopLevelNames(
   List<PlannedNamespace> namespaces,
   List<PlannedMethod> keys,
-  List<PlannedTableMethod> table,
+  List<PlannedRequest<RequestModel>> requests,
   List<PlannedView> views,
   GenerationScope scope,
 ) {
@@ -1379,6 +1415,7 @@ void _checkTopLevelNames(
     (countsClass, 'the class of the counts'),
     (keyType, 'the type of the commands\' keys'),
     (methodsClass, 'the class of the engine\'s methods'),
+    (doorsClass, 'the class of the engine\'s doors'),
     (referenceType, 'the type of a reference to an item'),
   ]) {
     _claim(taken, name, what);
@@ -1390,12 +1427,12 @@ void _checkTopLevelNames(
       'the class of the keys of command `${method.id}`',
     );
   }
-  for (final PlannedTableMethod method in table) {
-    if (method.keys.isEmpty) continue;
+  for (final PlannedRequest<RequestModel> request in requests) {
+    if (request.keys.isEmpty) continue;
     _claim(
       taken,
-      method.keysClass,
-      'the class of the keys of method `${method.name}`',
+      request.keysClass,
+      'the class of the keys of ${request.model.kind} `${request.model.name}`',
     );
   }
   for (final PlannedView view in views) {
@@ -1450,61 +1487,60 @@ List<PlannedTool> _planTools(Surface surface, GenerationScope scope) {
   return tools;
 }
 
-final RegExp _tableMethodName = RegExp(
+final RegExp _requestName = RegExp(
   r'^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)*$',
 );
 
-/// The engine's method table: each method's constant, named as its words
-/// joined, every word after the first with a capital (`templateOpen` of
-/// `template.open`), and the class of its keys, named as that with a capital
-/// and [methodKeysSuffix], holding a constant for each key, named as the key.
-List<PlannedTableMethod> _planTable(FacadeModel model, GenerationScope scope) {
+/// The class [holder] of [requests], the engine's methods or its doors: each
+/// one's constant, named as its words joined, every word after the first with a
+/// capital (`templateOpen` of `template.open`), and the class of its keys,
+/// named as that with a capital and [keysSuffix], holding a constant for each
+/// key, named as the key. [beside] names the members the class holds beside the
+/// constants, each with what it is.
+List<PlannedRequest<T>> _planRequests<T extends RequestModel>(
+  List<T> requests, {
+  required String holder,
+  required String keysSuffix,
+  required Map<String, String> beside,
+  required GenerationScope scope,
+}) {
   final Map<String, String> taken = <String, String>{
     ..._objectMembers(scope),
-    allName: 'the list of every method',
-    keysOfName: 'the map of each method\'s keys',
-    changingNothingName: 'the set of the methods that change nothing',
-    reportingProgressName: 'the set of the methods that report progress',
+    ...beside,
   };
-  final List<PlannedTableMethod> table = <PlannedTableMethod>[];
-  for (final TableMethodModel method in model.table) {
-    if (!_tableMethodName.hasMatch(method.name)) {
+  final List<PlannedRequest<T>> planned = <PlannedRequest<T>>[];
+  for (final T request in requests) {
+    final String named = '${request.kind} `${request.name}`';
+    if (!_requestName.hasMatch(request.name)) {
       throw Refusal(
-        'method `${method.name}`: its name is not words of letters and '
-        'digits, each beginning with a lower-case letter, joined by dots',
+        '$named: its name is not words of letters and digits, each beginning '
+        'with a lower-case letter, joined by dots',
       );
     }
-    final String joined = _camel(method.name.split('.'));
+    final String joined = _camel(request.name.split('.'));
     final String constant = escapeName(joined);
-    _claim(
-      taken,
-      constant,
-      'method `${method.name}`',
-      where: '`$methodsClass`',
-    );
-    final String keysClass = '${_upperFirst(joined)}$methodKeysSuffix';
+    _claim(taken, constant, named, where: '`$holder`');
+    final String keysClass = '${_upperFirst(joined)}$keysSuffix';
     final Map<String, String> keysTaken = _objectMembers(scope);
-    final List<PlannedTableKey> keys = <PlannedTableKey>[];
-    for (final TableKeyModel key in method.keys) {
-      _requireMemberName(key.key, 'a key of method `${method.name}`');
+    final List<PlannedRequestKey> keys = <PlannedRequestKey>[];
+    for (final RequestKeyModel key in request.keys) {
+      _requireMemberName(key.key, 'a key of $named');
       final String keyConstant = escapeName(key.key);
       _claim(keysTaken, keyConstant, 'key `${key.key}`', where: '`$keysClass`');
       keys.add(
-        PlannedTableKey(key: key.key, constant: keyConstant, doc: key.doc),
+        PlannedRequestKey(key: key.key, constant: keyConstant, doc: key.doc),
       );
     }
-    table.add(
-      PlannedTableMethod(
-        name: method.name,
+    planned.add(
+      PlannedRequest<T>(
+        model: request,
         constant: constant,
         keysClass: keysClass,
         keys: keys,
-        changesDocument: method.changesDocument,
-        reportsProgress: method.reportsProgress,
       ),
     );
   }
-  return table;
+  return planned;
 }
 
 List<PlannedCommandId> _planCommandIds(

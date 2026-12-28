@@ -60,8 +60,7 @@ final class _Collector extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (node.methodName.name == 'undescribed' ||
-        node.methodName.name == 'optional' && _isReply(node.realTarget)) {
+    if (node.methodName.name == 'optional' && _isReply(node.realTarget)) {
       _key(node.argumentList.arguments.single.argumentExpression);
     }
     if (node.methodName.element is TopLevelFunctionElement) {

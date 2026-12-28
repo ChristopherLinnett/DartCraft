@@ -62,13 +62,8 @@ void main() {
     );
   });
 
-  test('an object gives a field no view describes by its name, or none, and '
-      'itself as JSON', () {
-    const ReplyObject object = ReplyObject(reply);
-    expect(object.undescribed('count')?.integer, 2);
-    expect(object.undescribed('nothing')?.isNull, isTrue);
-    expect(object.undescribed('gone'), isNull);
-    expect(object.json, reply.value);
+  test('an object gives itself as JSON', () {
+    expect(const ReplyObject(reply).json, reply.value);
   });
 
   test('a list is read item by item, each named by its place, and at the '

@@ -100,8 +100,9 @@ extension type const GetCompReplyLayersItem(ReplyValue _reply)
   GetCompReplyLayersItemSwitches get switches =>
       GetCompReplyLayersItemSwitches(_reply['switches']);
 
-  /// The field `trackMatte`: a value the surface describes no one shape of.
-  ReplyValue get trackMatte => _reply['trackMatte'];
+  /// The field `trackMatte`: an object, or `null`.
+  GetCompReplyLayersItemTrackMatte? get trackMatte => _reply['trackMatte']
+      .nullOr((ReplyValue value) => GetCompReplyLayersItemTrackMatte(value));
 
   /// The field `type`: text.
   String get type_ => _reply['type'].text;
@@ -153,6 +154,16 @@ extension type const GetCompReplyLayersItemSwitches(ReplyValue _reply)
   bool get video => _reply['video'].flag;
 }
 
+/// What `get_comp` answers, under `layers`, each item, under `trackMatte`.
+extension type const GetCompReplyLayersItemTrackMatte(ReplyValue _reply)
+    implements ReplyObject {
+  /// The field `kind`: text.
+  String get kind => _reply['kind'].text;
+
+  /// The field `layer`: a number.
+  ReplyNumber get layer => ReplyNumber(_reply['layer']);
+}
+
 /// What `get_layer` answers.
 extension type const GetLayerReply(ReplyValue _reply) implements ReplyObject {
   /// The field `blendMode`: text.
@@ -197,8 +208,10 @@ extension type const GetLayerReply(ReplyValue _reply) implements ReplyObject {
   /// The field `time`: a number.
   ReplyNumber get time => ReplyNumber(_reply['time']);
 
-  /// The field `trackMatte`: a value the surface describes no one shape of.
-  ReplyValue get trackMatte => _reply['trackMatte'];
+  /// The field `trackMatte`: an object, or `null`.
+  GetLayerReplyTrackMatte? get trackMatte => _reply['trackMatte'].nullOr(
+    (ReplyValue value) => GetLayerReplyTrackMatte(value),
+  );
 
   /// The field `type`: text.
   String get type_ => _reply['type'].text;
@@ -241,6 +254,13 @@ extension type const GetLayerReplyProperties(ReplyValue _reply)
         ),
       );
 
+  /// The field `mask`: an object, which a reply may leave out.
+  ReplyOptional<GetLayerReplyPropertiesMask> get mask =>
+      ReplyOptional<GetLayerReplyPropertiesMask>(
+        _reply['mask'],
+        (ReplyValue value) => GetLayerReplyPropertiesMask(value),
+      );
+
   /// The field `match`: text.
   String get match => _reply['match'].text;
 
@@ -259,6 +279,12 @@ extension type const GetLayerReplyProperties(ReplyValue _reply)
 
   /// The field `path`: text.
   String get path => _reply['path'].text;
+
+  /// The field `truncated`: true or false, which a reply may leave out.
+  ReplyOptional<bool> get truncated => ReplyOptional<bool>(
+    _reply['truncated'],
+    (ReplyValue value) => value.flag,
+  );
 
   /// The field `type`: text, which a reply may leave out.
   ReplyOptional<String> get type_ =>
@@ -286,6 +312,16 @@ extension type const GetLayerReplyPropertiesKeysItem(ReplyValue _reply)
 
   /// The field `value`: a value the surface describes no one shape of.
   ReplyValue get value => _reply['value'];
+}
+
+/// What `get_layer` answers, under `properties`, under `mask`.
+extension type const GetLayerReplyPropertiesMask(ReplyValue _reply)
+    implements ReplyObject {
+  /// The field `inverted`: true or false.
+  bool get inverted => _reply['inverted'].flag;
+
+  /// The field `mode`: text.
+  String get mode => _reply['mode'].text;
 }
 
 /// What `get_layer` answers, under `properties`, under `options`, each item.
@@ -342,6 +378,16 @@ extension type const GetLayerReplySwitches(ReplyValue _reply)
 
   /// The field `video`: true or false.
   bool get video => _reply['video'].flag;
+}
+
+/// What `get_layer` answers, under `trackMatte`.
+extension type const GetLayerReplyTrackMatte(ReplyValue _reply)
+    implements ReplyObject {
+  /// The field `kind`: text.
+  String get kind => _reply['kind'].text;
+
+  /// The field `layer`: a number.
+  ReplyNumber get layer => ReplyNumber(_reply['layer']);
 }
 
 /// What `get_project` answers.
@@ -474,6 +520,12 @@ extension type const GetPropertyReply(ReplyValue _reply)
   String? get expression =>
       _reply['expression'].nullOr((ReplyValue value) => value.text);
 
+  /// The field `expressionError`: text, which a reply may leave out.
+  ReplyOptional<String> get expressionError => ReplyOptional<String>(
+    _reply['expressionError'],
+    (ReplyValue value) => value.text,
+  );
+
   /// The field `keys`: a list, each item an object.
   ReplyList<GetPropertyReplyKeysItem> get keys =>
       ReplyList<GetPropertyReplyKeysItem>(
@@ -533,6 +585,12 @@ extension type const GetPropertyReplyKeysItem(ReplyValue _reply)
 
   /// The field `value`: a value the surface describes no one shape of.
   ReplyValue get value => _reply['value'];
+
+  /// The field `warning`: text, which a reply may leave out.
+  ReplyOptional<String> get warning => ReplyOptional<String>(
+    _reply['warning'],
+    (ReplyValue value) => value.text,
+  );
 }
 
 /// What `get_property` answers, under `options`, each item.
@@ -626,8 +684,12 @@ extension type const GetStateReplyState(ReplyValue _reply)
   /// The field `camera_points`: a value the surface describes no one shape of.
   ReplyValue get cameraPoints => _reply['camera_points'];
 
-  /// The field `comp_selections`: a value the surface describes no one shape of.
-  ReplyValue get compSelections => _reply['comp_selections'];
+  /// The field `comp_selections`: an object keyed by ids, each entry an object.
+  ReplyEntries<GetStateReplyStateCompSelectionsEntry> get compSelections =>
+      ReplyEntries<GetStateReplyStateCompSelectionsEntry>(
+        _reply['comp_selections'],
+        (ReplyValue value) => GetStateReplyStateCompSelectionsEntry(value),
+      );
 
   /// The field `content_fill`: an object.
   GetStateReplyStateContentFill get contentFill =>
@@ -698,8 +760,12 @@ extension type const GetStateReplyState(ReplyValue _reply)
   /// The field `roto`: an object.
   GetStateReplyStateRoto get roto => GetStateReplyStateRoto(_reply['roto']);
 
-  /// The field `selected_keys`: a value the surface describes no one shape of.
-  ReplyValue get selectedKeys => _reply['selected_keys'];
+  /// The field `selected_keys`: a list, each item an object.
+  ReplyList<GetStateReplyStateSelectedKeysItem> get selectedKeys =>
+      ReplyList<GetStateReplyStateSelectedKeysItem>(
+        _reply['selected_keys'],
+        (ReplyValue value) => GetStateReplyStateSelectedKeysItem(value),
+      );
 
   /// The field `selected_layers`: a list, each item a number.
   ReplyList<ReplyNumber> get selectedLayers => ReplyList<ReplyNumber>(
@@ -707,11 +773,22 @@ extension type const GetStateReplyState(ReplyValue _reply)
     (ReplyValue value) => ReplyNumber(value),
   );
 
-  /// The field `selected_props`: a value the surface describes no one shape of.
-  ReplyValue get selectedProps => _reply['selected_props'];
+  /// The field `selected_props`: a list, each item a list, each item a number.
+  ReplyList<ReplyList<ReplyNumber>> get selectedProps =>
+      ReplyList<ReplyList<ReplyNumber>>(
+        _reply['selected_props'],
+        (ReplyValue value) => ReplyList<ReplyNumber>(
+          value,
+          (ReplyValue value) => ReplyNumber(value),
+        ),
+      );
 
-  /// The field `selected_vertices`: a value the surface describes no one shape of.
-  ReplyValue get selectedVertices => _reply['selected_vertices'];
+  /// The field `selected_vertices`: a list, each item an object.
+  ReplyList<GetStateReplyStateSelectedVerticesItem> get selectedVertices =>
+      ReplyList<GetStateReplyStateSelectedVerticesItem>(
+        _reply['selected_vertices'],
+        (ReplyValue value) => GetStateReplyStateSelectedVerticesItem(value),
+      );
 
   /// The field `shape_tool`: an object.
   GetStateReplyStateShapeTool get shapeTool =>
@@ -730,8 +807,11 @@ extension type const GetStateReplyState(ReplyValue _reply)
   /// The field `text_edit`: a value the surface describes no one shape of.
   ReplyValue get textEdit => _reply['text_edit'];
 
-  /// The field `times`: a value the surface describes no one shape of.
-  ReplyValue get times => _reply['times'];
+  /// The field `times`: an object keyed by ids, each entry a number.
+  ReplyEntries<ReplyNumber> get times => ReplyEntries<ReplyNumber>(
+    _reply['times'],
+    (ReplyValue value) => ReplyNumber(value),
+  );
 
   /// The field `view_layout`: a number.
   ReplyNumber get viewLayout => ReplyNumber(_reply['view_layout']);
@@ -745,6 +825,70 @@ extension type const GetStateReplyState(ReplyValue _reply)
 
   /// The field `watch_folder`: a value the surface describes no one shape of.
   ReplyValue get watchFolder => _reply['watch_folder'];
+}
+
+/// What `get_state` answers, under `state`, under `comp_selections`, each entry.
+extension type const GetStateReplyStateCompSelectionsEntry(ReplyValue _reply)
+    implements ReplyObject {
+  /// The field `keys`: a list, each item an object.
+  ReplyList<GetStateReplyStateCompSelectionsEntryKeysItem> get keys =>
+      ReplyList<GetStateReplyStateCompSelectionsEntryKeysItem>(
+        _reply['keys'],
+        (ReplyValue value) =>
+            GetStateReplyStateCompSelectionsEntryKeysItem(value),
+      );
+
+  /// The field `layers`: a list, each item a number.
+  ReplyList<ReplyNumber> get layers => ReplyList<ReplyNumber>(
+    _reply['layers'],
+    (ReplyValue value) => ReplyNumber(value),
+  );
+
+  /// The field `props`: a list, each item a list, each item a number.
+  ReplyList<ReplyList<ReplyNumber>> get props =>
+      ReplyList<ReplyList<ReplyNumber>>(
+        _reply['props'],
+        (ReplyValue value) => ReplyList<ReplyNumber>(
+          value,
+          (ReplyValue value) => ReplyNumber(value),
+        ),
+      );
+
+  /// The field `vertices`: a list, each item an object.
+  ReplyList<GetStateReplyStateCompSelectionsEntryVerticesItem> get vertices =>
+      ReplyList<GetStateReplyStateCompSelectionsEntryVerticesItem>(
+        _reply['vertices'],
+        (ReplyValue value) =>
+            GetStateReplyStateCompSelectionsEntryVerticesItem(value),
+      );
+}
+
+/// What `get_state` answers, under `state`, under `comp_selections`, each entry, under `keys`, each item.
+extension type const GetStateReplyStateCompSelectionsEntryKeysItem(
+  ReplyValue _reply,
+) implements ReplyObject {
+  /// The field `layer`: a number.
+  ReplyNumber get layer => ReplyNumber(_reply['layer']);
+
+  /// The field `prop`: a number.
+  ReplyNumber get prop => ReplyNumber(_reply['prop']);
+
+  /// The field `time`: a number.
+  ReplyNumber get time => ReplyNumber(_reply['time']);
+}
+
+/// What `get_state` answers, under `state`, under `comp_selections`, each entry, under `vertices`, each item.
+extension type const GetStateReplyStateCompSelectionsEntryVerticesItem(
+  ReplyValue _reply,
+) implements ReplyObject {
+  /// The field `index`: a number.
+  ReplyNumber get index => ReplyNumber(_reply['index']);
+
+  /// The field `layer`: a number.
+  ReplyNumber get layer => ReplyNumber(_reply['layer']);
+
+  /// The field `mask`: a number.
+  ReplyNumber get mask => ReplyNumber(_reply['mask']);
 }
 
 /// What `get_state` answers, under `state`, under `content_fill`.
@@ -978,6 +1122,32 @@ extension type const GetStateReplyStateRoto(ReplyValue _reply)
   String get view => _reply['view'].text;
 }
 
+/// What `get_state` answers, under `state`, under `selected_keys`, each item.
+extension type const GetStateReplyStateSelectedKeysItem(ReplyValue _reply)
+    implements ReplyObject {
+  /// The field `layer`: a number.
+  ReplyNumber get layer => ReplyNumber(_reply['layer']);
+
+  /// The field `prop`: a number.
+  ReplyNumber get prop => ReplyNumber(_reply['prop']);
+
+  /// The field `time`: a number.
+  ReplyNumber get time => ReplyNumber(_reply['time']);
+}
+
+/// What `get_state` answers, under `state`, under `selected_vertices`, each item.
+extension type const GetStateReplyStateSelectedVerticesItem(ReplyValue _reply)
+    implements ReplyObject {
+  /// The field `index`: a number.
+  ReplyNumber get index => ReplyNumber(_reply['index']);
+
+  /// The field `layer`: a number.
+  ReplyNumber get layer => ReplyNumber(_reply['layer']);
+
+  /// The field `mask`: a number.
+  ReplyNumber get mask => ReplyNumber(_reply['mask']);
+}
+
 /// What `get_state` answers, under `state`, under `shape_tool`.
 extension type const GetStateReplyStateShapeTool(ReplyValue _reply)
     implements ReplyObject {
@@ -1148,8 +1318,12 @@ extension type const JobsListReply(ReplyValue _reply) implements ReplyObject {
         (ReplyValue value) => JobsListReplyFinishedItem(value),
       );
 
-  /// The field `running`: a value the surface describes no one shape of.
-  ReplyValue get running => _reply['running'];
+  /// The field `running`: a list, each item an object.
+  ReplyList<JobsListReplyRunningItem> get running =>
+      ReplyList<JobsListReplyRunningItem>(
+        _reply['running'],
+        (ReplyValue value) => JobsListReplyRunningItem(value),
+      );
 }
 
 /// What `jobs.list` answers, under `finished`, each item.
@@ -1189,4 +1363,36 @@ extension type const JobsListReplyFinishedItemResult(ReplyValue _reply)
 
   /// The field `probed`: a number.
   ReplyNumber get probed => ReplyNumber(_reply['probed']);
+}
+
+/// What `jobs.list` answers, under `running`, each item.
+extension type const JobsListReplyRunningItem(ReplyValue _reply)
+    implements ReplyObject {
+  /// The field `cancellable`: true or false.
+  bool get cancellable => _reply['cancellable'].flag;
+
+  /// The field `done`: a number.
+  ReplyNumber get done => ReplyNumber(_reply['done']);
+
+  /// The field `fraction`: a number, or `null`.
+  ReplyNumber? get fraction =>
+      _reply['fraction'].nullOr((ReplyValue value) => ReplyNumber(value));
+
+  /// The field `id`: text.
+  String get id => _reply['id'].text;
+
+  /// The field `kind`: text.
+  String get kind => _reply['kind'].text;
+
+  /// The field `label`: text.
+  String get label => _reply['label'].text;
+
+  /// The field `message`: text.
+  String get message => _reply['message'].text;
+
+  /// The field `running`: true or false.
+  bool get running => _reply['running'].flag;
+
+  /// The field `total`: a number.
+  ReplyNumber get total => ReplyNumber(_reply['total']);
 }

@@ -419,6 +419,7 @@ class ScriptedEngine(
         seconds: Double,
         width: Int,
         height: Int,
+        turn: PreviewTurn,
     ): PreviewParams {
         this.seconds.add(seconds)
         return params()
@@ -550,7 +551,7 @@ class GpuStandIn(
 
     /**
      * What the engine took, in its order: `attach <slot>`, `present <slot>` and `close <slot>`, `request` for a frame's
-     * request where [requestsInOrder], and `job ended` as a long job ends.
+     * request where [answersRequests], and `job ended` as a long job ends.
      */
     val taken = CopyOnWriteArrayList<String>()
 
@@ -558,11 +559,10 @@ class GpuStandIn(
     @Volatile var content: PixelSize? = null
 
     /**
-     * Set to answer each frame's request as an engine that answers it itself does (the parent's `previewRequest`, an
-     * ordinary request of its method table, which takes no turn): in order, behind a long job it runs. Unset, the
-     * requests are a plugin's own, which ask the engine nothing.
+     * Set to answer each frame's request as an engine that answers it itself does (the parent's `previewRequest`), on the
+     * turn it is asked on. Unset, the requests are a plugin's own, which ask the engine nothing.
      */
-    @Volatile var requestsInOrder = false
+    @Volatile var answersRequests = false
 
     /** How many presents began, and the most that were under way at once. */
     val presentsBegun = AtomicInteger()
@@ -620,10 +620,11 @@ class GpuStandIn(
         seconds: Double,
         width: Int,
         height: Int,
+        turn: PreviewTurn,
     ): PreviewParams {
-        if (requestsInOrder) {
+        if (answersRequests) {
             taken.add("request")
-            job?.await()
+            take(turn)
         }
         // As the example's stand-in does, the content is the size asked, unless the test says what it is.
         val size = content ?: PixelSize(width, height)
