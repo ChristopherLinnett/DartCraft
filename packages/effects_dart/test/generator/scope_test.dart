@@ -42,7 +42,7 @@ void main() {
         'toString',
         'noSuchMethod',
       });
-      expect(scope.viewMembers, <String>{'undescribed', 'json'});
+      expect(scope.viewMembers, <String>{'json'});
     });
 
     test('holds the names the generated files import, and none a generated '

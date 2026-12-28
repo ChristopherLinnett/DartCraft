@@ -5,6 +5,7 @@ import io.github.christopherlinnett.craftbridge.core.InternalErrorException
 import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
 import io.github.christopherlinnett.craftbridge.ffi.core.Engine as BoundaryEngine
 import io.github.christopherlinnett.craftbridge.ffi.core.NoHandle
+import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import io.github.christopherlinnett.dartcraft.EnginePreviewRequests
 import io.github.christopherlinnett.dartcraft.PREVIEW_REQUEST_METHOD
 import io.github.christopherlinnett.dartcraft.PreviewRequests
@@ -23,11 +24,24 @@ import org.junit.Test
 class EnginePreviewRequestsTest {
     private val asked = mutableListOf<Pair<String, String>>()
 
+    /** The turn of each request in [asked]. */
+    private val turns = mutableListOf<PreviewTurn>()
+
     private fun requests(reply: String = ANSWER) =
-        EnginePreviewRequests { method, params ->
+        EnginePreviewRequests { method, params, turn ->
             asked.add(method to params)
+            turns.add(turn)
             reply
         }
+
+    /** What these requests answer for [source] at [seconds] in a box of [width] by [height], asked on [turn]. */
+    private suspend fun PreviewRequests.of(
+        source: String,
+        seconds: Double,
+        width: Int,
+        height: Int,
+        turn: PreviewTurn = PreviewTurn.IN_ORDER,
+    ) = previewParams(source(source), seconds, width, height, turn)
 
     private fun source(text: String) = text.toByteArray(Charsets.UTF_8)
 
@@ -36,7 +50,7 @@ class EnginePreviewRequestsTest {
         source: ByteArray,
         seconds: Double = 0.0,
         reply: String = ANSWER,
-    ) = runBlocking { requests(reply).previewParams(source, seconds, 1, 1) }
+    ) = runBlocking { requests(reply).previewParams(source, seconds, 1, 1, PreviewTurn.IN_ORDER) }
 
     /** An answer of the engine's with one part of it written otherwise. */
     private fun answer(
@@ -47,7 +61,7 @@ class EnginePreviewRequestsTest {
 
     @Test fun `the engine's own method is asked, with the source's fields and the frame's time and box`() =
         runBlocking {
-            val params = requests().previewParams(source("""{"comp":"Main"}"""), 1.5, 640, 360)
+            val params = requests().of("""{"comp":"Main"}""", 1.5, 640, 360)
             assertEquals(listOf(PREVIEW_REQUEST_METHOD), asked.map { it.first })
             assertEquals(mapOf("comp" to "Main", "time" to 1.5, "width" to 640, "height" to 360), fieldsOf(asked.single().second))
             assertEquals("the request text", params.params)
@@ -61,14 +75,14 @@ class EnginePreviewRequestsTest {
 
     @Test fun `a source with no field asks for the active composition with the time and box alone`() =
         runBlocking {
-            requests().previewParams(source("{}"), 0.0, 10, 20)
+            requests().of("{}", 0.0, 10, 20)
             assertEquals(mapOf("time" to 0.0, "width" to 10, "height" to 20), fieldsOf(asked.single().second))
         }
 
     @Test fun `a time reaches the engine as the double the pacer chose, at every rate a composition has`() =
         runBlocking {
             val times = listOf(1001.0 / 24000, 1.0 / 24, 1001.0 / 30000, 1.0 / 30, 1.0 / 60, 7 * 1001.0 / 24000, 299.0 / 30)
-            for (time in times) requests().previewParams(source("{}"), time, 1, 1)
+            for (time in times) requests().of("{}", time, 1, 1)
             assertEquals(times, asked.map { JSONObject(it.second).getDouble("time") })
         }
 
@@ -115,6 +129,12 @@ class EnginePreviewRequestsTest {
         assertEquals(listOf("", " ", " \t\r\n").map { "{$it\"time\":0.0,\"width\":1,\"height\":1}" }, asked.map { it.second })
     }
 
+    @Test fun `the engine is asked on the turn the frame takes`() =
+        runBlocking {
+            for (turn in PreviewTurn.entries) requests().of("{}", 0.0, 1, 1, turn)
+            assertEquals(PreviewTurn.entries, turns)
+        }
+
     @Test fun `a time that is no finite number is refused as invalid parameters, and nothing is asked`() {
         for (bad in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
             val refused = assertThrows("$bad was taken", InvalidParamsException::class.java) { answerTo(source("{}"), bad) }
@@ -126,7 +146,7 @@ class EnginePreviewRequestsTest {
 
     @Test fun `an answer is read by its three fields, whatever else it holds`() {
         val gained = """{"contentWidth":320.0,"zoom":2,"requestText":"","request":null,"contentHeight":180}"""
-        val params = requests(gained).let { runBlocking { it.previewParams(source("{}"), 0.0, 1, 1) } }
+        val params = requests(gained).let { runBlocking { it.of("{}", 0.0, 1, 1) } }
         assertEquals(Triple("", 320, 180), Triple(params.params, params.contentWidth, params.contentHeight))
     }
 
@@ -143,27 +163,30 @@ class EnginePreviewRequestsTest {
 
     @Test fun `what the engine refuses with reaches the caller as it is`() {
         val refusal = InvalidParamsException("`previewRequest`: a box with a side below 1", "a box with a side below 1")
-        val failing = EnginePreviewRequests { _, _ -> throw refusal }
-        val caught = assertThrows(InvalidParamsException::class.java) { runBlocking { failing.previewParams(source("{}"), 0.0, 0, 0) } }
+        val failing = EnginePreviewRequests { _, _, _ -> throw refusal }
+        val caught = assertThrows(InvalidParamsException::class.java) { runBlocking { failing.of("{}", 0.0, 0, 0) } }
         assertSame(refusal, caught)
     }
 
     @Test fun `an engine answered as a previewing one asks its own method for a request, with its GPU preview`() {
         val boundary =
             object : BoundaryEngine(NoHandle) {
-                override suspend fun request(
+                override suspend fun requestWithTurn(
                     method: String,
                     params: String,
+                    turn: PreviewTurn,
                 ): String {
                     asked.add(method to params)
+                    turns.add(turn)
                     return ANSWER
                 }
             }
         val engine = Engine.fromBoundary(boundary)
         val previewing = engine.asPreviewingBridgeEngine()
-        val params = runBlocking { (previewing as PreviewRequests).previewParams(source("{}"), 0.5, 10, 20) }
+        val params = runBlocking { (previewing as PreviewRequests).of("{}", 0.5, 10, 20, PreviewTurn.UNLESS_BUSY) }
         assertEquals("the request text", params.params)
         assertEquals(PREVIEW_REQUEST_METHOD to mapOf("time" to 0.5, "width" to 10, "height" to 20), asked.single().let { it.first to fieldsOf(it.second) })
+        assertEquals(PreviewTurn.UNLESS_BUSY, turns.single())
         assertNotNull(previewing.gpuPreview)
         assertFalse(engine.asBridgeEngine() is PreviewRequests)
     }

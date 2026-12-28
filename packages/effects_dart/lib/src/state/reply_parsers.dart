@@ -1,8 +1,7 @@
-// What the document's values are made of, of each read's reply. A field the parent's surface
-// describes is read through the reply's generated view, so one it names another way no longer
-// compiles here. What it does not describe is named by hand, each field once: what lies in a value
-// it gives no one shape, and what a view is asked for as `undescribed`. A test reads every field of
-// both kinds from a reply the engine really gave.
+// What the document's values are made of, of each read's reply. The parent's surface describes every
+// field read here, and each is read through the reply's generated view, so one the surface comes to
+// name another way no longer compiles here. A test reads every one from a reply the engine really
+// gave.
 
 import 'dart:convert';
 
@@ -148,15 +147,15 @@ final class CompositionAnswer {
 /// Reads the reply of the jobs listing.
 JobsAnswer readJobs(JobsListReply reply) => JobsAnswer(
   running: reply.running.each(
-    (ReplyValue task) => EngineTask(
-      id: task['id'].text,
-      kind: task['kind'].text,
-      label: task['label'].text,
-      done: task['done'].integer,
-      total: task['total'].integer,
-      fraction: task['fraction'].isNull ? null : task['fraction'].number,
-      cancellable: task['cancellable'].flag,
-      message: task['message'].text,
+    (JobsListReplyRunningItem task) => EngineTask(
+      id: task.id,
+      kind: task.kind,
+      label: task.label,
+      done: task.done.integer,
+      total: task.total.integer,
+      fraction: task.fraction?.number,
+      cancellable: task.cancellable,
+      message: task.message,
     ),
   ),
   finished: reply.finished.each(
@@ -207,22 +206,34 @@ StateAnswer readState(GetStateReply reply) {
       active: _selection(
         layers: state.selectedLayers.each(_whole),
         properties: state.selectedProps,
-        keys: state.selectedKeys,
-        vertices: state.selectedVertices,
+        keys: state.selectedKeys.each(
+          (GetStateReplyStateSelectedKeysItem key) =>
+              _keyReference(key.layer, key.prop, key.time),
+        ),
+        vertices: state.selectedVertices.each(
+          (GetStateReplyStateSelectedVerticesItem vertex) =>
+              _vertexReference(vertex.layer, vertex.mask, vertex.index),
+        ),
       ),
       others: state.compSelections.byId(
-        (ReplyValue selection) => _selection(
-          layers: selection['layers'].each(_integer),
-          properties: selection['props'],
-          keys: selection['keys'],
-          vertices: selection['vertices'],
+        (GetStateReplyStateCompSelectionsEntry selection) => _selection(
+          layers: selection.layers.each(_whole),
+          properties: selection.props,
+          keys: selection.keys.each(
+            (GetStateReplyStateCompSelectionsEntryKeysItem key) =>
+                _keyReference(key.layer, key.prop, key.time),
+          ),
+          vertices: selection.vertices.each(
+            (GetStateReplyStateCompSelectionsEntryVerticesItem vertex) =>
+                _vertexReference(vertex.layer, vertex.mask, vertex.index),
+          ),
         ),
       ),
       projectItems: state.projectSelection.each(_whole),
     ),
     playhead: PlayheadState(
       composition: active,
-      times: state.times.byId(_integer),
+      times: state.times.byId(_whole),
     ),
     projectEpoch: _projectEpoch(reply.projectEpoch),
   );
@@ -333,7 +344,7 @@ PropertyState readProperty(GetPropertyReply reply) {
         outInterpolation: key.out,
         compTime: key.compTime.number,
         layerTime: key.layerTime.number,
-        warning: readKeyframeWarning(key.undescribed('warning')),
+        warning: key.warning.orNull,
       ),
     ),
     expression: reply.expression,
@@ -342,14 +353,14 @@ PropertyState readProperty(GetPropertyReply reply) {
     // failed only when it did. What it gives is of the property's own type, which the surface
     // describes from the numbers its corpus came to, so any JSON is taken.
     evaluated: reply.evaluated.orNull?.json,
-    expressionError: reply.undescribed('expressionError')?.text,
+    expressionError: reply.expressionError.orNull,
   );
 }
 
-/// The advice [advised], the `warning` of the engine's account of one keyframe, says about it: the
-/// engine's own words when it answers the advice in words; `null` when it says none, holding the
-/// key back or holding it as JSON's `null`; and, for a warning of any other shape, this package's
-/// own words naming the value as it came.
+/// The advice [advised], the `warning` of what the engine answers a call on one keyframe, says about
+/// it: the engine's own words when it answers the advice in words; `null` when it says none, holding
+/// the key back or holding it as JSON's `null`; and, for a warning of any other shape, this
+/// package's own words naming the value as it came.
 ///
 /// The warning is advice about a call the engine completed, not that call's own answer: what the
 /// engine did is read to its shape as ever, and an advice of a shape this package does not read
@@ -397,8 +408,6 @@ Object? _numberAsWritten(ReplyValue value) {
   return value.json;
 }
 
-int _integer(ReplyValue value) => value.integer;
-
 int _whole(ReplyNumber value) => value.integer;
 
 double _number(ReplyNumber value) => value.number;
@@ -407,33 +416,41 @@ double _number(ReplyNumber value) => value.number;
 /// composition's lie in the state itself, and each other composition's in an object of its own.
 CompositionSelection _selection({
   required List<int> layers,
-  required ReplyValue properties,
-  required ReplyValue keys,
-  required ReplyValue vertices,
+  required ReplyList<ReplyList<ReplyNumber>> properties,
+  required List<KeyReference> keys,
+  required List<VertexReference> vertices,
 }) => CompositionSelection(
   layers: layers,
-  properties: properties.each((ReplyValue pair) {
+  properties: properties.each((ReplyList<ReplyNumber> pair) {
     final List<int> ids = pair.exactly(
       2,
-      _integer,
+      _whole,
       'a layer id and a property uid',
     );
     return PropertyReference(layer: ids[0], uid: ids[1]);
   }),
-  keys: keys.each(
-    (ReplyValue key) => KeyReference(
-      layer: key['layer'].integer,
-      property: key['prop'].integer,
-      ticks: key['time'].integer,
-    ),
-  ),
-  vertices: vertices.each(
-    (ReplyValue vertex) => VertexReference(
-      layer: vertex['layer'].integer,
-      mask: vertex['mask'].integer,
-      index: vertex['index'].integer,
-    ),
-  ),
+  keys: keys,
+  vertices: vertices,
+);
+
+KeyReference _keyReference(
+  ReplyNumber layer,
+  ReplyNumber property,
+  ReplyNumber ticks,
+) => KeyReference(
+  layer: layer.integer,
+  property: property.integer,
+  ticks: ticks.integer,
+);
+
+VertexReference _vertexReference(
+  ReplyNumber layer,
+  ReplyNumber mask,
+  ReplyNumber index,
+) => VertexReference(
+  layer: layer.integer,
+  mask: mask.integer,
+  index: index.integer,
 );
 
 /// An item of the project, with the reply it was read from.
@@ -490,7 +507,7 @@ WorkArea _workArea(ReplyList<ReplyNumber> workArea) {
 
 LayerState _layer(GetCompReplyLayersItem layer) {
   final GetCompReplyLayersItemSwitches switches = layer.switches;
-  final ReplyValue matte = layer.trackMatte;
+  final GetCompReplyLayersItemTrackMatte? matte = layer.trackMatte;
   return LayerState(
     id: layer.id.integer,
     index: layer.index.integer,
@@ -503,9 +520,9 @@ LayerState _layer(GetCompReplyLayersItem layer) {
     stretch: layer.stretch.number,
     blendMode: layer.blendMode,
     parent: layer.parent?.integer,
-    trackMatte: matte.isNull
+    trackMatte: matte == null
         ? null
-        : TrackMatte(layer: matte['layer'].integer, kind: matte['kind'].text),
+        : TrackMatte(layer: matte.layer.integer, kind: matte.kind),
     switches: LayerSwitches(
       video: switches.video,
       audio: switches.audio,
@@ -556,14 +573,14 @@ PropertyNode _node(GetLayerReplyProperties node) {
     expression: node.expression.orNull,
     children: children?.each(_node),
     enabled: group ? node.enabled.orRefused : null,
-    mask: switch (node.undescribed('mask')) {
+    mask: switch (node.mask.orNull) {
       null => null,
-      final ReplyValue mask => PropertyMask(
-        mode: mask['mode'].text,
-        inverted: mask['inverted'].flag,
+      final GetLayerReplyPropertiesMask mask => PropertyMask(
+        mode: mask.mode,
+        inverted: mask.inverted,
       ),
     },
     effect: node.effect.orNull,
-    truncated: node.undescribed('truncated')?.flag ?? false,
+    truncated: node.truncated.orNull ?? false,
   );
 }

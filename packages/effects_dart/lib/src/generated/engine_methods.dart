@@ -130,6 +130,8 @@ abstract final class EngineMethods {
       ExportMethodKeys.exrCompression,
       ExportMethodKeys.exrDepth,
       ExportMethodKeys.queue,
+      ExportMethodKeys.allowMissing,
+      ExportMethodKeys.allowMissingEffects,
       ExportMethodKeys.hardware,
     ],
     get_: <String>[
@@ -342,6 +344,12 @@ abstract final class ExportMethodKeys {
   /// The key `queue`.
   static const String queue = 'queue';
 
+  /// The key `allowMissing`: Render although footage is missing, or a movie or a vector gives no picture part way, without those pictures; left out, missing footage refuses the export, and a picture missing part way fails it.
+  static const String allowMissing = 'allowMissing';
+
+  /// The key `allowMissingEffects`: Render although nothing provides an effect the export would run, without that effect; left out, the export is refused, naming the effects.
+  static const String allowMissingEffects = 'allowMissingEffects';
+
   /// The key `hardware`.
   static const String hardware = 'hardware';
 }
@@ -450,19 +458,19 @@ abstract final class SetMethodKeys {
 
 /// The keys of the method `template.open`, each as the engine spells it.
 abstract final class TemplateOpenMethodKeys {
-  /// The key `template`.
+  /// The key `template`: The path of the template's file.
   static const String template = 'template';
 
-  /// The key `values`.
+  /// The key `values`: An object that gives the template's controls their values, by the control's name; a control left out keeps the template's own.
   static const String values = 'values';
 }
 
 /// The keys of the method `template.render`, each as the engine spells it.
 abstract final class TemplateRenderMethodKeys {
-  /// The key `template`.
+  /// The key `template`: The path of the template's file.
   static const String template = 'template';
 
-  /// The key `values`.
+  /// The key `values`: An object that gives the template's controls their values, by the control's name; a control left out keeps the template's own.
   static const String values = 'values';
 
   /// The key `output`.

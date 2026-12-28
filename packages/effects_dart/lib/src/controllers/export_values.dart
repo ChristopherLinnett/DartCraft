@@ -28,8 +28,7 @@ enum ExportStage {
   failed,
 
   /// It was stopped, by `cancel` or by the end of its engine, and it left none of what it wrote at
-  /// the output, or its whole finished file: an export ends as the engine answered it, and
-  /// `EffectsEngine.export`'s docs say which of the two stands, and at which moment.
+  /// the output: `EffectsEngine.export`'s docs say what a file that stood there before it meets.
   cancelled;
 
   /// The stage of an export that stands in [phase], as a document's `jobs` slice tells it.

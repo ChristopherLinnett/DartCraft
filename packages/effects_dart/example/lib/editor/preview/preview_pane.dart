@@ -74,7 +74,9 @@ class _StageState extends State<_Stage> {
   bool _keeping = false;
 
   /// The place the preview was last asked for, in seconds: by [_showAt], or by a play, whose clock
-  /// a pause leaves at the frame last drawn. `null` until it is asked for one.
+  /// a pause leaves at the frame last drawn. `null` until it is asked for one, and once the preview
+  /// has refused the last one, as it does while the engine renders an export: what it shows is
+  /// then no place that was asked for.
   double? _asked;
 
   /// Whether an edit of this pane's own is ending: the frame of the place its playhead comes to
@@ -268,9 +270,17 @@ class _StageState extends State<_Stage> {
     if (playback == null) return;
     _asked = seconds;
     unawaited(
-      playback.seek(seconds).then<void>((_) {
-        if (_fault != null && mounted) setState(() => _fault = null);
-      }, onError: _failed),
+      playback
+          .seek(seconds)
+          .then<void>(
+            (_) {
+              if (_fault != null && mounted) setState(() => _fault = null);
+            },
+            onError: (Object failure) {
+              if (_asked == seconds) _asked = null;
+              _failed(failure);
+            },
+          ),
     );
   }
 
@@ -327,7 +337,11 @@ class _StageState extends State<_Stage> {
   }
 
   void _onPlaying() {
-    if (!(_playback?.isPlaying.value ?? false)) unawaited(_settle(_played));
+    if (!(_playback?.isPlaying.value ?? false)) {
+      // A play that a refused frame ended had its clock go on past the last frame it drew.
+      if (_preview?.handle.status.value.error != null) _asked = null;
+      unawaited(_settle(_played));
+    }
     _redraw();
   }
 
@@ -364,9 +378,10 @@ class _StageState extends State<_Stage> {
   /// An edit that was refused something always asks: a last write of the playhead that was never
   /// taken leaves the playhead where the one before put it, and a play whose stop was refused may
   /// be drawing still. One that was refused nothing asks when the playhead stands elsewhere than
-  /// the preview was last asked for: a finger's last place may lie between two frames, and the
-  /// engine puts the playhead on one. Where that is is the document's to say, so it is looked at
-  /// only once the end has completed, which waits for the document to have read it.
+  /// the preview was last asked for, or the preview refused that frame: a finger's last place may lie
+  /// between two frames, and the engine puts the playhead on one. Where that is is the document's to
+  /// say, so it is looked at only once the end has completed, which waits for the document to have
+  /// read it.
   ///
   /// An edit that is ending already, or has ended, is left to the end that has it. One dropped with
   /// its pane has no preview left to ask: a pane put in its place asks for itself, as its own

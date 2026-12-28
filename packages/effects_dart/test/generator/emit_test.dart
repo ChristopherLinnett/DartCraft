@@ -657,6 +657,7 @@ void main() {
         toolsFile,
         commandIdsFile,
         countsFile,
+        doorsFile,
         keysFile,
         methodsFile,
         referenceFile,
@@ -664,6 +665,7 @@ void main() {
       });
       expect(files[barrelFile], contains("export '$referenceFile';"));
       expect(files[barrelFile], isNot(contains(countsFile)));
+      expect(files[barrelFile], isNot(contains(doorsFile)));
       expect(files[barrelFile], isNot(contains(keysFile)));
       expect(files[barrelFile], isNot(contains(methodsFile)));
       expect(files[barrelFile], isNot(contains(repliesFile)));
@@ -1117,7 +1119,7 @@ void main() {
     });
   });
 
-  group('the method table written from a model', () {
+  group('the method table and the doors written from a model', () {
     late Map<String, String> written;
 
     setUpAll(() async {
@@ -1134,6 +1136,10 @@ void main() {
               changesDocument: false,
             ),
             tableMethodJson('job', progress: true),
+          ],
+          doors: <Map<String, Object?>>[
+            doorJson('look', keys: <String>['in', 'b'], changesDocument: false),
+            doorJson('make.look', call: 'look'),
           ],
         ),
         generator: 'test-facade',
@@ -1183,6 +1189,43 @@ void main() {
       expect(source, contains('/// The key `in`: The key in.\n'));
     });
 
+    test('holds a constant for each door, the list of them, the keys each '
+        'takes through the class of its keys, and the set of the mark, and '
+        'imports nothing', () {
+      final String source = written[doorsFile]!;
+      expect(
+        parseString(content: source).unit.directives,
+        isEmpty,
+        reason: 'a program of the plain Dart VM imports the file',
+      );
+      expect(constantsOf(source), <String, String>{
+        'EngineDoors.look': "'look'",
+        'EngineDoors.makeLook': "'make.look'",
+        'EngineDoors.all': '<String>[look, makeLook]',
+        'EngineDoors.keysOf':
+            '<String, List<String>>{look : <String>[LookDoorKeys.in_, '
+            'LookDoorKeys.b], makeLook : <String>[]}',
+        'EngineDoors.changingNothing': '<String>{look}',
+        'LookDoorKeys.in_': "'in'",
+        'LookDoorKeys.b': "'b'",
+      });
+    });
+
+    test('documents each door by its name, the call it asks and '
+        'its mark, and each key by the model\'s sentence', () {
+      final String source = written[doorsFile]!;
+      for (final String doc in <String>[
+        '/// The door `look`, which asks the engine\'s call `look` by its own '
+            'keys and changes nothing in the document.\n',
+        '/// The door `make.look`, which asks the engine\'s call `look` by its '
+            'own keys and can change the document.\n',
+        '/// The keys of the door `look`, each as the engine spells it.\n',
+        '/// The key `in`: The key in.\n',
+      ]) {
+        expect(source, contains(doc));
+      }
+    });
+
     test('marks the tools the surface marks as changing nothing in a set of '
         'the class of the tools', () {
       expect(
@@ -1204,11 +1247,10 @@ void main() {
       expect(replies.directives, isEmpty);
     });
 
-    test('counts the methods it names', () {
-      expect(
-        constantsOf(written[countsFile]!)['FacadeCounts.tableMethods'],
-        '2',
-      );
+    test('counts the methods and the doors it names', () {
+      final Map<String, String> counts = constantsOf(written[countsFile]!);
+      expect(counts['FacadeCounts.tableMethods'], '2');
+      expect(counts['FacadeCounts.doors'], '2');
     });
   });
 }

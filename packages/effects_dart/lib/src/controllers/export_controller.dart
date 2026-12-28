@@ -39,11 +39,9 @@ import 'export_values.dart';
 /// **How an export ends is its status and the answer of [start], never a throw:** what the engine
 /// refuses or fails it with is `ExportStatus.failure`, so a screen has one place to read it from.
 ///
-/// **A cancelled export leaves none of what it wrote, or its whole finished file, and nothing here
-/// deletes a file:** what stands at the output of an export that has ended, and at which moment,
-/// is told once in `EffectsEngine.export`'s docs. A file at the output, after any ending, is one
-/// an app that does not want it removes.
-/// Moving the finished file on, to the gallery for one, is the app's.
+/// **A cancelled export leaves none of what it wrote, and nothing here deletes a file:** what
+/// stands at the output of an export that has ended, and at which moment, is told once in
+/// `EffectsEngine.export`'s docs. Moving the finished file on, to the gallery for one, is the app's.
 ///
 /// **How an export ended is read from the answer or from [status], and nowhere else:** an app that
 /// awaits [start] and ignores what it answers is not told that the export failed.

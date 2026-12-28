@@ -37,6 +37,12 @@ const double start = 0;
 /// ticks, far finer than a frame.
 const double tick = 1e-3;
 
+/// What an Android preview refuses a frame with while the engine renders an export.
+const BusyException exporting = BusyException(
+  'export',
+  message: 'the engine is running export',
+);
+
 /// The edge of the bar that says no place, at either end of it.
 const double barEdge = 8;
 
@@ -503,6 +509,31 @@ void main() {
       expect(await asksUntilMoved(tester, asked), isEmpty);
     });
 
+    testWidgets('a scrub whose frames the preview refused asks for the frame '
+        'where the playhead stands as it ends', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      const double frame = 1.2;
+      rig.refuseShow = exporting;
+      final TestGesture finger = await fingerOnBar(tester, 0.1, <double>[
+        0.3,
+        fractionAt(tester, frame),
+      ]);
+      await drawUntil(
+        tester,
+        () => find.text(exporting.message).evaluate().isNotEmpty,
+      );
+      expect(rig.host.previewShows.last.seconds, closeTo(frame, tick));
+      final int asked = rig.host.previewShows.length;
+      rig.refuseShow = null;
+      await finger.up();
+      await drawUntil(tester, () => session.edits.value);
+      expect(rig.playheadSeconds, closeTo(frame, tick));
+      expect(await asksUntilMoved(tester, asked), <Matcher>[
+        closeTo(frame, tick),
+      ]);
+      expect(find.text(exporting.message), findsNothing);
+    });
+
     testWidgets('a scrub that ends before its preview could be asked for a '
         'place shows the frame where the playhead stands', (
       WidgetTester tester,
@@ -754,6 +785,20 @@ void main() {
         );
       final int asked = rig.host.previewShows.length;
       await tester.tap(find.byKey(const Key('preview-play')));
+      await drawUntil(tester, () => session.edits.value);
+      final double stood = rig.playheadSeconds;
+      expect(await asksUntilMoved(tester, asked), <Matcher>[
+        closeTo(stood, tick),
+      ]);
+    });
+
+    testWidgets('a play that a refused frame ends asks for the frame where '
+        'the playhead stands', (WidgetTester tester) async {
+      final ProjectSession session = await openAndShow(tester);
+      await play(tester);
+      await drawUntil(tester, () => rig.playheadSeconds > start);
+      final int asked = rig.host.previewShows.length;
+      await tester.runAsync(() => rig.refusedPlay(exporting));
       await drawUntil(tester, () => session.edits.value);
       final double stood = rig.playheadSeconds;
       expect(await asksUntilMoved(tester, asked), <Matcher>[

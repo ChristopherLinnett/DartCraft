@@ -10,6 +10,8 @@ import 'dart:convert';
 
 import 'package:toml/toml.dart';
 
+import 'corpus_files.dart';
+
 /// The corpus is not one this runner can read, or holds what it would otherwise ignore.
 final class CorpusRefusal implements Exception {
   /// A refusal that says [message].
@@ -213,6 +215,83 @@ String? pointerRefusal(String pointer) {
   }
 }
 
+/// The table the TOML [text] holds, which a refusal calls [what].
+Map<String, Object?> _tomlOf(String text, String what) {
+  try {
+    return TomlDocument.parse(text).toMap();
+  } on Exception catch (error) {
+    throw CorpusRefusal('$what is no TOML: $error');
+  }
+}
+
+/// The rows of the table [name] of [rules], the text of [rulesFile].
+///
+/// Throws a [CorpusRefusal] for a table that holds no row, and for a row that lacks a key of [keys] or
+/// holds one of neither them nor [optional].
+List<Map<String, Object?>> ruleRows(
+  String rules,
+  String name, {
+  required Set<String> keys,
+  Set<String> optional = const <String>{},
+}) {
+  final Object? rows = _tomlOf(rules, rulesFile)[name];
+  if (rows is! List<Object?> || rows.isEmpty) {
+    throw CorpusRefusal('$rulesFile: the table `$name` holds nothing');
+  }
+  return <Map<String, Object?>>[
+    for (final (int index, Object? row) in rows.indexed)
+      if (row is Map<String, Object?> &&
+          keys.every(row.containsKey) &&
+          row.keys.every(
+            (String key) => keys.contains(key) || optional.contains(key),
+          ))
+        row
+      else
+        throw CorpusRefusal(
+          '$rulesFile/$name[$index] is no row this runner reads: $row',
+        ),
+  ];
+}
+
+/// A failure a step can answer inside its output: a row of the table `failure` of [rulesFile], which
+/// every runner reads as it runs.
+final class ReportedFailure {
+  const ReportedFailure._({required this.reports, required this.fields});
+
+  /// The failures [rules], the text of [rulesFile], names, in its order.
+  static List<ReportedFailure> listIn(String rules) => <ReportedFailure>[
+    for (final (int index, Map<String, Object?> row) in ruleRows(
+      rules,
+      'failure',
+      keys: const <String>{'reports', 'fields'},
+    ).indexed)
+      ReportedFailure._read(_Table(row, '$rulesFile/failure[$index]')),
+  ];
+
+  factory ReportedFailure._read(_Table table) {
+    final ReportedFailure failure = ReportedFailure._(
+      reports: table.textsByName('reports'),
+      fields: table.takeTexts('fields'),
+    );
+    for (final String pointer in <String>[
+      ...failure.reports.keys,
+      ...failure.fields,
+    ]) {
+      if (pointerRefusal(pointer) case final String why) {
+        throw CorpusRefusal('${table.where}: $why');
+      }
+    }
+    return failure;
+  }
+
+  /// What an answer that reports the failure holds, by pointer: `string`, any text; `any`, any value
+  /// at all; and anything else, the value of that canonical text.
+  final Map<String, String> reports;
+
+  /// The failure's own fields, by pointer, a `*` standing for any index of a list.
+  final List<String> fields;
+}
+
 /// The ids of the scenarios the plug-in runs, in the order the corpus's [text] has them, counted from
 /// the TOML document itself: not through the model or its filter, so a scenario either of them loses
 /// is told by the difference.
@@ -265,22 +344,29 @@ enum Sides {
 final class Corpus {
   const Corpus._(this.scenarios);
 
-  /// The corpus the TOML [text] holds.
+  /// The corpus the TOML [text] holds, as [Corpus.read] reads it with [figures].
   ///
-  /// Throws a [CorpusRefusal] for text that is no TOML, for a key or a kind the runner does not read,
-  /// and, naming every one, for what makes the corpus unusable: no scenario, one no failure could name,
-  /// a step a side cannot run, a check of a step that is not there, or a path that leaves the folder.
-  factory Corpus.parse(String text) {
-    final Map<String, Object?> document;
-    try {
-      document = TomlDocument.parse(text).toMap();
-    } on Exception catch (error) {
-      throw CorpusRefusal('the corpus is no TOML: $error');
-    }
+  /// Throws a [CorpusRefusal] for text that is no TOML, and where [Corpus.read] does.
+  factory Corpus.parse(
+    String text, {
+    Map<String, Object?> figures = const <String, Object?>{},
+  }) => Corpus.read(_tomlOf(text, 'the corpus'), figures: figures);
+
+  /// The corpus the TOML [document] holds, each figure of the pinned engine it names given its value
+  /// in [figures].
+  ///
+  /// Throws a [CorpusRefusal] for a key or a kind the runner does not read, and, naming every one, for
+  /// what makes the corpus unusable: no scenario, one no failure could name, a step a side cannot run,
+  /// an expectation that does not state exactly one thing, a check of a step that is not there, or a
+  /// path that leaves the folder.
+  factory Corpus.read(
+    Map<String, Object?> document, {
+    Map<String, Object?> figures = const <String, Object?>{},
+  }) {
     final _Table table = _Table(document, 'the corpus');
     final List<Scenario> scenarios = <Scenario>[
       for (final _Table scenario in table.tables('scenario'))
-        Scenario._read(scenario),
+        Scenario._read(scenario, figures),
     ];
     table.done();
     final Set<String> ids = <String>{};
@@ -314,7 +400,7 @@ final class Scenario {
     required this.folders,
   });
 
-  factory Scenario._read(_Table listed) {
+  factory Scenario._read(_Table listed, Map<String, Object?> figures) {
     final String id = listed.take<String>('id');
     final _Table table = listed.named(id);
     final Scenario scenario = Scenario._(
@@ -338,7 +424,7 @@ final class Scenario {
       ],
       expects: <Expect>[
         for (final _Table expect in table.tables('expect'))
-          Expect._read(expect),
+          Expect._read(expect, figures),
       ],
       sames: <Same>[
         for (final _Table same in table.tables('same')) Same._read(same),
@@ -385,8 +471,13 @@ final class Scenario {
   final List<Folder> folders;
 
   /// What makes the scenario one that could not be run or checked as it reads, each as the desktop
-  /// runner says it.
+  /// runner says it, the first being the one every runner refuses the scenario for.
   Iterable<String> _problems() sync* {
+    for (final Expect expect in expects) {
+      if (expect.refusal case final String why) {
+        yield '$id: the expectation of step ${expect.step}: $why';
+      }
+    }
     if (steps.isEmpty) yield '$id: no step';
     for (final (int index, Step step) in steps.indexed) {
       for (final String problem in step._problems(sides)) {
@@ -401,25 +492,26 @@ final class Scenario {
         }
       }
     }
-    for (final (String place, String pointer) in <(String, String)>[
-      for (final Expect expect in expects)
-        ('the expectation of step ${expect.step}', expect.pointer),
-      for (final Same same in sames)
-        for (final String pointer in same.pointers)
-          ('the comparison of step ${same.step}', pointer),
-    ]) {
-      if (pointerRefusal(pointer) case final String why) {
+    for (final Expect expect in expects) {
+      final String place = 'the expectation of step ${expect.step}';
+      if (pointerRefusal(expect.pointer) case final String why) {
         yield '$id: $place: $why';
+      }
+      if (expect.contains?.isEmpty ?? false) {
+        yield '$id: $place: `contains` is empty, which every string holds';
+      }
+    }
+    for (final Same same in sames) {
+      for (final String pointer in same.pointers) {
+        if (pointerRefusal(pointer) case final String why) {
+          yield '$id: the comparison of step ${same.step}: $why';
+        }
       }
     }
     for (final Expect expect in expects) {
       if (expect.step >= steps.length) {
         yield '$id: an expectation reads step ${expect.step}, but the scenario has ${steps.length} '
             'steps';
-      }
-      if ((expect.equals == null) == (expect.length == null)) {
-        yield '$id: the expectation of step ${expect.step} ${expect.pointer} needs exactly one of '
-            '`equals` and `length`';
       }
     }
     for (final Same same in sames) {
@@ -498,8 +590,8 @@ final class Host {
     return host;
   }
 
-  /// The plug-in folder the app names, relative to the scenario's folder; plug-ins are off without
-  /// one.
+  /// The plug-in folder the app names, relative to the scenario's folder, which `<container>` in it is
+  /// too; plug-ins are off without one.
   final String? plugins;
 
   /// The app is handed the GPU.
@@ -514,6 +606,7 @@ final class Step {
   const Step._({
     required this.args,
     required this.fails,
+    required this.underWay,
     required this.stdin,
     required this.host,
     required this.calls,
@@ -524,6 +617,7 @@ final class Step {
     final Step step = Step._(
       args: table.texts('args'),
       fails: table.maybe<bool>('fails') ?? false,
+      underWay: table.count('under_way') ?? 0,
       stdin: table.texts('stdin'),
       host: host == null ? null : Host._read(host),
       calls: <Call>[
@@ -539,6 +633,11 @@ final class Step {
 
   /// The oracle ends the step with a failure status, which a phone has none of.
   final bool fails;
+
+  /// How many background tasks the plug-in's calls leave under way, each of which the desktop's
+  /// runner holds until it has recorded what an app reads meanwhile. A phone records nothing and lets
+  /// them run on.
+  final int underWay;
 
   /// Lines `mcp` answers.
   final List<String> stdin;
@@ -573,6 +672,9 @@ final class Step {
     }
     if (!sides.runsPlugin && (host?.builds ?? false)) {
       yield 'has a `host`, but the scenario runs on the oracle alone';
+    }
+    if (!sides.runsPlugin && underWay > 0) {
+      yield 'leaves tasks under way, but the scenario runs on the oracle alone';
     }
     if (!sides.runsOracle && fails) {
       yield 'says the command line fails, but the scenario does not run on it';
@@ -665,7 +767,8 @@ final class RequestCall extends Call {
   /// The parameters, with `<container>` where the scenario's folder goes.
   final Object? params;
 
-  /// The parameter each file's text is written into, and the file it is read from.
+  /// The parameter each file's text is written into, and the file it is read from, relative to the
+  /// scenario's folder, which `<container>` in its path is too.
   final Map<String, String> files;
 
   /// How the call's progress is heard, when it reports any.
@@ -762,7 +865,8 @@ final class FrameCall extends Call {
   /// How the frame is written.
   final FrameFormat format;
 
-  /// The file the frame is written to, relative to the scenario's folder.
+  /// The file the frame is written to, relative to the scenario's folder, which `<container>` in its
+  /// path is too.
   final String out;
 }
 
@@ -771,8 +875,10 @@ final class McpCall extends Call {
   const McpCall._();
 }
 
-/// The value at a pointer (RFC 6901) in the JSON document a step printed equals [equals], or holds
-/// [length] items: the corpus names exactly one of the two.
+/// The value at a pointer (RFC 6901) in the JSON document a step printed equals [equals], holds [length]
+/// items, or is a text that holds [contains]: the corpus states exactly one of the three. A figure of the
+/// pinned engine may stand for either of the first two by its name, and its value takes its place as the
+/// corpus is read, so no check of a step knows of a figure.
 final class Expect {
   const Expect._({
     required this.step,
@@ -780,19 +886,52 @@ final class Expect {
     required this.pointer,
     required this.equals,
     required this.length,
+    required this.contains,
+    required this.refusal,
   });
 
-  factory Expect._read(_Table table) {
-    final Expect expect = Expect._(
-      step: table.takeCount('step'),
-      output: table.count('output') ?? 0,
-      pointer: table.take<String>('pointer'),
-      equals: table.json('equals'),
-      length: table.count('length'),
-    );
+  factory Expect._read(_Table table, Map<String, Object?> figures) {
+    final int step = table.takeCount('step');
+    final int output = table.count('output') ?? 0;
+    final String pointer = table.take<String>('pointer');
+    final Object? equals = table.json('equals');
+    final String? equalsFigure = table.maybe<String>('equals_figure');
+    final int? length = table.count('length');
+    final String? lengthFigure = table.maybe<String>('length_figure');
+    final String? contains = table.maybe<String>('contains');
     table.done();
-    return expect;
+    final String? figure = equalsFigure ?? lengthFigure;
+    final Object? value = figures[figure];
+    final String? refusal;
+    if (<Object?>[
+          equals,
+          equalsFigure,
+          length,
+          lengthFigure,
+          contains,
+        ].nonNulls.length !=
+        1) {
+      refusal = 'it needs exactly one of `equals`, `equals_figure`, `length`, `length_figure` and `contains`';
+    } else if (figure != null && value == null) {
+      refusal = 'no figure of the pin is named ${literal(figure)}';
+    } else if (lengthFigure != null && !(value is int && value >= 0)) {
+      refusal = 'the figure ${literal(lengthFigure)} is no number of items';
+    } else {
+      refusal = null;
+    }
+    return Expect._(
+      step: step,
+      output: output,
+      pointer: pointer,
+      equals: equalsFigure == null ? equals : value,
+      length: value is int && lengthFigure != null ? value : length,
+      contains: contains,
+      refusal: refusal,
+    );
   }
+
+  /// Why the corpus is refused for what the expectation states, or null when it states one thing.
+  final String? refusal;
 
   /// The step whose output is read, from 0.
   final int step;
@@ -809,6 +948,9 @@ final class Expect {
 
   /// How many items the value must hold, when the expectation names a count.
   final int? length;
+
+  /// The text the value, a text, must hold, when the expectation names one.
+  final String? contains;
 }
 
 /// What a rule compares of the two sides' output of a step.

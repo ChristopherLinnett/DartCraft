@@ -10,19 +10,22 @@ import 'refusal.dart';
 ///
 /// Of that version it reads what a typed call needs, the typed step the model
 /// gives each command beside its call (each method's `step` and `inBatch`, and
-/// the model's `stepType` with its sentences), and the engine's method table
+/// the model's `stepType` with its sentences), the engine's method table
 /// (`methods`): each method's name, the name and the sentence of each of its
-/// keys, whether it can change the document and whether it reports progress.
-/// A key's type is not read, since no call is typed from the table. The
-/// model's own list of its tools' marks (`tools`) is not read either: the
-/// surface lists every tool `EngineTools` names with its mark, those only the
-/// desktop's bridge answers among them, which the model leaves out. It reads
-/// the forms a reference is written in (`referenceForms`), which the item
-/// reference is written from, and the aliases the engine states of an enum's
-/// words (`aliases`), which each enum names beside its words. The mark of a
-/// command that acts in the active composition whatever `comp` names
-/// (`ignoresComp`) is not read, since no call is written from it.
-const int knownSchemaVersion = 5;
+/// keys, whether it can change the document and whether it reports progress;
+/// and the doors that are no method of that table (`doors`): each door's name,
+/// the call that takes its keys, those keys, and whether it can change the
+/// document. A key's type, and whether a request needs the key, are not read,
+/// since no call is typed from the table or from a door. The model's own list
+/// of its tools' marks (`tools`) is not read either: the surface lists every
+/// tool `EngineTools` names with its mark, those only the desktop's bridge
+/// answers among them, which the model leaves out. It reads the forms a
+/// reference is written in (`referenceForms`), which the item reference is
+/// written from, and the aliases the engine states of an enum's words
+/// (`aliases`), which each enum names beside its words. The mark of a command
+/// that acts in the active composition whatever `comp` names (`ignoresComp`)
+/// is not read, since no call is written from it.
+const int knownSchemaVersion = 6;
 
 /// The type the model's `stepType` names: the step every typed step answers,
 /// which this package declares under the same name (`lib/src/run_step.dart`).
@@ -319,10 +322,11 @@ final class ReferenceFormModel {
   final List<ReadingModel> readings;
 }
 
-/// One key of a method of the engine's method table.
-final class TableKeyModel {
+/// One key of a request of the engine's: of a method of its table, or of a
+/// door.
+final class RequestKeyModel {
   /// A key read from the model.
-  const TableKeyModel({required this.key, required this.doc});
+  const RequestKeyModel({required this.key, required this.doc});
 
   /// The key as the engine spells it.
   final String key;
@@ -331,30 +335,66 @@ final class TableKeyModel {
   final String doc;
 }
 
-/// One method of the engine's method table: what the engine's generic doors,
-/// a request and a job, send beside the commands.
-final class TableMethodModel {
-  /// A method read from the model.
-  const TableMethodModel({
+/// What the engine takes a request for beside its commands, by the keys the
+/// request may hold: a method of its table, or a door.
+sealed class RequestModel {
+  const RequestModel({
     required this.name,
     required this.keys,
     required this.changesDocument,
-    required this.reportsProgress,
   });
 
-  /// The method's name, as the engine spells it.
+  /// What it is, as a refusal and a doc call it.
+  String get kind;
+
+  /// Its name, as the engine's surface spells it.
   final String name;
 
   /// The keys it takes, in the order the engine names them.
-  final List<TableKeyModel> keys;
+  final List<RequestKeyModel> keys;
 
   /// Whether the engine's surface marks it as able to change the document:
-  /// `false` only for a method that leaves the document's history and state
-  /// as they were whatever it is given.
+  /// `false` only for one that leaves the document's history and state as they
+  /// were whatever it is given.
   final bool changesDocument;
+}
+
+/// One method of the engine's method table: what the engine's generic doors,
+/// a request and a job, send beside the commands.
+final class TableMethodModel extends RequestModel {
+  /// A method read from the model.
+  const TableMethodModel({
+    required super.name,
+    required super.keys,
+    required super.changesDocument,
+    required this.reportsProgress,
+  });
+
+  @override
+  String get kind => 'method';
 
   /// Whether it reports progress, and so runs as a job.
   final bool reportsProgress;
+}
+
+/// One door of the engine's that is no method of its table: a call of its own
+/// that takes an object of keys, a frame's for one.
+final class DoorModel extends RequestModel {
+  /// A door read from the model.
+  const DoorModel({
+    required super.name,
+    required this.call,
+    required super.keys,
+    required super.changesDocument,
+  });
+
+  /// The call that takes the keys, which two doors share where it answers a
+  /// request of either's keys: `template.frame` is a frame asked for by a
+  /// template's.
+  final String call;
+
+  @override
+  String get kind => 'door';
 }
 
 /// The facade model.
@@ -374,6 +414,7 @@ final class FacadeModel {
     required this.runOnlyStepReturnsDoc,
     required this.namespaces,
     required this.table,
+    required this.doors,
     required this.referenceForms,
   });
 
@@ -424,6 +465,9 @@ final class FacadeModel {
         for (final _Object method in model.objects('methods'))
           _tableMethod(method),
       ],
+      doors: <DoorModel>[
+        for (final _Object door in model.objects('doors')) _door(door),
+      ],
       referenceForms: <ReferenceFormModel>[
         for (final _Object form in model.objects('referenceForms'))
           _referenceForm(form),
@@ -471,6 +515,9 @@ final class FacadeModel {
 
   /// The engine's method table, in the model's order.
   final List<TableMethodModel> table;
+
+  /// The doors that are no method of the table, in the model's order.
+  final List<DoorModel> doors;
 
   /// The forms a reference to an item is written in, in the model's order.
   final List<ReferenceFormModel> referenceForms;
@@ -552,13 +599,22 @@ ParamModel _param(String command, _Object json) {
 
 TableMethodModel _tableMethod(_Object json) => TableMethodModel(
   name: json.string('name'),
-  keys: <TableKeyModel>[
-    for (final _Object key in json.objects('keys'))
-      TableKeyModel(key: key.string('name'), doc: key.string('doc')),
-  ],
+  keys: _requestKeys(json),
   changesDocument: json.boolean('changesDocument'),
   reportsProgress: json.boolean('progress'),
 );
+
+DoorModel _door(_Object json) => DoorModel(
+  name: json.string('name'),
+  call: json.string('call'),
+  keys: _requestKeys(json),
+  changesDocument: json.boolean('changesDocument'),
+);
+
+List<RequestKeyModel> _requestKeys(_Object request) => <RequestKeyModel>[
+  for (final _Object key in request.objects('keys'))
+    RequestKeyModel(key: key.string('name'), doc: key.string('doc')),
+];
 
 EnumModel _enum(_Object json) => EnumModel(
   name: json.string('name'),

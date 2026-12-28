@@ -6,6 +6,17 @@ import '../../tool/generator/refusal.dart';
 import '../support/model_builder.dart';
 import '../support/workbench.dart';
 
+/// What is planned of [request] beside its marks: its name, its constant, the class of its keys, and
+/// each key with its constant. A record compares a list it holds by identity, so it is a list.
+List<Object?> partsOf(PlannedRequest<RequestModel> request) => <Object?>[
+  request.model.name,
+  request.constant,
+  request.keysClass,
+  <(String, String)>[
+    for (final PlannedRequestKey key in request.keys) (key.key, key.constant),
+  ],
+];
+
 void main() {
   late GenerationScope scope;
 
@@ -13,12 +24,13 @@ void main() {
     scope = await readRepositoryScope();
   });
 
-  /// The words [planOf] refuses [namespaces] with, beside [tools], the method table [table] and
-  /// the forms of reference [referenceForms].
+  /// The words [planOf] refuses [namespaces] with, beside [tools], the method table [table], the
+  /// doors [doors] and the forms of reference [referenceForms].
   String refusal(
     List<Map<String, Object?>> namespaces, {
     Iterable<String> tools = const <String>[],
     List<Map<String, Object?>>? table,
+    List<Map<String, Object?>>? doors,
     List<Map<String, Object?>>? referenceForms,
     Map<String, Object?> replies = const <String, Object?>{},
   }) {
@@ -28,6 +40,7 @@ void main() {
         scope,
         tools: tools,
         table: table,
+        doors: doors,
         referenceForms: referenceForms,
         replies: replies,
       );
@@ -899,19 +912,10 @@ void main() {
           tableMethodJson('a.bC.d', keys: <String>['eF']),
         ],
       );
-      // A record compares a list it holds by identity, so each method is a list of its parts.
       expect(
         <List<Object?>>[
-          for (final PlannedTableMethod method in plan.table)
-            <Object?>[
-              method.name,
-              method.constant,
-              method.keysClass,
-              <(String, String)>[
-                for (final PlannedTableKey key in method.keys)
-                  (key.key, key.constant),
-              ],
-            ],
+          for (final PlannedRequest<TableMethodModel> method in plan.table)
+            partsOf(method),
         ],
         <List<Object?>>[
           <Object?>[
@@ -952,7 +956,9 @@ void main() {
       );
       expect(
         <(String, bool, bool)>[
-          for (final PlannedTableMethod method in plan.table)
+          for (final TableMethodModel method in plan.table.map(
+            (PlannedRequest<TableMethodModel> each) => each.model,
+          ))
             (method.name, method.changesDocument, method.reportsProgress),
         ],
         <(String, bool, bool)>[
@@ -1117,6 +1123,117 @@ void main() {
         ]),
         'the class of the engine\'s methods and an enum of namespace `engine` '
         'take the same name `EngineMethods`',
+      );
+    });
+  });
+
+  group('the engine\'s doors', () {
+    test('are named as the methods of the table are, in a class of their own, '
+        'each with the class of its keys named after it', () {
+      final FacadePlan plan = planOf(
+        <Map<String, Object?>>[],
+        scope,
+        // A method of a door's own name: neither takes the other's names.
+        table: <Map<String, Object?>>[
+          tableMethodJson('look', keys: <String>['at']),
+        ],
+        doors: <Map<String, Object?>>[
+          doorJson('look', keys: <String>['at', 'in'], changesDocument: false),
+          doorJson('make.look', call: 'look'),
+        ],
+      );
+      expect(plan.doors.map(partsOf), <List<Object?>>[
+        <Object?>[
+          'look',
+          'look',
+          'LookDoorKeys',
+          <(String, String)>[('at', 'at'), ('in', 'in_')],
+        ],
+        <Object?>[
+          'make.look',
+          'makeLook',
+          'MakeLookDoorKeys',
+          <(String, String)>[],
+        ],
+      ]);
+      expect(
+        <(String, bool)>[
+          for (final PlannedRequest<DoorModel> door in plan.doors)
+            (door.model.call, door.model.changesDocument),
+        ],
+        <(String, bool)>[('look', false), ('look', true)],
+      );
+    });
+
+    test('are refused by name where a door\'s name is no words, or is taken by '
+        'another door or by a member the class of the doors holds beside '
+        'them, and where a door\'s key is no member\'s name', () {
+      for (final (List<Map<String, Object?>> doors, String words)
+          in <(List<Map<String, Object?>>, String)>[
+            (
+              <Map<String, Object?>>[doorJson('a-b')],
+              'door `a-b`: its name is not words of letters and digits, each '
+                  'beginning with a lower-case letter, joined by dots',
+            ),
+            (
+              <Map<String, Object?>>[doorJson('a.b'), doorJson('aB')],
+              'door `a.b` and door `aB` take the same name `aB` in '
+                  '`EngineDoors`',
+            ),
+            for (final (String member, String what) in <(String, String)>[
+              ('all', 'the list of every door'),
+              ('keysOf', 'the map of each door\'s keys'),
+              ('changingNothing', 'the set of the doors that change nothing'),
+            ])
+              (
+                <Map<String, Object?>>[doorJson(member)],
+                '$what and door `$member` take the same name `$member` in '
+                    '`EngineDoors`',
+              ),
+            (
+              <Map<String, Object?>>[
+                doorJson('d', keys: <String>['Bad']),
+              ],
+              "a key of door `d`, `Bad`, is not a member's name as the model "
+                  'writes one: letters and digits, the first a lower-case '
+                  'letter',
+            ),
+          ]) {
+        expect(refusal(<Map<String, Object?>>[], doors: doors), words);
+      }
+    });
+
+    test('are refused where another top-level name the facade writes is that '
+        'of the class of the doors, or of a door\'s keys', () {
+      expect(
+        refusal(<Map<String, Object?>>[
+          one(
+            'engine',
+            <Map<String, Object?>>[methodJson('engine.go')],
+            enums: <Map<String, Object?>>[
+              enumJson('Doors', 'engine.go', 'mode', <String>['x']),
+            ],
+          ),
+        ]),
+        'the class of the engine\'s doors and an enum of namespace `engine` '
+        'take the same name `EngineDoors`',
+      );
+      expect(
+        refusal(
+          <Map<String, Object?>>[
+            one('a', <Map<String, Object?>>[
+              methodJson(
+                'a.bDoor',
+                params: <Map<String, Object?>>[paramJson('k', 'json')],
+              ),
+            ]),
+          ],
+          doors: <Map<String, Object?>>[
+            doorJson('a.b', keys: <String>['k']),
+          ],
+        ),
+        'the class of the keys of command `a.bDoor` and the class of the keys '
+        'of door `a.b` take the same name `ABDoorKeys`',
       );
     });
   });
@@ -1306,12 +1423,11 @@ void main() {
           'the member `hashCode` of every object and field `hashCode` of '
               '`GetThingReply` take the same name `hashCode`',
         ),
-        for (final String member in <String>['json', 'undescribed'])
-          (
-            <String>[member],
-            'the member `$member` of every view and field `$member` of '
-                '`GetThingReply` take the same name `$member`',
-          ),
+        (
+          <String>['json'],
+          'the member `json` of every view and field `json` of '
+              '`GetThingReply` take the same name `json`',
+        ),
         (
           <String>['bool'],
           'the type `bool` a described value is read as and field `bool` of '

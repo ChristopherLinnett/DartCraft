@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/frame_request.dart';
+import 'package:effects_dart/src/generated/engine_doors.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -612,10 +612,14 @@ void main() {
         );
         await makeFrames(engine, blue);
         for (final String key in <String>['noSuchKey', 'format', 'values']) {
-          await refuses<InvalidParamsException>(<String, Object?>{
-            'time': 0,
-            key: 'png',
-          }, refusedUnknownKey('frame', key, frameKeys));
+          await refuses<InvalidParamsException>(
+            <String, Object?>{'time': 0, key: 'png'},
+            refusedUnknownKey(
+              'frame',
+              key,
+              EngineDoors.keysOf[EngineDoors.frame]!,
+            ),
+          );
         }
         await refuses<InvalidParamsException>(const <String, Object?>{
           'time': 0,

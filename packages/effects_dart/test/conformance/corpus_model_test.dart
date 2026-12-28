@@ -30,7 +30,8 @@ $more''', sides: 'both');
 void main() {
   group('reads the scenario the parent\'s runners read', () {
     test('every table, with the keys only the oracle uses set aside', () {
-      final Corpus corpus = Corpus.parse('''
+      final Corpus corpus = Corpus.parse(
+        '''
 [[scenario]]
 id = "T1"
 title = "everything"
@@ -43,6 +44,7 @@ names_container = true
 args = ["info"]
 fails = true
 stdin = ["one", "two"]
+under_way = 1
 [scenario.step.host]
 plugins = "plug-ins"
 gpu = true
@@ -68,6 +70,18 @@ equals = false
 step = 0
 pointer = ""
 length = 3
+[[scenario.expect]]
+step = 0
+pointer = "/said"
+contains = "part"
+[[scenario.expect]]
+step = 0
+pointer = "/version"
+equals_figure = "version"
+[[scenario.expect]]
+step = 0
+pointer = "/tools"
+length_figure = "tools"
 [[scenario.same]]
 kind = "output"
 step = 0
@@ -102,13 +116,16 @@ reference = "seq"
 kind = "json"
 actual = "a.ecproj"
 reference = "a.ecproj"
-''');
+''',
+        figures: <String, Object?>{'version': '9.9.9', 'tools': 3},
+      );
       final Scenario read = corpus.scenarios.single;
       expect(read.toString(), 'T1: everything');
       expect(read.sides, Sides.both);
       expect(read.fixtures.single.namesContainer, isTrue);
       final Step step = read.steps.single;
       expect(step.stdin, <String>['one', 'two']);
+      expect(step.underWay, 1);
       expect(step.host!.plugins, 'plug-ins');
       expect(step.host!.gpu, isTrue);
       final RequestCall request = step.calls[0] as RequestCall;
@@ -123,6 +140,9 @@ reference = "a.ecproj"
       expect(read.expects[0].output, 1);
       expect(read.expects[0].equals, false);
       expect(read.expects[1].length, 3);
+      expect(read.expects[2].contains, 'part');
+      expect(read.expects[3].equals, '9.9.9');
+      expect(read.expects[4].length, 3);
       expect(read.folders.single.holds, <String>['a', 'b']);
       expect(step.args, <String>['info']);
       expect(step.fails, isTrue);
@@ -571,6 +591,20 @@ progress = { cancel_at = 0.5 }
             'step 0 says the command line fails, but the scenario does not run on it',
           ),
           (
+            'tasks left under way in a scenario the oracle runs alone',
+            good()
+                .replaceFirst('"both"', '"oracle"')
+                .replaceFirst(
+                  'args = ["info"]',
+                  'args = ["info"]\nunder_way = 1',
+                )
+                .replaceFirst(
+                  '[[scenario.step.call]]\nkind = "request"\nmethod = "info"',
+                  '',
+                ),
+            'step 0 leaves tasks under way, but the scenario runs on the oracle alone',
+          ),
+          (
             'an expectation of a step that is not there',
             good('[[scenario.expect]]\nstep = 1\npointer = ""\nlength = 1'),
             'an expectation reads step 1, but the scenario has 1 steps',
@@ -578,14 +612,30 @@ progress = { cancel_at = 0.5 }
           (
             'an expectation that names nothing to hold',
             good('[[scenario.expect]]\nstep = 0\npointer = "/a"'),
-            'the expectation of step 0 /a needs exactly one of `equals` and `length`',
+            'the expectation of step 0: it needs exactly one of `equals`, `equals_figure`, '
+                '`length`, `length_figure` and `contains`',
           ),
           (
             'an expectation that names two things to hold',
             good(
               '[[scenario.expect]]\nstep = 0\npointer = "/a"\nequals = 1\nlength = 1',
             ),
-            'the expectation of step 0 /a needs exactly one of `equals` and `length`',
+            'the expectation of step 0: it needs exactly one of `equals`, `equals_figure`, '
+                '`length`, `length_figure` and `contains`',
+          ),
+          (
+            'an expectation of a figure the pin has none of',
+            good(
+              '[[scenario.expect]]\nstep = 0\npointer = "/a"\nequals_figure = "effects"',
+            ),
+            'the expectation of step 0: no figure of the pin is named "effects"',
+          ),
+          (
+            'an expectation of a text that any text holds',
+            good(
+              '[[scenario.expect]]\nstep = 0\npointer = "/a"\ncontains = ""',
+            ),
+            'the expectation of step 0: `contains` is empty, which every string holds',
           ),
           (
             'a comparison of the output of a step that is not there',
@@ -1014,13 +1064,16 @@ progress = { cancel_at = 0.5 }
   );
 
   group('the parent\'s own corpus, at the pin', () {
-    late String text;
+    late PinnedCorpus held;
+    late Corpus corpus;
     setUp(() {
-      text = utf8.decode(
-        PinnedCorpus.read(
-          pin: Parent.read(workspaceRoot),
-          environment: Platform.environment,
-        ).corpus,
+      held = PinnedCorpus.read(
+        pin: Parent.read(workspaceRoot),
+        environment: Platform.environment,
+      );
+      corpus = Corpus.parse(
+        utf8.decode(held.corpus),
+        figures: jsonDecode(utf8.decode(held.figures)) as Map<String, Object?>,
       );
     });
 
@@ -1028,16 +1081,16 @@ progress = { cancel_at = 0.5 }
       'is run or left out, scenario by scenario, with nothing lost and nothing '
       'named that the corpus does not hold',
       () {
-        final Plan plan = Plan.of(Corpus.parse(text));
-        final List<String> held = pluginScenarioIds(text);
-        expect(held, isNotEmpty);
-        expect(plan.scenarios.map((Scenario s) => s.id), held);
+        final Plan plan = Plan.of(corpus);
+        final List<String> ids = pluginScenarioIds(utf8.decode(held.corpus));
+        expect(ids, isNotEmpty);
+        expect(plan.scenarios.map((Scenario s) => s.id), ids);
         expect(
           plan.leftOut.keys.map((Scenario s) => s.id),
           unorderedEquals(scenariosLeftOut.keys),
         );
         expect(plan.run.map((Scenario s) => s.id), <String>[
-          for (final String id in held)
+          for (final String id in ids)
             if (!scenariosLeftOut.containsKey(id)) id,
         ]);
       },
@@ -1045,15 +1098,12 @@ progress = { cancel_at = 0.5 }
     );
 
     test('holds every fixture it names among the files put beside it', () {
-      final Map<String, List<int>> fixtures = PinnedCorpus.read(
-        pin: Parent.read(workspaceRoot),
-        environment: Platform.environment,
-      ).fixtures;
-      for (final Scenario scenario in Corpus.parse(text).scenarios) {
+      for (final Scenario scenario in corpus.scenarios) {
         for (final Fixture fixture in scenario.fixtures) {
           expect(
             <String>[
-              for (final String name in fixtures.keys) '$fixturesFolder/$name',
+              for (final String name in held.fixtures.keys)
+                '$fixturesFolder/$name',
             ],
             contains(fixture.from),
             reason: '${scenario.id} starts with it',

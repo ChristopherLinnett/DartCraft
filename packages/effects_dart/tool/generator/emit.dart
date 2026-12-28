@@ -38,10 +38,16 @@ const String methodsFile = 'engine_methods.dart';
 /// read the engine's answers through.
 const String repliesFile = 'read_replies.dart';
 
+/// The file of the engine's doors that are no method of its table: their names,
+/// the keys each takes, and their mark, which the package's frame request is
+/// named by. It imports nothing, as [methodsFile].
+const String doorsFile = 'engine_doors.dart';
+
 /// The files the barrel leaves out: what the package itself reads, or exports
 /// through a library of its own.
 const Set<String> unexportedFiles = <String>{
   countsFile,
+  doorsFile,
   keysFile,
   methodsFile,
   repliesFile,
@@ -95,8 +101,11 @@ Map<String, String> writeFacade(
     ]),
     methodsFile: render(const <Directive>[], <Spec>[
       _engineMethods(plan),
-      for (final PlannedTableMethod method in plan.table)
-        if (method.keys.isNotEmpty) _tableKeys(method),
+      ..._requestKeys(plan.table),
+    ]),
+    doorsFile: render(const <Directive>[], <Spec>[
+      _engineDoors(plan),
+      ..._requestKeys(plan.doors),
     ]),
     referenceFile: render(
       <Directive>[Directive.import(coreLibrary)],
@@ -790,39 +799,12 @@ Class _engineMethods(FacadePlan plan) => _constants(
     "keys each takes and what the engine's surface marks of each.",
   ),
   <(String, String, List<String>)>[
-    for (final PlannedTableMethod method in plan.table)
-      (method.constant, method.name, docLines(_tableMethodDoc(method))),
+    for (final PlannedRequest<TableMethodModel> method in plan.table)
+      (method.constant, method.model.name, docLines(_methodDoc(method.model))),
   ],
   "Every method, in the order of the engine's surface.",
   more: <Field>[
-    Field(
-      (FieldBuilder f) => f
-        ..name = keysOfName
-        ..static = true
-        ..modifier = FieldModifier.constant
-        ..type = _type('Map<String, List<String>>')
-        ..docs.addAll(
-          docLines(
-            'The keys each method takes, by its name, in the order the engine '
-            'names them when it refuses a key the method does not take.',
-          ),
-        )
-        ..assignment = literalConstMap(
-          <Object?, Object?>{
-            for (final PlannedTableMethod method in plan.table)
-              refer(method.constant): literalConstList(<Expression>[
-                for (final PlannedTableKey key in method.keys)
-                  refer(method.keysClass).property(key.constant),
-              ], _type('String')),
-          },
-          _type('String'),
-          _type('List<String>'),
-        ).code,
-    ),
-    _changingNothing('methods', <String>[
-      for (final PlannedTableMethod method in plan.table)
-        if (!method.changesDocument) method.constant,
-    ]),
+    ..._takenKeysAndMark('method', plan.table),
     _constantSet(
       reportingProgressName,
       docLines(
@@ -830,35 +812,105 @@ Class _engineMethods(FacadePlan plan) => _constants(
         '`EffectsEngine.job` starts one.',
       ),
       <String>[
-        for (final PlannedTableMethod method in plan.table)
-          if (method.reportsProgress) method.constant,
+        for (final PlannedRequest<TableMethodModel> method in plan.table)
+          if (method.model.reportsProgress) method.constant,
       ],
     ),
   ],
 );
 
 /// What a method's constant says of it: its name and its marks.
-String _tableMethodDoc(PlannedTableMethod method) =>
-    'The method `${method.name}`, which '
-    '${method.changesDocument ? 'can change the document' : 'changes nothing in the document'}'
+String _methodDoc(TableMethodModel method) =>
+    'The method `${method.name}`, which ${_mark(method)}'
     '${method.reportsProgress ? ' and reports progress' : ''}.';
 
-/// The class of the keys of [method], a method of the engine's method table:
-/// one constant for each key, named as the key and holding it as the engine
-/// spells it, in the order the engine names them.
-Class _tableKeys(PlannedTableMethod method) => Class(
+/// The class of the engine's doors that are no method of its table: a constant
+/// for each door, then the list of them all, the keys each takes, and the set
+/// of its mark.
+Class _engineDoors(FacadePlan plan) => _constants(
+  doorsClass,
+  docLines(
+    "The engine's doors that are no method of its table: each is asked for by "
+    'an object of keys through a call of its own, as `EffectsEngine.frame` is.',
+  ),
+  <(String, String, List<String>)>[
+    for (final PlannedRequest<DoorModel> door in plan.doors)
+      (door.constant, door.model.name, docLines(_doorDoc(door.model))),
+  ],
+  "Every door, in the order of the engine's surface.",
+  more: _takenKeysAndMark('door', plan.doors),
+);
+
+/// What a door's constant says of it: its name, the call it asks, and its
+/// mark.
+String _doorDoc(DoorModel door) =>
+    "The door `${door.name}`, which asks the engine's call `${door.call}` by "
+    'its own keys and ${_mark(door)}.';
+
+/// What the engine's surface marks of [request], as a doc says it.
+String _mark(RequestModel request) => request.changesDocument
+    ? 'can change the document'
+    : 'changes nothing in the document';
+
+/// What the class of [requests], each a [kind], holds of them beside their
+/// names: the keys each takes, and the set of those that change nothing.
+List<Field> _takenKeysAndMark(
+  String kind,
+  List<PlannedRequest<RequestModel>> requests,
+) => <Field>[
+  Field(
+    (FieldBuilder f) => f
+      ..name = keysOfName
+      ..static = true
+      ..modifier = FieldModifier.constant
+      ..type = _type('Map<String, List<String>>')
+      ..docs.addAll(
+        docLines(
+          'The keys each $kind takes, by its name, in the order the engine '
+          'names them when it refuses a key the $kind does not take.',
+        ),
+      )
+      ..assignment = literalConstMap(
+        <Object?, Object?>{
+          for (final PlannedRequest<RequestModel> request in requests)
+            refer(request.constant): literalConstList(<Expression>[
+              for (final PlannedRequestKey key in request.keys)
+                refer(request.keysClass).property(key.constant),
+            ], _type('String')),
+        },
+        _type('String'),
+        _type('List<String>'),
+      ).code,
+  ),
+  _changingNothing('${kind}s', <String>[
+    for (final PlannedRequest<RequestModel> request in requests)
+      if (!request.model.changesDocument) request.constant,
+  ]),
+];
+
+/// The classes of the keys of [requests], one for each that takes a key: one
+/// constant for each key, named as the key and holding it as the engine spells
+/// it, in the order the engine names them.
+Iterable<Class> _requestKeys(List<PlannedRequest<RequestModel>> requests) =>
+    requests
+        .where(
+          (PlannedRequest<RequestModel> request) => request.keys.isNotEmpty,
+        )
+        .map(_keysOfRequest);
+
+Class _keysOfRequest(PlannedRequest<RequestModel> request) => Class(
   (ClassBuilder c) => c
-    ..name = method.keysClass
+    ..name = request.keysClass
     ..modifier = ClassModifier.final$
     ..abstract = true
     ..docs.addAll(
       docLines(
-        'The keys of the method `${method.name}`, each as the engine spells '
-        'it.',
+        'The keys of the ${request.model.kind} `${request.model.name}`, each '
+        'as the engine spells it.',
       ),
     )
     ..fields.addAll(<Field>[
-      for (final PlannedTableKey key in method.keys)
+      for (final PlannedRequestKey key in request.keys)
         Field(
           (FieldBuilder f) => f
             ..name = key.constant
@@ -875,7 +927,8 @@ Class _tableKeys(PlannedTableMethod method) => Class(
     ]),
 );
 
-/// The set, among [what], the methods or the tools, of those [constants] name:
+/// The set, among [what], the methods, the doors or the tools, of those
+/// [constants] name:
 /// the ones the engine's surface marks as changing nothing in the document.
 Field _changingNothing(String what, List<String> constants) => _constantSet(
   changingNothingName,
@@ -1053,6 +1106,13 @@ Class _counts(FacadePlan plan) {
           "The number of the methods of the engine's method table named in "
               '`$methodsClass`.',
           literalNum(plan.table.length),
+          'int',
+        ),
+        (
+          'doors',
+          "The number of the engine's doors that are no method of its table, "
+              'named in `$doorsClass`.',
+          literalNum(plan.doors.length),
           'int',
         ),
         (

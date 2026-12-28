@@ -77,11 +77,20 @@ final class Rig {
     start: start,
     read: (String path) async =>
         files[path] ?? (throw StateError('the corpus has no file $path')),
+    failures: refusals,
   );
 
   Future<Outcome> run(String corpus) async =>
       runner.run(Corpus.parse(corpus).scenarios.single);
 }
+
+/// The failures the runner is told an answer can report.
+final List<ReportedFailure> refusals = ReportedFailure.listIn(refusalRules);
+
+/// The words of the runner for [document], an answer of step [step] that reports a failure the scenario
+/// states nothing of.
+String unstated(Object? document, {int step = 0}) =>
+    'step $step: the answer reports a failure the scenario states nothing of: ${shown(document)}';
 
 /// A scenario with one step that makes the request `info` and holds [expects].
 String info(String expects) => scenario('''
@@ -224,6 +233,7 @@ $versionIs'''),
                     message: 'cannot write the folder',
                   ),
               read: (String path) async => <int>[],
+              failures: refusals,
             ).run(
               Corpus.parse(
                 info('''
@@ -317,8 +327,32 @@ length = 2
       ]);
     });
 
-    test('a failure of the plug-in is an answer when the scenario judges its '
-        'kind, and the words and the kind are the engine\'s', () async {
+    test('a text it must hold in part, and whatever else it says, and no value that is no text', () async {
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) =>
+            <String, Object?>{'said': 'it "broke" here', 'count': 10},
+      );
+      String holds(String pointer, String text) =>
+          '''
+[[scenario.expect]]
+step = 0
+pointer = "$pointer"
+contains = '$text'
+''';
+      final Outcome outcome = await rig.run(
+        info(
+          '${holds('/said', '"broke"')}${holds('/said', '"Broke"')}${holds('/count', '1')}',
+        ),
+      );
+      expect(outcome.failures, <String>[
+        r'step 0 /said: found "it \"broke\" here", which does not hold the text "\"Broke\""',
+        'step 0 /count: found 10, which does not hold the text "1"',
+      ]);
+      expect(outcome.checks, 3);
+    });
+
+    test('a failure of the plug-in is an answer when the scenario states its '
+        'kind or its words, which are the engine\'s', () async {
       final Rig rig = Rig(
         answer: (String method, Map<String, Object?> params) =>
             throw const NotFoundException(
@@ -326,23 +360,21 @@ length = 2
               message: 'no such comp',
             ),
       );
-      final Outcome outcome = await rig.run(
-        info('''
-[[scenario.expect]]
-step = 0
-pointer = "/kind"
-equals = "NotFound"
-[[scenario.expect]]
-step = 0
-pointer = "/error"
-equals = "no such comp"
-'''),
-      );
-      expect(outcome.failures, isEmpty);
+      for (final (String pointer, String value) in <(String, String)>[
+        ('/kind', 'NotFound'),
+        ('/error', 'no such comp'),
+      ]) {
+        final Outcome outcome = await rig.run(
+          info(
+            '[[scenario.expect]]\nstep = 0\npointer = "$pointer"\nequals = "$value"\n',
+          ),
+        );
+        expect(outcome.failures, isEmpty, reason: pointer);
+      }
     });
 
-    test('a failure of the plug-in that no expectation judges is the plug-in '
-        'failing', () async {
+    test('a failure of the plug-in that no expectation states fails the '
+        'scenario', () async {
       final Rig rig = Rig(
         answer: (String method, Map<String, Object?> params) =>
             throw const CommandFailedException(
@@ -353,12 +385,81 @@ equals = "no such comp"
       );
       final Outcome outcome = await rig.run(info(''));
       expect(outcome.failures, <String>[
-        'step 0: the plug-in failed: a.command: it broke',
+        unstated(<String, Object?>{
+          'error': 'a.command: it broke',
+          'kind': 'CommandFailed',
+        }),
       ]);
+    });
+
+    test('an answer that reports a failure ends its step as a refusal does, '
+        'and fails the scenario that states nothing of it', () async {
+      const Map<String, Object?> failed = <String, Object?>{'ok': false};
+      final Rig rig = Rig(
+        answer: (String method, Map<String, Object?> params) => failed,
+      );
+      String replayThenInfo([String expects = '']) => scenario('''
+[[scenario.step]]
+[[scenario.step.call]]
+kind = "request"
+method = "replay"
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+$expects''');
+      expect((await rig.run(replayThenInfo())).failures, <String>[
+        unstated(failed),
+      ]);
+      expect(
+        rig.transports.single.requests.map((Sent sent) => sent.method),
+        <String>['replay'],
+      );
+      final Outcome stated = await rig.run(
+        replayThenInfo(
+          '[[scenario.expect]]\nstep = 0\npointer = "/ok"\nequals = false\n',
+        ),
+      );
+      expect(stated.failures, isEmpty);
     });
   });
 
   group('stages what a scenario needs', () {
+    test('a path of a step that says where the scenario\'s folder is leads '
+        'into it', () async {
+      final Rig rig = Rig(
+        files: <String, List<int>>{'fixtures/a': utf8.encode('line one\n')},
+        frameIn: answering(),
+      );
+      final Outcome outcome = await rig.run(
+        scenario('''
+[[scenario.fixture]]
+from = "fixtures/a"
+to = "in/a"
+[[scenario.step]]
+[scenario.step.host]
+plugins = "<container>/plug-ins"
+[[scenario.step.call]]
+kind = "request"
+method = "replay"
+files = { script = "<container>/in/a" }
+[[scenario.step.call]]
+kind = "frame"
+format = "png"
+out = "<container>/in/frame.png"
+[[scenario.folder]]
+path = "in"
+holds = ["a", "frame.png"]
+'''),
+      );
+      expect(outcome.failures, isEmpty);
+      expect(
+        jsonDecode(rig.transports.single.requests.single.json),
+        <String, Object?>{'script': 'line one\n'},
+      );
+      final Folders folders = rig.starts.single.$1;
+      expect(folders.plugins, '${folders.container}/./plug-ins');
+    });
+
     test('a fixture is placed, with the folder written into it when it names '
         'the container, and a file\'s text is a parameter', () async {
       final Rig rig = Rig(
@@ -435,7 +536,10 @@ files = { script = "script.jsonl" }
 ''';
         final Rig rig = Rig();
         expect((await rig.run(scenario(replay))).failures, <String>[
-          'step 0: the plug-in failed: cannot read script.jsonl: Cannot open file',
+          unstated(<String, Object?>{
+            'error': 'cannot read script.jsonl: Cannot open file',
+            'kind': 'Io',
+          }),
         ]);
         expect(rig.transports.single.requests, isEmpty);
         final Outcome judged = await Rig().run(
@@ -486,6 +590,7 @@ equals = "0.24.1"
         start: (Folders folders, GpuChoice gpu) async =>
             EffectsEngine(_EndGivenUp(answerLine: (String line) => 'no JSON')),
         read: (String path) async => <int>[],
+        failures: refusals,
       ).run(Corpus.parse(scenario(twoSteps)).scenarios.single);
       expect(outcome.failures, <String>[
         'step 0: `mcp` answered a line that is no JSON: no JSON',
@@ -593,7 +698,7 @@ holds = []
 '''),
       );
       expect(outcome.failures, <String>[
-        '. holds ["out.mp4"], expected ["out.mp4", "second.mp4"]',
+        '. holds ["out.mp4"], expected ["out.mp4","second.mp4"]',
         'gone: cannot read the folder',
       ]);
     });
@@ -886,14 +991,20 @@ equals = 2
           scenario(frameOf('png', out: out)),
         );
         expect(outcome.failures, hasLength(2));
-        expect(
-          outcome.failures.first,
-          startsWith('step 0: the plug-in failed: cannot write $out: '),
-        );
         // What a step that failed printed is no frame's size.
         expect(
-          outcome.failures.last,
+          outcome.failures.first,
           'step 0 /width: the output has no such value',
+        );
+        expect(
+          outcome.failures.last,
+          allOf(
+            startsWith(
+              'step 0: the answer reports a failure the scenario states nothing of: '
+              '{"error":"cannot write $out: ',
+            ),
+            endsWith('"kind":"Io"}'),
+          ),
         );
       }
     });
@@ -1271,9 +1382,13 @@ kind = "pixels"
 actual = "frame.png"
 reference = "frame.png"'''),
       );
+      final String failed = unstated(<String, Object?>{
+        'error': 'no such thing',
+        'kind': 'NotFound',
+      });
       expect(outcome.failures, <String>[
-        'step 0: the plug-in failed: no such thing',
-        'on the CPU: step 0: the plug-in failed: no such thing',
+        'on the CPU: $failed',
+        failed,
         'frame.png: the step wrote no such file',
       ]);
       expect(outcome.steps, 1);

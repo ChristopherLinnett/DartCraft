@@ -102,6 +102,10 @@ final class PreviewRig {
   /// Held to keep the answer of every command on its way, once the command is counted.
   Completer<void>? commanding;
 
+  /// What the preview refuses every frame it is asked for with, for as long as it is set, as an
+  /// Android one does while the engine runs a long job.
+  CraftException? refuseShow;
+
   /// What the next size asked of the preview is refused with, once.
   CraftException? refuseSize;
 
@@ -139,6 +143,7 @@ final class PreviewRig {
       ..onPreviewShow((PreviewShowCall show) async {
         shows.add(show);
         asked.add('show ${show.seconds}');
+        if (refuseShow case final CraftException refusal?) throw refusal;
         await drawing?.future;
         _present(show.seconds);
         return (seconds: show.seconds, presentedMicros: Timeline.now);
@@ -196,6 +201,14 @@ final class PreviewRig {
       ),
     );
   }
+
+  /// Has the preview refuse the next frame of its play with [refusal], which ends the play.
+  Future<void> refusedPlay(CraftException refusal) => host.reportPreview(
+    PreviewReport(
+      preview: 1,
+      status: PreviewStatus(PreviewState.ready, error: refusal),
+    ),
+  );
 
   /// Puts the frame at [seconds] into the texture, drawn of the project as the engine holds it.
   void _present(double seconds) {

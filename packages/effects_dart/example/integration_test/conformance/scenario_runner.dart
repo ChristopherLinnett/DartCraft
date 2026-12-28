@@ -7,7 +7,9 @@
 // to a tolerance the runner makes the CPU's render itself and holds the GPU's to it: a scenario
 // whose steps ask for the GPU runs once as they ask and once on the CPU, in a folder of its own.
 // A frame is held to one thing more, which needs no oracle: it is one picture, whichever layout it
-// is asked for in. Nothing here asks which platform it runs on.
+// is asked for in. A failure an answer reports, which the parent's `runner-rules.toml` tells from any
+// other answer, is one the corpus states or the scenario fails. Nothing here asks which platform it
+// runs on.
 
 import 'dart:async';
 import 'dart:convert';
@@ -114,9 +116,14 @@ String? rendererFailure(Object? info, {required bool onTheGPU}) {
   return "the step's render on the CPU is on the GPU, ${shown(adapter)}";
 }
 
+/// Where [path], one a step names inside the scenario's folder [container], is: `<container>` in it is
+/// that folder too.
+String _pathIn(String container, String path) =>
+    '$container/${path.replaceAll(containerMarker, '.')}';
+
 /// The folders of an engine whose container is [container]: the working folders sit inside it, each
-/// hidden from a listing of it by a leading dot, and the plug-in folder is [plugins], relative to
-/// it, when the step names one. The bundle is the container too, since iOS loads plug-ins only from
+/// hidden from a listing of it by a leading dot, and the plug-in folder is [plugins], a path in it,
+/// when the step names one. The bundle is the container too, since iOS loads plug-ins only from
 /// the bundle.
 Folders engineFolders(String container, {String? plugins}) {
   String hidden(String name) => '$container/.$name';
@@ -127,7 +134,7 @@ Folders engineFolders(String container, {String? plugins}) {
     cache: hidden('cache'),
     models: hidden('models'),
     staged: hidden('staged'),
-    plugins: plugins == null ? null : '$container/$plugins',
+    plugins: plugins == null ? null : _pathIn(container, plugins),
     fonts: const <String>[],
   );
 }
@@ -267,20 +274,120 @@ Object? replacing(Object? value, String target, String replacement) =>
       _ => value,
     };
 
-/// [value] as the JSON text a failure names it by.
-String shown(Object? value) => jsonEncode(value);
+/// [value] as every runner of the corpus writes one in a failure, its canonical text: no space, the
+/// keys of an object in the order of their scalars, and a number as the double nearest it, in the
+/// fewest digits that read back as that double, all of them written out.
+String shown(Object? value) => switch (value) {
+  final num number when number.isFinite => _digitsOf(number.toDouble()),
+  final List<Object?> items => '[${items.map(shown).join(',')}]',
+  final Map<Object?, Object?> fields =>
+    '{${_ordered(fields.keys.cast<String>()).map((String key) => '${literal(key)}:${shown(fields[key])}').join(',')}}',
+  _ => jsonEncode(value),
+};
 
-/// [names] as a failure lists them, each quoted, as the parent's runners list them.
-String listed(List<String> names) =>
-    '[${names.map((String name) => '"$name"').join(', ')}]';
+/// [names] in the order of their scalars, which every runner writes and compares names in.
+List<String> _ordered(Iterable<String> names) =>
+    names.toList()..sort(compareScalars);
+
+/// The parts of the text Dart gives a double: its sign, its digits before and after the point, and the
+/// power of ten they are times.
+final RegExp _double = RegExp(r'^(-?)(\d+)(?:\.(\d+))?(?:e([+-]\d+))?$');
+
+/// The digits of [number], which Dart answers as few as [shown] asks for, with no power of ten.
+String _digitsOf(double number) {
+  if (number == 0) return '0';
+  final RegExpMatch parts = _double.firstMatch('$number')!;
+  final int moved = int.parse(parts[4] ?? '0');
+  // A text times a number below one is empty, so the zeros go on the one side the power moves to.
+  final String whole = '${'0' * -moved}${parts[2]!}';
+  final String fraction = '${parts[3] ?? ''}${'0' * moved}';
+  final String digits = '$whole$fraction';
+  final int point = whole.length + moved;
+  final String before = digits
+      .substring(0, point)
+      .replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  final String after = digits.substring(point).replaceFirst(RegExp(r'0+$'), '');
+  return '${parts[1]}$before${after.isEmpty ? '' : '.$after'}';
+}
+
+/// The failures of [known] that [document], which a step printed, reports: each as its own fields, with
+/// the index of its answer in front where the document is a list of answers.
+List<List<String>> failuresReportedBy(
+  Object? document,
+  List<ReportedFailure> known,
+) {
+  bool holds(Object? answer, String pointer, String what) {
+    final (:bool found, :Object? value) = valueAt(answer, pointer);
+    return found &&
+        switch (what) {
+          'any' => true,
+          'string' => value is String,
+          _ => shown(value) == what,
+        };
+  }
+
+  return <List<String>>[
+    for (final (String at, Object? answer) in <(String, Object?)>[
+      if (document is List<Object?>)
+        for (final (int index, Object? member) in document.indexed)
+          ('/$index', member)
+      else
+        ('', document),
+    ])
+      for (final ReportedFailure failure in known)
+        if (failure.reports.entries.every(
+          (MapEntry<String, String> each) =>
+              holds(answer, each.key, each.value),
+        ))
+          <String>[for (final String field in failure.fields) '$at$field'],
+  ];
+}
+
+/// The failures of [known] that [outputs], the documents each step printed, report and none of [expects]
+/// states, each naming its step. An expectation states a failure of the document it reads, at one of the
+/// failure's own fields or below it: a field above it or beside it is one a success would hold as well.
+List<String> unstatedFailures(
+  List<Expect> expects,
+  List<List<Object?>> outputs,
+  List<ReportedFailure> known,
+) {
+  bool states(Expect expect, String field) {
+    final List<String> tokens = pointerTokens(expect.pointer);
+    final List<String> own = pointerTokens(field);
+    return tokens.length >= own.length &&
+        own.indexed.every(
+          ((int, String) each) => each.$2 == '*' || each.$2 == tokens[each.$1],
+        );
+  }
+
+  return <String>[
+    for (final (int step, List<Object?> documents) in outputs.indexed)
+      for (final (int output, Object? document) in documents.indexed)
+        if (failuresReportedBy(document, known).any(
+          (List<String> fields) => !expects.any(
+            (Expect expect) =>
+                expect.step == step &&
+                expect.output == output &&
+                fields.any((String field) => states(expect, field)),
+          ),
+        ))
+          'step $step: the answer reports a failure the scenario states nothing of: ${shown(document)}',
+  ];
+}
 
 /// The plug-in side of the corpus, run over scenario folders made in [root], through engines
-/// it starts itself and the corpus's files [read] reads.
+/// it starts itself and the corpus's files [read] reads, an answer that reports one of [failures]
+/// judged by what the corpus states of it.
 final class ScenarioRunner {
   /// A runner whose scenarios' folders are made in [root], which the caller removes when it is done
   /// with them: the engine of a scenario ends on its own thread a moment after the scenario does.
   /// An engine starts for real unless [start] hands a stand-in.
-  ScenarioRunner({required this.root, this.start, required this.read});
+  ScenarioRunner({
+    required this.root,
+    this.start,
+    required this.read,
+    required this.failures,
+  });
 
   /// The folder each scenario's own folder is made in.
   final Directory root;
@@ -290,6 +397,9 @@ final class ScenarioRunner {
 
   /// How a file of the corpus is read.
   final ReadCorpusFile read;
+
+  /// The failures an answer can report, as the parent's `runner-rules.toml` names them.
+  final List<ReportedFailure> failures;
 
   /// Runs every step of [scenario] in a folder of its own in [root], and checks what the corpus
   /// says of the outputs and the folder. A scenario held to the CPU's render is made a second time,
@@ -320,15 +430,18 @@ final class ScenarioRunner {
       outcome.steps = made.outputs.length;
       outcome.rendersOn.addAll(made.rendersOn);
       if (onTheCPU case final Directory cpu) {
-        final List<String> failures = <String>[];
+        final List<String> found = <String>[];
         final again = await _steps(
           scenario,
           cpu.resolveSymbolicLinksSync(),
-          failures,
+          found,
           gpu: false,
         );
         outcome.failures.addAll(
-          failures.map((String failure) => 'on the CPU: $failure'),
+          <String>[
+            ...found,
+            ...unstatedFailures(scenario.expects, again.outputs, failures),
+          ].map((String failure) => 'on the CPU: $failure'),
         );
         outcome.rendersOn.addAll(again.rendersOn);
       }
@@ -336,8 +449,14 @@ final class ScenarioRunner {
         final String? failure = failureOf(expect, made.outputs);
         if (failure != null) outcome.failures.add(failure);
       }
+      outcome.failures.addAll(
+        unstatedFailures(scenario.expects, made.outputs, failures),
+      );
       for (final Folder rule in scenario.folders) {
-        final String? failure = folderFailure(rule, container);
+        final Directory at = Directory('$container/${rule.path}');
+        final String? failure = at.existsSync()
+            ? folderFailure(rule, namesIn(at))
+            : '${rule.path}: cannot read the folder';
         if (failure != null) outcome.failures.add(failure);
       }
       for (final Compare compare in scenario.compares) {
@@ -365,13 +484,12 @@ final class ScenarioRunner {
 
   /// Every step of [scenario] made in [container], which starts with the scenario's fixtures, each
   /// step on the GPU its host asks for unless [gpu] is false: what each step printed, where each
-  /// that asked for the GPU rendered, and the failures of the plug-in told to [failures]. Without
-  /// the oracle to say a call should fail, only the scenario's own reading of its failure (`/kind`)
-  /// makes one an answer; any other is the plug-in failing. A step that cannot be judged throws.
+  /// that asked for the GPU rendered, and each engine that did not end cleanly told to [unclean]. A
+  /// step that cannot be judged throws.
   Future<({List<List<Object?>> outputs, List<Object?> rendersOn})> _steps(
     Scenario scenario,
     String container,
-    List<String> failures, {
+    List<String> unclean, {
     bool gpu = true,
   }) async {
     for (final Fixture fixture in scenario.fixtures) {
@@ -384,27 +502,22 @@ final class ScenarioRunner {
         step,
         index,
         container,
-        failures,
+        unclean,
         gpu: gpu && (step.host?.gpu ?? false),
       );
       outputs.add(printed.documents);
       if (step.host?.gpu ?? false) rendersOn.add(printed.rendersOn);
-      final bool judgesKind = scenario.expects.any(
-        (Expect expect) => expect.step == index && expect.pointer == '/kind',
-      );
-      if (printed.failed case final CraftException failed when !judgesKind) {
-        failures.add('step $index: the plug-in failed: ${failed.message}');
-      }
     }
     return (outputs: outputs, rendersOn: rendersOn);
   }
 
   /// One step: an engine started afresh over the scenario's folder, on the GPU when [gpu] says, the
   /// step's calls made on it in order, and the documents of the last call's answer, or of the first
-  /// failure, which ends the step. A step whose host asks for the GPU first asks the engine, after
-  /// the start that started it, where it renders, and the step is not judged from there when it
-  /// renders elsewhere: what it would print on the wrong side would be judged for the right one.
-  /// The engine ends with the step, and one that does not end cleanly is a failure [failures] is
+  /// that is refused or reports a failure, which ends the step. A step whose host asks for the GPU
+  /// first asks the engine, after the start that started it, where it renders, and the step is not
+  /// judged from there when it renders elsewhere: what it would print on the wrong side would be
+  /// judged for the right one.
+  /// The engine ends with the step, and one that does not end cleanly is a failure [unclean] is
   /// told of. Throws a [RunnerFailure] that names the step when it cannot be judged. A wait of the
   /// step that fails ends the test by its own words, and leaves the engine to the tear-down [made]
   /// registered, which ends it through the same guard under a wait of its own: an end asked with
@@ -413,7 +526,7 @@ final class ScenarioRunner {
     Step step,
     int index,
     String container,
-    List<String> failures, {
+    List<String> unclean, {
     required bool gpu,
   }) async {
     // One wait owns the start: the one [made] runs, in the words that name the step. Bound twice,
@@ -440,11 +553,7 @@ final class ScenarioRunner {
         end: ended,
       );
     } on CraftException catch (error) {
-      return (
-        documents: <Object?>[documentOf(error)],
-        failed: error,
-        rendersOn: null,
-      );
+      return (documents: <Object?>[documentOf(error)], rendersOn: null);
     }
     _Printed printed;
     try {
@@ -464,18 +573,20 @@ final class ScenarioRunner {
       ({Object? value})? before;
       for (final Call call in step.calls) {
         documents = await _make(call, engine, container, step.stdin, before);
+        if (documents.any(
+          (Object? document) =>
+              failuresReportedBy(document, failures).isNotEmpty,
+        )) {
+          break;
+        }
         before = call is RequestCall ? (value: documents.single) : null;
       }
-      printed = (documents: documents, failed: null, rendersOn: rendersOn);
+      printed = (documents: documents, rendersOn: rendersOn);
     } on CraftException catch (error) {
-      printed = (
-        documents: <Object?>[documentOf(error)],
-        failed: error,
-        rendersOn: null,
-      );
+      printed = (documents: <Object?>[documentOf(error)], rendersOn: null);
     } on RunnerFailure catch (failure) {
       try {
-        await _end(index, ended, engine, failures);
+        await _end(index, ended, engine, unclean);
       } on TestFailure {
         // An end that did not answer in the step's time is the tear-down's to wait through,
         // under a bound of its own, through the same guard: the step's own failure is what the
@@ -483,22 +594,22 @@ final class ScenarioRunner {
       }
       throw RunnerFailure('step $index: ${failure.message}');
     }
-    await _end(index, ended, engine, failures);
+    await _end(index, ended, engine, unclean);
     return printed;
   }
 
-  /// Ends the engine of step [index] through [ended], and tells [failures] of an end that is not
+  /// Ends the engine of step [index] through [ended], and tells [unclean] of an end that is not
   /// clean.
   static Future<void> _end(
     int index,
     Future<void> Function(EffectsEngine) ended,
     EffectsEngine engine,
-    List<String> failures,
+    List<String> unclean,
   ) async {
     try {
       await answered(ended(engine), 'the shut down');
     } on CraftException catch (error) {
-      failures.add(
+      unclean.add(
         'step $index: the engine did not end cleanly: ${error.message}',
       );
     }
@@ -678,7 +789,7 @@ final class ScenarioRunner {
   ) async {
     try {
       await answered(
-        File('$container/$out').writeAsBytes(bytes),
+        File(_pathIn(container, out)).writeAsBytes(bytes),
         'the file $out written in the engine\'s container',
       );
     } on FileSystemException catch (error) {
@@ -719,7 +830,8 @@ final class ScenarioRunner {
     final Map<String, Object?> sent = _fields(call.params, container);
     for (final MapEntry<String, String> file in call.files.entries) {
       try {
-        sent[file.key] = File('$container/${file.value}').readAsStringSync();
+        sent[file.key] = File(_pathIn(container, file.value))
+            .readAsStringSync();
       } on FileSystemException catch (error) {
         final String detail = 'cannot read ${file.value}: ${error.message}';
         throw IoException(detail, message: detail);
@@ -865,24 +977,27 @@ final class ScenarioRunner {
       }
       return held == length ? null : '$at: holds $held items, expected $length';
     }
+    if (expect.contains case final String text) {
+      return value is String && value.contains(text)
+          ? null
+          : '$at: found ${shown(value)}, which does not hold the text ${shown(text)}';
+    }
     return sameJson(value, expect.equals)
         ? null
         : '$at: found ${shown(value)}, expected ${shown(expect.equals)}';
   }
 
-  /// The failure of one folder rule, if the folder does not hold exactly the names it says: the
-  /// entries not starting with a dot, which are the engine's own working files.
-  static String? folderFailure(Folder rule, String container) {
-    final Directory at = Directory('$container/${rule.path}');
-    if (!at.existsSync()) return '${rule.path}: cannot read the folder';
-    final List<String> names = <String>[
-      for (final String name in namesIn(at))
-        if (!name.startsWith('.')) name,
-    ];
-    final List<String> expected = List<String>.of(rule.holds)..sort();
-    return sameJson(names, expected)
+  /// The failure of one folder rule, given all the [names] its folder holds, if they are not exactly
+  /// the names it says: a name that starts with a dot is one of the engine's own working files, and is
+  /// not counted.
+  static String? folderFailure(Folder rule, List<String> names) {
+    final String held = shown(
+      _ordered(names.where((String name) => !name.startsWith('.'))),
+    );
+    final String expected = shown(_ordered(rule.holds));
+    return held == expected
         ? null
-        : '${rule.path} holds ${listed(names)}, expected ${listed(expected)}';
+        : '${rule.path} holds $held, expected $expected';
   }
 
   /// The failures of one comparison of files, as far as a phone makes it: the plug-in's file is
@@ -917,10 +1032,5 @@ final class ScenarioRunner {
   }
 }
 
-/// What one step printed: its documents, the failure of the plug-in that ended it if one did, and
-/// where the engine rendered when the step asked for the GPU.
-typedef _Printed = ({
-  List<Object?> documents,
-  CraftException? failed,
-  Object? rendersOn,
-});
+/// What one step printed: its documents, and where the engine rendered when the step asked for the GPU.
+typedef _Printed = ({List<Object?> documents, Object? rendersOn});

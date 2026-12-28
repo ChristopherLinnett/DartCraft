@@ -14,6 +14,15 @@ sides = "$sides"
 $body
 ''';
 
+/// Rules of the runners, as the parent writes them, that name two of the failures an answer can report: a
+/// call the engine refused, and a script that failed.
+const String refusalRules = '''
+failure = [
+    { reports = { "/kind" = "string", "/error" = "string" }, fields = ["/kind", "/error"] },
+    { reports = { "/ok" = "false" }, fields = ["/ok", "/first_failure"] },
+]
+''';
+
 /// The words of the [CorpusRefusal] [work] ends with, or fails when it is not refused.
 String corpusRefusalOf(void Function() work) {
   try {

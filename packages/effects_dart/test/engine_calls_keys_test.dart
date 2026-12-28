@@ -1,13 +1,15 @@
-// A frame and an export send the keys the parent's SDKs send: read from the parent at the pinned
+// A preview and an export send the keys the parent's SDKs send: read from the parent at the pinned
 // commit, so a key the parent renames fails here by name, and not on a device. The Swift is read as
 // the built parent's Swift package holds it, by the Swift compiler's own parse of it; the Kotlin is
 // compiled in the built parent, so its effects library's classes are read with the JDK's own `javap`.
+// A frame's keys are those the parent's model gives the engine's door for one, which need no parent.
 
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/generated/engine_doors.dart';
 import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -135,46 +137,20 @@ void main() {
         )).dispose(),
       };
 
-  /// The keys each form of a frame of every argument sends, by the form's name.
-  Future<Map<String, Set<String>>> frameKeys() async => <String, Set<String>>{
-    for (final MapEntry<String, Future<Object?> Function(EffectsEngine)> form
-        in frameForms.entries)
-      form.key: await () async {
-        final RecordingTransport transport = RecordingTransport();
-        await form.value(EffectsEngine(transport));
-        return transport.life.frames.single.keys.toSet();
-      }(),
-  };
-
-  /// Holds every form of a frame to the keys [expected] names.
-  Future<void> expectEveryFormSends(Set<String> expected) async {
-    final Map<String, Set<String>> sent = await frameKeys();
-    expect(sent.keys, frameForms.keys);
-    sent.forEach((String form, Set<String> keys) {
-      expect(keys, expected, reason: form);
-    });
-  }
-
-  test('a frame in every form names every key the parent\'s Swift `frame` names, and no other', () async {
-    await expectEveryFormSends(await keysOfSwift('frame'));
-  }, skip: runWithoutParent());
-
-  test(
-    'a frame in every form names every key the parent\'s Kotlin frame request '
-    'names, and no '
-    'other',
-    () async {
-      await expectEveryFormSends(
-        keysOfKotlin(
-          await parentKotlinClass(
-            'io.github.christopherlinnett.craftbridge.effects.EffectsEngineKt',
-          ),
-          'frameRequest',
-        ),
+  frameForms.forEach((
+    String form,
+    Future<Object?> Function(EffectsEngine) frame,
+  ) {
+    test('$form of every argument names every key the engine\'s door for a '
+        'frame takes, and no other', () async {
+      final RecordingTransport transport = RecordingTransport();
+      await frame(EffectsEngine(transport));
+      expect(
+        transport.life.frames.single.keys.toSet(),
+        EngineDoors.keysOf[EngineDoors.frame]!.toSet(),
       );
-    },
-    skip: runWithoutParent(),
-  );
+    });
+  });
 
   /// The keys a preview's `previewRequest` carries to the engine: the source's, and the three the core adds to each
   /// frame (`EnginePreviewRequests` in Kotlin and in Swift write them, and each is pinned there by its own test).
@@ -208,7 +184,8 @@ void main() {
         await parentKotlinClass(
           'io.github.christopherlinnett.craftbridge.effects.EffectsEngine',
         ),
-        r'previewRequest-\w+',
+        // Kotlin ends the name of a method that takes a value class with a hash, which may hold a `-`.
+        r'previewRequest-[\w-]+',
       ),
     );
   }, skip: runWithoutParent());

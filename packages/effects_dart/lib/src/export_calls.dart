@@ -44,30 +44,38 @@ extension ExportCalls on EffectsEngine {
   ///   the output holds none of it. A file that stood there stays as it was until the export
   ///   begins to write over it, and goes with the export from then on: the engine's own encoders
   ///   begin once the whole render has finished, for a movie and for each picture of a sequence,
-  ///   and the device's hardware encoder (`hardware` in [extra]) before the first frame renders.
-  ///   A sequence's pictures where no file stands are written as they render. An export the
-  ///   engine had failed by then ends failed, its output left in the same way. A file the disk will not let go of stays, and
-  ///   fails the export with an [IoException] that names it, or is named in the failure the
-  ///   export already had.
+  ///   but as the render begins where [extra] holds `allowMissing`, and the device's hardware
+  ///   encoder (`hardware` in [extra]) begins before the first frame renders. A sequence's
+  ///   pictures where no file stands are written as they render. An export the engine had failed
+  ///   by then ends failed, its output left in the same way.
   /// - In the instant the engine's answer is on its way to the call the export ends cancelled all
-  ///   the same and finds the finished work already settled: its finished file stands at
-  ///   [output], and nothing removes it.
+  ///   the same, and the parent deletes the finished file before the job ends: the export's own
+  ///   alone, never one that another export has finished at the same path since. An earlier file
+  ///   it replaced does not come back.
   /// - Once the call has answered the cancel changes nothing: the export ends done and its file
   ///   stands.
   ///
-  /// The rule in one sentence: a cancelled export leaves none of what it wrote, or its whole
-  /// finished file — never part of one —, a failed one leaves none but a file its failure says
-  /// could not be removed, and a file that stood at [output] before the export and was never
-  /// written over stands untouched. The file standing at the output of either ending is removed
-  /// by an app that does not want it. Nothing here deletes anything. An export of the project's
-  /// own render queue (`queue` in [extra]) writes to the outputs its items name, and keeps the
-  /// files of the items it finished when it is cancelled or fails.
+  /// The rule in one sentence: an export that is cancelled or fails leaves none of what it wrote,
+  /// and a file that stood at [output] before it and was never written over stands untouched. A
+  /// file the disk will not let go of stays, and fails a cancelled export with an [IoException]
+  /// that names it, or is named in the failure the export already had. Nothing here deletes
+  /// anything. An export of the project's own render queue (`queue` in [extra]) writes to the
+  /// outputs its items name, and keeps the files of the items it finished when it is stopped on
+  /// its way or fails.
   ///
-  /// So an app renders to a path where nothing stands, and finds nothing there afterwards or a
-  /// finished file of its own. Over an earlier file it could not tell, after a cancel, whether the
-  /// file there is the earlier one or its own: an app that replaces a file renders to an empty
-  /// path all the same, and moves the finished file over the earlier one once the job has
-  /// answered.
+  /// So an app renders to a path where nothing stands, and finds its finished file there once the
+  /// export has ended done, and nothing after any other ending. One that replaces a file renders
+  /// to an empty path all the same, since an export that is cancelled or fails once it has begun
+  /// to write over the earlier file takes that with it, and moves the finished file over the
+  /// earlier one once the job has answered.
+  ///
+  /// An export that lacks something it needs goes on only where [extra] says it may. One that
+  /// would run an effect nothing provides, as of a project made with a plug-in this app has not
+  /// loaded, is refused before anything is written, as a [CommandFailedException] that names the
+  /// effects, unless `allowMissingEffects` is `true`, which renders without them. One whose
+  /// footage is missing is refused in the same way, and one that meets a movie or a vector that
+  /// gives no picture fails part way, unless `allowMissing` is `true`, which renders without
+  /// those pictures.
   ///
   /// An app the system ends while it exports has no ending to read: the next start of an engine
   /// in the same folders removes what the export had written at its output, and
