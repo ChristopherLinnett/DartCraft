@@ -922,7 +922,7 @@ void main() {
       int? status;
       List<int>? bytes;
       late bool whole;
-      late String sentTo;
+      late String? sentTo;
 
       /// A block of the pin that names the three.
       String blockWith(String maven, String swift) =>
@@ -969,9 +969,10 @@ void main() {
               ..statusCode = other
               ..add(answer);
           } else if (request.uri.path == '$release/$parentReleaseFile') {
-            response
-              ..statusCode = HttpStatus.found
-              ..headers.set(HttpHeaders.locationHeader, sentTo);
+            response.statusCode = HttpStatus.found;
+            if (sentTo case final to?) {
+              response.headers.set(HttpHeaders.locationHeader, to);
+            }
           } else if (request.uri.path == '/assets/1') {
             response
               ..contentLength = answer.length + (whole ? 0 : 1)
@@ -1181,35 +1182,48 @@ void main() {
 
         test('where the host sends whoever asks on for ever, or to no '
             'address that can be asked', () async {
-          for (final (to, why) in [
-            (
-              '$release/$parentReleaseFile',
-              'could not be read: Redirect loop detected',
-            ),
-            ('/on/', 'could not be read: Redirect limit exceeded'),
-            (
-              'ftp://example.com/1',
-              'sends whoever asks to no address that can be asked: '
-                  "Unsupported scheme 'ftp' in URI ftp://example.com/1",
-            ),
-            (
-              'http:///1',
-              'sends whoever asks to no address that can be asked: No host '
-                  'specified in URI http:///1',
-            ),
+          for (final to in ['$release/$parentReleaseFile', '/on/']) {
+            host.asked.clear();
+            sentTo = to;
+            await refused('${url()} sends whoever asks on more than 5 times');
+            expect(host.asked, hasLength(6));
+          }
+          for (final to in [
+            'ftp://example.com/1',
+            'http:///1',
+            'http://[::1/1',
+            'http://a%20b/1',
+            'http://example.com:0/1',
+            'http://example.com:99999999999999999999/1',
           ]) {
             sentTo = to;
-            await refused('${url()} $why');
+            await refused(
+              '${url()} sends whoever asks to no address that can be asked: '
+              '$to',
+            );
           }
+          sentTo = null;
+          await refused(
+            '${url()} sends whoever asks to no address that can be asked: it '
+            'names none',
+          );
         });
 
         test('where the pin names no address a file can be read from', () async {
-          core();
-          await refused(
-            '${path(parentFile)}: craftbridge/repository is '
-            '${world.craftbridge.root.path}, no http or https address to read '
-            "a release's craftbridge-release.json from",
-          );
+          for (final address in [
+            null,
+            'http://example.com:65536/owner/craftbridge',
+            'http://example.com:99999999999999999999/owner/craftbridge',
+          ]) {
+            core();
+            if (address != null) pinned(address);
+            final repository = address ?? world.craftbridge.root.path;
+            await refused(
+              '${path(parentFile)}: craftbridge/repository is $repository, no '
+              "http or https address to read a release's "
+              'craftbridge-release.json from',
+            );
+          }
         });
 
         test('a file of another form', () async {

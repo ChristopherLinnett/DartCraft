@@ -640,6 +640,7 @@ Nothing runs it.
       'ftp://127.0.0.1/',
       'https://',
       'http://127.0.0.1:99999',
+      'http://127.0.0.1:99999999999999999999',
       '/a/path',
     ]) {
       test('fails by name when the setting names $address, which is no '

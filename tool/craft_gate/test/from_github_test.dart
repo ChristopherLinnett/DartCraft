@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
+import 'package:html/dom.dart' show DocumentFragment, Element;
+import 'package:html/parser.dart' as html;
 import 'package:markdown/markdown.dart' as md;
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as p;
@@ -9,41 +11,30 @@ import 'package:yaml/yaml.dart';
 
 import 'test_tree.dart';
 
-/// The heading the READMEs tell an app under how it takes the packages.
-const _heading = 'Use it from GitHub';
+/// Where the root's README tells an app how it takes the packages: the name a
+/// link gives the place, which GitHub makes of its heading.
+const _section = 'use-it-from-github';
 
-/// The READMEs a newcomer meets: the repository's own and each package's.
-const _readmes = [
-  'README.md',
-  'packages/dart_craft/README.md',
-  'packages/effects_dart/README.md',
-];
+/// The README in [folder] of the repository, its root when it names none, as
+/// GitHub shows it.
+DocumentFragment _readme([String folder = '']) => html.parseFragment(
+  md.markdownToHtml(
+    File(p.join(coreRepository().path, folder, 'README.md')).readAsStringSync(),
+    extensionSet: md.ExtensionSet.gitHubWeb,
+  ),
+);
 
-/// The section under [_heading] of [readme], as it is written, up to the next
-/// heading of its level.
-String _sectionOf(String readme) {
-  final text = File(p.join(coreRepository().path, readme)).readAsStringSync();
-  final start = text.indexOf('\n## $_heading\n');
-  expect(start, isNonNegative, reason: '$readme has no "$_heading"');
-  final end = text.indexOf('\n## ', start + 1);
-  expect(end, isNonNegative, reason: '$readme ends in "$_heading"');
-  return text.substring(start, end);
-}
+/// What stands under [_section], up to the next heading of its level.
+Iterable<Element> _told() => _readme().children
+    .skipWhile((block) => block.id != _section)
+    .skip(1)
+    .takeWhile((block) => block.localName != 'h2');
 
 /// The lines the section gives an app's `pubspec.yaml`: its one yaml block.
-String _manifestLines() {
-  final blocks = md.Document(
-    extensionSet: md.ExtensionSet.gitHubFlavored,
-    encodeHtml: false,
-  ).parse(_sectionOf(_readmes.first)).whereType<md.Element>();
-  return [
-    for (final block in blocks)
-      if (block.children?.first
-          case md.Element(tag: 'code', :final attributes, :final textContent)
-          when attributes['class'] == 'language-yaml')
-        textContent,
-  ].single;
-}
+String _manifestLines() => _told()
+    .expand((block) => block.querySelectorAll('code.language-yaml'))
+    .single
+    .text;
 
 /// Each package the lines take, with what they say of where it is.
 Map<String, YamlMap> _taken() {
@@ -57,9 +48,15 @@ Map<String, YamlMap> _taken() {
 }
 
 void main() {
-  test('every README tells it in the same words', () {
-    for (final readme in _readmes.skip(1)) {
-      expect(_sectionOf(readme), _sectionOf(_readmes.first), reason: readme);
+  test('each package\'s README sends an app there, and repeats none of what it '
+      'tells', () {
+    final told = {for (final block in _told()) block.text};
+    for (final MapEntry(key: name, value: git) in _taken().entries) {
+      final readme = _readme(git['path'] as String);
+      final link = 'a[href="${git['url']}#$_section"]';
+      expect(readme.querySelector(link), isNotNull, reason: name);
+      final own = {for (final block in readme.children) block.text};
+      expect(own.intersection(told), isEmpty, reason: name);
     }
   });
 

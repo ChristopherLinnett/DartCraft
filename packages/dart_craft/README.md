@@ -1,63 +1,8 @@
 # dart_craft
 
-The universal core of the Craft apps' Flutter plugins. It is the Dart side of [CraftBridge](https://github.com/ChristopherLinnett/craftbridge), the Kotlin and Swift SDKs that put the Craft apps' engines inside Android and iOS apps: `dart_craft` mirrors CraftBridge's core, and one plugin for each app is built on it. The first is `effects_dart`, for EffectCraft's motion-graphics engine.
+The universal core of the Craft apps' Flutter plugins, for Android and iOS. `dart_craft` mirrors the core of [CraftBridge](https://github.com/ChristopherLinnett/craftbridge)'s Kotlin and Swift SDKs, and one plugin for each app is built on it. The first is `effects_dart`, for EffectCraft's motion-graphics engine.
 
-An app depends on a plugin, such as `effects_dart`, and gets this package with it.
-
-**Status:** pre-release. Nothing goes to pub.dev: an app takes the packages from GitHub, as below.
-
-## Use it from GitHub
-
-An app takes both packages from the DartCraft repository. Its `pubspec.yaml` gets these lines, the first entry under the `dependencies:` it has already, and no others:
-
-```yaml
-dependencies:
-  effects_dart:
-    git:
-      url: https://github.com/ChristopherLinnett/DartCraft
-      path: packages/effects_dart
-      ref: <commit>
-
-dependency_overrides:
-  dart_craft:
-    git:
-      url: https://github.com/ChristopherLinnett/DartCraft
-      path: packages/dart_craft
-      ref: <commit>
-```
-
-`<commit>` is the same in both places: the full id of a commit, such as the one `git ls-remote https://github.com/ChristopherLinnett/DartCraft refs/heads/main` prints, or the tag of a release. It is never a branch, which would move under the app. Pub does not compare the two: where they differ it says nothing, and only a native build fails, when they pin two CraftBridge commits. The second entry is there because `effects_dart` names `dart_craft` by its version alone, as a published package must, and pub would look for that version on pub.dev. The app needs Flutter 3.50 or later, git must be able to read the repository, and the app then sets what [`effects_dart`'s README](https://github.com/ChristopherLinnett/DartCraft/blob/main/packages/effects_dart/README.md) says an Android app and an iOS app must set.
-
-Whether the machine needs anything more depends on the `parent.yaml` at the root of the repository at that commit:
-
-- **With a `release` block:** nothing. Gradle and the Swift Package Manager take CraftBridge's libraries from its release.
-- **Without one:** CraftBridge's libraries at the commit it pins, built once, on a Mac, by the commands below. One build makes the libraries of both platforms, so an app of one alone needs all of it too: Xcode with its iOS platform, the Android SDK with an NDK, JDK 21 and Rust. It takes about 20 minutes on an Apple M5 Max, longer on a slower Mac, and leaves a `.checkouts` folder of build state under `$CRAFTBRIDGE_PARENTS`: about 35 GB on a Mac that had built many parents. A finished parent reads nothing of that folder, so it may be deleted whenever nothing is building, and a build that finds it gone clones again. An Android app on a machine that is no Mac copies only part of the finished folder from a Mac that built one: nothing beyond the folder's `maven` folder was needed to build for Android, proved with the built parent held to that one folder alone. Put it in `$CRAFTBRIDGE_PARENTS`, in a folder named by the first twelve characters of CraftBridge's commit.
-
-```bash
-git clone https://github.com/ChristopherLinnett/DartCraft && cd DartCraft
-git checkout <commit>
-export CRAFTBRIDGE_PARENTS="$HOME/craftbridge-parents"
-flutter pub get
-dart run craft_gate:doctor        # what the machine lacks, each with its fix
-dart run craft_gate:parent build  # the libraries, into $CRAFTBRIDGE_PARENTS
-```
-
-A build that stops for something the machine lacks names CraftBridge's own doctor, which gives the fix, and goes on from there when it is run again. The variable must be set in every shell that starts Flutter, Gradle or Xcode for the app (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
-
-## What an app must set
-
-`dart_craft` is a Flutter plugin for Android and iOS. An app that depends on a plugin built on it (`effects_dart`) sets
-only this, and nothing else: no repository, Podfile or SwiftPM switch.
-
-- In `android/app/build.gradle.kts`: `compileSdk = 37`, `minSdk = 29`, and in `defaultConfig`
-  `ndk { abiFilters.clear(); abiFilters += listOf("arm64-v8a", "x86_64") }`, the ABIs the parent's native library is
-  built for.
-- The iOS deployment target 17.0 for the Runner target.
-- Only an app that builds for a generic simulator (`flutter build ios --simulator`, or Xcode's "Any iOS Simulator
-  Device"): `EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64` in `ios/Flutter/Debug.xcconfig` and `Release.xcconfig`.
-  `flutter run` and `flutter test` on an Apple-silicon simulator need nothing.
-- The simulator does not run on an Intel Mac. Swift Package Manager is Flutter 3.50's default, and the iOS side has no
-  podspec: an app that turns it off is refused.
+An app depends on a plugin, such as `effects_dart`, and gets this package with it. The lines the app writes are in the repository's README, under [Use it from GitHub](https://github.com/ChristopherLinnett/DartCraft#use-it-from-github), and what it must set for Android and for iOS is in [`effects_dart`'s README](https://github.com/ChristopherLinnett/DartCraft/blob/main/packages/effects_dart/README.md).
 
 ## Using it
 
@@ -352,7 +297,7 @@ engine. An app that depends on a plugin alone names `dart_craft` among its `dev_
 
 ## Working on it
 
-This package lives in the [DartCraft repository](https://github.com/ChristopherLinnett/DartCraft), under `packages/dart_craft`, beside the plugin packages built on it. Its gate, its generators and the one command that moves it to another CraftBridge commit are the repository's, told in the repository's README and `AGENTS.md`.
+This package lives in the [DartCraft repository](https://github.com/ChristopherLinnett/DartCraft), under `packages/dart_craft`, beside the plugin packages built on it. That repository's README and `AGENTS.md` say how it is worked on.
 
 ## Licence
 
