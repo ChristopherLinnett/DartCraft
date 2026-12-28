@@ -4,6 +4,7 @@ import 'allowances.dart';
 import 'copy.dart';
 import 'gate.dart';
 import 'gate_file.dart';
+import 'host.dart';
 import 'hosted.dart';
 
 /// A point pana lost, in pana's own words.
@@ -233,7 +234,7 @@ Future<List<PointAllowance>?> _applying(
           version,
           environment: gate.environment,
         );
-      } on HostedUnanswered catch (unanswered) {
+      } on HostUnanswered catch (unanswered) {
         gate.say(
           'gate: pana: $name: whether $depends $version is on $hosted is not '
           'known, and the allowance for ${allowance.point} depends on it: '

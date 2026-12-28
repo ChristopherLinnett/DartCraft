@@ -22,8 +22,16 @@ const _released =
 $_pinned
   release:
     maven: central
-    swift: https://example.com/SwiftEffects
+    swift: https://example.com/craftbridge.git
 ''';
+
+/// A release whose files lie side by side, as GitHub keeps a release's.
+final _onGitHub = _released.replaceFirst(
+  'maven: central',
+  'maven: https://example.com/releases/download\n    pattern: "$_pattern"',
+);
+
+const _pattern = '[revision]/[artifact]-[revision](-[classifier]).[ext]';
 
 void main() {
   late TestTree tree;
@@ -52,6 +60,45 @@ void main() {
       };
       expect(read, isNotEmpty);
       expect(craftbridgePropertiesKeys, containsAll(read));
+    });
+
+    test('takes the libraries by the one group a release is held to', () {
+      expect(script, contains('val craftbridgeGroup = "$craftbridgeGroup"'));
+      expect(craftbridgeGroup.allMatches(script), hasLength(1));
+      for (final plugin in ['dart_craft', 'effects_dart']) {
+        final build = File(
+          p.join(
+            coreRepository().path,
+            'packages',
+            plugin,
+            'android',
+            'build.gradle.kts',
+          ),
+        ).readAsStringSync();
+        expect(build, contains('("$craftbridgeGroup:'), reason: plugin);
+      }
+    });
+
+    test('finds a release\'s files by the pattern the file gives, through '
+        'their Gradle metadata, and looks for no other library there', () {
+      expect(script, contains('config.getProperty("$craftbridgePatternKey")'));
+      final released = script.substring(
+        script.indexOf('if (pattern == null) {'),
+      );
+      expect(
+        [for (final line in released.split('\n').take(10)) line.trim()]
+            .join('\n'),
+        'if (pattern == null) {\n'
+        'maven { url = uri(repository) }\n'
+        '} else {\n'
+        'ivy {\n'
+        'url = uri(repository)\n'
+        'patternLayout { artifact(pattern) }\n'
+        'metadataSources { gradleMetadata() }\n'
+        'content { includeGroup(craftbridgeGroup) }\n'
+        '}\n'
+        '}',
+      );
     });
 
     test('refuses a missing key in the words the android stage says', () {
@@ -115,6 +162,35 @@ void main() {
       );
       expect(text, contains('\nversion=0.1.0\n'));
       expect(text, contains('\nrepository=central\n'));
+      expect(text, isNot(contains('pattern')));
+    });
+
+    test('says how the files lie of a release that gives it, as the release '
+        'writes it', () {
+      expect(
+        craftbridgeProperties(
+          read(_onGitHub),
+          generator: 'craftbridge-properties',
+          modules: ['core'],
+        ),
+        contains(
+          '\nrepository=https://example.com/releases/download\n'
+          'pattern=$_pattern\n',
+        ),
+      );
+    });
+
+    test('gives for every pin each key a file is held to', () {
+      for (final text in [_pinned, _released, _onGitHub]) {
+        final lines = craftbridgeProperties(
+          read(text),
+          generator: 'craftbridge-properties',
+          modules: ['core'],
+        ).split('\n');
+        for (final key in craftbridgePropertiesKeys) {
+          expect(lines, contains(startsWith('$key=')), reason: '$key: $text');
+        }
+      }
     });
   });
 
@@ -180,15 +256,54 @@ void main() {
       );
     });
 
-    test('names the release by url and exact version after one', () {
-      final text = manifest(_released);
+    test('names the release by url and exact version after one, and its '
+        'products by the name the url gives the package', () {
+      final text = manifest(_released, modules: ['core', 'effects']);
       expect(
         text,
         contains(
-          '.package(url: "https://example.com/SwiftEffects", exact: "0.1.0")',
+          '.package(url: "https://example.com/craftbridge.git", exact: '
+          '"0.1.0")',
         ),
       );
+      for (final product in ['CraftBridge', 'CraftBridgeEffects']) {
+        expect(
+          text,
+          contains('.product(name: "$product", package: "craftbridge")'),
+        );
+      }
       expect(text, isNot(contains('CRAFTBRIDGE_PARENTS')));
+    });
+
+    test('names a package it takes by url as the Swift Package Manager '
+        'does', () {
+      for (final (url, name) in [
+        ('https://example.com/owner/craftbridge', 'craftbridge'),
+        ('https://example.com/owner/craftbridge.git', 'craftbridge'),
+        ('git@example.com:craftbridge.git', 'craftbridge'),
+        ('https://example.com/owner/', null),
+        ('https://example.com/owner/.git', null),
+      ]) {
+        expect(swiftPackageName(url), name, reason: url);
+      }
+    });
+
+    test('refuses a release whose url gives the package no name', () {
+      expect(
+        () =>
+            manifest(_released.replaceFirst('/craftbridge.git\n', '/owner/\n')),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            endsWith(
+              'parent.yaml: craftbridge/release/swift is '
+              'https://example.com/owner/, which ends in no name to take its '
+              'products by',
+            ),
+          ),
+        ),
+      );
     });
 
     test('keeps Swift 5 mode for the package that holds Pigeon\'s Swift', () {

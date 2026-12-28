@@ -4,12 +4,50 @@ The universal core of the Craft apps' Flutter plugins. It is the Dart side of [C
 
 An app depends on a plugin, such as `effects_dart`, and gets this package with it.
 
-**Status:** pre-release. Nothing is published yet.
+**Status:** pre-release. Nothing is on pub.dev yet: an app takes the packages from GitHub, as below.
+
+## Use it from GitHub
+
+An app takes both packages from the DartCraft repository. Its `pubspec.yaml` gets these lines, and no others:
+
+```yaml
+dependencies:
+  effects_dart:
+    git:
+      url: https://github.com/ChristopherLinnett/DartCraft
+      path: packages/effects_dart
+      ref: <commit>
+
+dependency_overrides:
+  dart_craft:
+    git:
+      url: https://github.com/ChristopherLinnett/DartCraft
+      path: packages/dart_craft
+      ref: <commit>
+```
+
+`<commit>` is the same in both places: the full id of a commit, such as the one `git ls-remote https://github.com/ChristopherLinnett/DartCraft refs/heads/main` prints, or the tag of a release. It is never a branch, which would move under the app. The second entry is there because `effects_dart` names `dart_craft` by its version alone, as a published package must, and pub would look for that version on pub.dev. The app needs Flutter 3.50 or later, git must be able to read the repository, and the app then sets what [`effects_dart`'s README](https://github.com/ChristopherLinnett/DartCraft/blob/main/packages/effects_dart/README.md) says an Android app and an iOS app must set.
+
+Whether the machine needs anything more depends on the `parent.yaml` of that commit:
+
+- **With a `release` block:** nothing. Gradle and the Swift Package Manager take CraftBridge's libraries from its release.
+- **Without one:** CraftBridge's libraries at the commit it pins, built once on the machine:
+
+```bash
+git clone https://github.com/ChristopherLinnett/DartCraft && cd DartCraft
+git checkout <commit>
+export CRAFTBRIDGE_PARENTS="$HOME/craftbridge-parents"
+flutter pub get --enforce-lockfile
+dart run craft_gate:doctor        # what the machine lacks, each with its fix
+dart run craft_gate:parent build  # the libraries, into $CRAFTBRIDGE_PARENTS
+```
+
+The variable must be set in every shell that starts Flutter, Gradle or Xcode for the app (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
 
 ## What an app must set
 
 `dart_craft` is a Flutter plugin for Android and iOS. An app that depends on a plugin built on it (`effects_dart`) sets
-only this, and nothing else: no repository, Podfile, SwiftPM switch or variable.
+only this, and nothing else: no repository, Podfile or SwiftPM switch.
 
 - In `android/app/build.gradle.kts`: `compileSdk = 37`, `minSdk = 29`, and in `defaultConfig`
   `ndk { abiFilters.clear(); abiFilters += listOf("arm64-v8a", "x86_64") }`, the ABIs the parent's native library is
@@ -20,10 +58,6 @@ only this, and nothing else: no repository, Podfile, SwiftPM switch or variable.
   `flutter run` and `flutter test` on an Apple-silicon simulator need nothing.
 - The simulator does not run on an Intel Mac. Swift Package Manager is Flutter 3.50's default, and the iOS side has no
   podspec: an app that turns it off is refused.
-
-Before the parent has a release, the plugin finds the Kotlin and Swift libraries of the pinned CraftBridge commit in a
-folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts Gradle and
-Xcode (an IDE sees it only when started from such a shell); a build without it is refused with these words.
 
 ## Using it
 
@@ -136,6 +170,7 @@ view of native memory, freed when the collector takes them: there is no call tha
 would be safe. `FrameData` says what that costs, in figures measured on two phones (33 MB for a frame of 2160 by 3840
 for as long as it is held, and after that until the collector next runs, which an idle app waits for), and how an app
 bounds it. An image is read back (`toByteData`) only after it has been drawn once.
+
 ### The preview
 
 A preview is data: a texture id, sizes and listenables. The app builds its own widget from them, with Flutter's own
@@ -312,7 +347,8 @@ void main() {
 
 The library depends on no test framework, so an app that depends on this package resolves none for it: a test hands the
 host the setter of its own binding's messenger. Install one host for each test, in `setUp` and before the test starts an
-engine. An app that depends on a plugin alone names `dart_craft` among its `dev_dependencies` to import the library.
+engine. An app that depends on a plugin alone names `dart_craft` among its `dev_dependencies` to import the library, as
+`dart_craft: any` where it takes the packages from GitHub, whose lines say which one that is.
 
 ## Working on it
 

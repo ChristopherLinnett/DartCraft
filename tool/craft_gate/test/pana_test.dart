@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:craft_gate/craft_gate.dart';
 import 'package:test/test.dart';
 
+import 'loopback_server.dart';
 import 'recording_shell.dart';
 import 'test_tree.dart';
 
@@ -735,52 +735,20 @@ Nothing runs it.
   });
 }
 
-/// A stand-in of pub.dev: a server on the loopback address that answers pub's
-/// listing of a package's versions for the packages it is told it holds. It
-/// ends itself after a minute whatever a test did, since it is the test's own
-/// and nothing else may end it.
+/// A stand-in of pub.dev: a server that answers pub's listing of a package's
+/// versions for the packages it is told it holds.
 final class _Hosted {
-  _Hosted._(this._server) {
-    _guard = Timer(const Duration(minutes: 1), stop);
-    _server.listen((request) async {
-      asked.add(request.uri.path);
-      final package = request.uri.pathSegments.last;
-      final response = request.response;
-      if (answers != HttpStatus.ok) {
-        response.statusCode = answers;
-      } else if (bytes case final raw?) {
-        response.add(raw);
-      } else if (body case final text?) {
-        response.write(text);
-      } else if (_held[package] case final versions?) {
-        response.write(
-          jsonEncode({
-            'name': package,
-            'versions': [
-              for (final version in versions)
-                {
-                  'version': version,
-                  if (version == retracted) 'retracted': true,
-                },
-            ],
-          }),
-        );
-      } else {
-        response.statusCode = HttpStatus.notFound;
-      }
-      await response.close();
-    });
+  static Future<_Hosted> start() async {
+    final hosted = _Hosted();
+    hosted._server = await LoopbackServer.start(hosted._answer);
+    return hosted;
   }
 
-  static Future<_Hosted> start() async =>
-      _Hosted._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
-
-  final HttpServer _server;
-  late final Timer _guard;
+  late final LoopbackServer _server;
   final Map<String, List<String>> _held = {};
 
   /// The paths it was asked for, in order.
-  final asked = <String>[];
+  List<String> get asked => _server.asked;
 
   /// The status it answers with, instead of a listing.
   int answers = HttpStatus.ok;
@@ -795,15 +763,36 @@ final class _Hosted {
   String? retracted;
 
   /// The address pub is told to take packages from.
-  String get url => 'http://${_server.address.host}:${_server.port}';
+  String get url => _server.url;
+
+  void _answer(HttpRequest request) {
+    final package = request.uri.pathSegments.last;
+    final response = request.response;
+    if (answers != HttpStatus.ok) {
+      response.statusCode = answers;
+    } else if (bytes case final raw?) {
+      response.add(raw);
+    } else if (body case final text?) {
+      response.write(text);
+    } else if (_held[package] case final versions?) {
+      response.write(
+        jsonEncode({
+          'name': package,
+          'versions': [
+            for (final version in versions)
+              {'version': version, if (version == retracted) 'retracted': true},
+          ],
+        }),
+      );
+    } else {
+      response.statusCode = HttpStatus.notFound;
+    }
+  }
 
   /// Makes it hold [package] at [versions].
   void holds(String package, List<String> versions) =>
       _held[package] = versions;
 
   /// Ends it.
-  Future<void> stop() async {
-    _guard.cancel();
-    await _server.close(force: true);
-  }
+  Future<void> stop() => _server.stop();
 }

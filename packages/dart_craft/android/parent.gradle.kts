@@ -6,6 +6,7 @@ import java.util.Properties
 val pinFile = file("generated/craftbridge.properties")
 val config = Properties().apply { pinFile.reader().use { load(it) } }
 val repository = config.getProperty("repository", "")
+val craftbridgeGroup = "io.github.christopherlinnett.craftbridge"
 
 // What the file must give. One written before this script came to read a key does not give it, and a key read as
 // nothing is a place nobody chose: the build is refused by name, with the command that writes the file again.
@@ -32,7 +33,24 @@ if (repository.isEmpty()) {
     // The app resolves a plugin's transitive dependencies with its own repositories, not the plugin's.
     rootProject.allprojects { repositories { maven { url = uri(maven) } } }
 } else if (repository != "central") {
-    rootProject.allprojects { repositories { maven { url = uri(repository) } } }
+    // A release on GitHub keeps its files side by side, in no Maven layout, so the file says by a pattern how each is
+    // found there. Only an ivy repository takes a pattern; the artifacts are the same, read through the Gradle module
+    // metadata beside them alone, and no other library is looked for there.
+    val pattern: String? = config.getProperty("pattern")
+    rootProject.allprojects {
+        repositories {
+            if (pattern == null) {
+                maven { url = uri(repository) }
+            } else {
+                ivy {
+                    url = uri(repository)
+                    patternLayout { artifact(pattern) }
+                    metadataSources { gradleMetadata() }
+                    content { includeGroup(craftbridgeGroup) }
+                }
+            }
+        }
+    }
 }
 
 // Every CraftBridge module at the one version, strictly: two plugins of one app that pin different versions fail
@@ -42,7 +60,7 @@ val craftbridgeVersion = need("version")
 dependencies {
     constraints {
         for (module in need("modules").split(",")) {
-            add("api", "io.github.christopherlinnett.craftbridge:$module") { version { strictly(craftbridgeVersion) } }
+            add("api", "$craftbridgeGroup:$module") { version { strictly(craftbridgeVersion) } }
         }
     }
 }

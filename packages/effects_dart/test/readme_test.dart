@@ -201,13 +201,15 @@ void main() {
     expect(firstLineNotIn(<String>['}', '}', '}'], file), '}');
   });
 
-  test('every code block of the README is held by a test of this file, or '
-      'is a command line', () {
+  test('every code block of the README is held by a test of this file or, for '
+      'the way from GitHub, of the gate\'s, or is a command line', () {
     expect(
       <(String, String)>[
         for (final block in readmeBlocks()) (block.heading, block.language),
       ],
       <(String, String)>[
+        ('Use it from GitHub', 'yaml'),
+        ('Use it from GitHub', 'bash'),
         (androidSetup, 'kotlin'),
         (iosSetup, 'text'),
         (iosSetup, 'text'),
