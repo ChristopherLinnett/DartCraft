@@ -1,5 +1,6 @@
 package io.github.christopherlinnett.dartcraft
 
+import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,9 @@ internal class Preview(
 
         /** The same picture, asked by nobody: what a new size and a surface handed back draw. */
         fun again() = Ask(token, source, seconds)
+
+        /** Whether nobody asked for this, as [again] makes it: no call waits for its answer, and it is no play's frame. */
+        val isRedraw get() = answer == null && play == null
     }
 
     private class Play(
@@ -453,7 +457,11 @@ internal class Preview(
             synchronized(state) {
                 if (surfaceGone || ended || ask.play?.over == true) null else generation.get() to asked
             } ?: return skipped()
-        val request = requests.previewParams(ask.source, ask.seconds, fitting.width, fitting.height)
+        // What was asked for is refused as busy at once where its feed is, and whoever asked may ask again. Nobody would
+        // ask again for a picture that is only drawn again, so its request waits out a long job, before any lock is
+        // taken, and the picture is back once the job has ended.
+        val turn = if (ask.isRedraw) PreviewTurn.IN_ORDER else feed.turn
+        val request = requests.previewParams(ask.source, ask.seconds, fitting.width, fitting.height, turn)
         if (request.contentWidth <= 0 || request.contentHeight <= 0) {
             val words = "the plugin answered a preview's content as ${request.contentWidth} x ${request.contentHeight} pixels"
             throw FlutterError("internal", words, mapOf("detail" to words))
@@ -555,7 +563,7 @@ internal class Preview(
                 playing != null &&
                     drawn.presentedMicros - ask.chosenAtMicros > maxOf(playing.clock.periodMicros, playing.vsyncPeriodMicros.toDouble())
             counts.drew(drawn.presentedMicros, drawn.renderMillis, late)
-        } else if (ask.answer != null || ask.play != null) {
+        } else if (!ask.isRedraw) {
             // The present rendered the frame onto a surface that showed nothing of it: it waits with the frames that
             // did not arrive. What nobody asked for, a redraw, is not counted, as [replace] leaves it uncounted too.
             counts.replaced()
@@ -608,7 +616,7 @@ internal class Preview(
             if (ongoing && failure !is SurfaceLost && !ended && !engineGone && !surfaceGone) told(error, ask)
             end(it, "a frame of it could not be drawn: ${error.message}", error)
         }
-        if (ask.answer == null && ask.play == null) {
+        if (ask.isRedraw) {
             // Drawn again only when the surface changes again, never at once: an engine that keeps refusing would
             // otherwise be asked for the same picture as fast as it can refuse.
             redrawFailedAt = seen
@@ -659,7 +667,7 @@ internal class Preview(
 
     /** [ask] was overtaken before it was drawn. What nobody asked, a redraw, is not counted. */
     private fun replace(ask: Ask) {
-        if (ask.answer != null || ask.play != null) {
+        if (!ask.isRedraw) {
             counts.replaced()
             statsChanged(ask)
         }

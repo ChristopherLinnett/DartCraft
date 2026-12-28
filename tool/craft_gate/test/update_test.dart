@@ -547,6 +547,8 @@ final class _World {
       ..write(_facade, '{"facade": "$label"}\n')
       ..write(_surface, '{"surface": "$label"}\n')
       ..write(builtParentCorpus, 'corpus = "$label"\n')
+      ..write(builtParentCorpusRules, 'rules = "$label"\n')
+      ..write(builtParentCorpusFigures, '{"figures": "$label"}\n')
       ..write('$builtParentCorpusFixtures/a.json', 'a\n')
       ..commit();
     return _commitOf(craftbridge.root);

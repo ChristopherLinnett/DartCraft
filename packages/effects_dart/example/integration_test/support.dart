@@ -150,19 +150,18 @@ bool standsUntouched(File file, List<int> bytes) {
 /// an export holds the same way. Which of its two endings an ask meets is no moment a report
 /// before the ask could tell: the export answers done, or cancelled, and [endedDone] says which
 /// it was, from the end the test was given and never from a report. What the output then holds is
-/// the contract the docs of EffectsEngine.export say: none of what the export wrote, or its whole
-/// finished file — never part of one, and never a second file beside it.
+/// the contract the docs of EffectsEngine.export say: none of what a cancelled export wrote, and
+/// the whole finished file of one that ended done, with no second file beside it.
 ///
-/// How an output is told differs by the format a test exports to:
+/// How a finished output is told differs by the format a test exports to:
 ///
 /// - a PNG sequence, for which [pngFrames] gives the count, is told by its frames and its last
 ///   one: a finished sequence holds [pngFrames] frames beside the name the export was given, with
-///   the file of frame [pngFrames] among them; a sequence of fewer frames is part of one, and is
-///   named as such here.
+///   the file of frame [pngFrames] among them.
 /// - a movie is told by the engine itself: with [movie] — an [EffectsEngine] that sees the folder
-///   and the figures of the whole file, given as `width`, `height` and `frames` — every file
-///   standing at the output is read back by expectFinishedMovie, so a part of a movie, or another
-///   file at that name, fails by name.
+///   and the figures of the whole file, given as `width`, `height` and `frames` — the file at the
+///   output is read back by expectFinishedMovie, so a part of a movie, or another file at that
+///   name, fails by name.
 ///
 /// Where a file stood at the output before the export, [stood] is what it held: an export that
 /// ended before it began to write over that file leaves it as it was, with nothing beside it.
@@ -189,46 +188,34 @@ Future<void> expectEndedExport({
     );
     return;
   }
-  if (pngFrames case final int frames) {
-    final String base = name.substring(0, name.length - '.png'.length);
-    final String lastFrame = '${base}_${frames.toString().padLeft(5, '0')}.png';
-    final List<String> written = filesStarting(out, '${base}_');
-    if (!endedDone && written.isEmpty) {
-      // The wind-down removed what had been written; nothing was there to remove as well.
-      return;
-    }
+  // What is shared by every name an export may write: a sequence's frames are named after it.
+  final String base = name.substring(0, name.lastIndexOf('.'));
+  final List<String> written = filesStarting(out, base);
+  if (!endedDone) {
     expect(
       written,
-      hasLength(frames),
-      reason:
-          'an export asked to end leaves no file, or the finished one, and '
-          'never part of one: ${written.length} of $frames frames stand here',
-    );
-    expect(
-      written,
-      contains(lastFrame),
-      reason: 'the whole sequence holds its last frame, $lastFrame',
+      isEmpty,
+      reason: 'a cancelled export leaves none of what it wrote',
     );
     return;
   }
-  final List<String> written = filesStarting(out, name);
-  if (endedDone) {
+  if (pngFrames case final int frames) {
     expect(
       written,
-      <String>[name],
-      reason: 'an export that ends done holds its finished file at the output',
+      hasLength(frames),
+      reason: 'a sequence that ends done holds every frame',
     );
-  } else {
     expect(
-      written.length <= 1 && (written.isEmpty || written.single == name),
-      isTrue,
-      reason:
-          'the movie an export asked to end left stands there whole, by the '
-          'contract, or the output holds no file of it at all — never a part '
-          'of one, and never a second file',
+      written,
+      contains('${base}_${frames.toString().padLeft(5, '0')}.png'),
+      reason: 'the whole sequence holds its last frame',
     );
+    return;
   }
-  if (movie != null && written.isNotEmpty) {
+  expect(written, <String>[
+    name,
+  ], reason: 'an export that ends done holds its finished file at the output');
+  if (movie != null) {
     await expectFinishedMovie(
       movie.engine,
       path: '${out.path}/$name',

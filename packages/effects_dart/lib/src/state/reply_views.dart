@@ -20,13 +20,8 @@ extension type const ReplyNumber(ReplyValue reply) {
 /// An object of a reply: what every generated view of one is.
 ///
 /// Its fields are read through the getters of its own view. Neither it nor a list of such objects
-/// hands the value itself out, so the one way to read a field by a name written by hand is
-/// [undescribed], and a test refuses it for a field the surface describes.
+/// hands the value itself out, so no field of one is read by a name written by hand.
 extension type const ReplyObject(ReplyValue _reply) {
-  /// The field [key], which the surface does not describe, or `null` when the object does not hold
-  /// it.
-  ReplyValue? undescribed(String key) => _reply.optional(key);
-
   /// The object as JSON, frozen so that the state that holds it cannot change.
   Object? get json => _reply.json;
 }

@@ -67,10 +67,9 @@ interface GpuSlot {
  * letting the one before go, when the window is a new one, as the producer makes on a new size and when the platform
  * takes the surface, or when the engine answers that the slot holds its surface no more, as after its GPU went.
  *
- * Every call of the feed is asked on [TURN], so while the engine runs a long job it is refused at once with
+ * Every call of the feed is asked on [turn], so while the engine runs a long job it is refused at once with
  * `BusyException`, which is the answer of the draw or the attach that asked, and nothing of the feed waits for the
- * engine by a clock of its own. A frame's request is no call of the feed's: it is asked before the draw, of the
- * plugin's [PreviewRequests], and takes whatever turn the engine gives it.
+ * engine by a clock of its own.
  *
  * A refusal is the engine's answer, passed on as it is, and the draw tries nothing more. A refusal of the surface or
  * the device, a [GpuException] of the attach or the present, which carries the parent's reason, or the attach's
@@ -84,6 +83,12 @@ internal class GpuFeed(
     private val trace: PreviewTrace,
 ) : PreviewFeed {
     override val kind = PreviewFeedMessage.GPU
+
+    /**
+     * A call of the feed made while the engine runs a long job is answered at once, as busy, where one made in order
+     * would wait out the job, with the feed's lock held.
+     */
+    override val turn = PreviewTurn.UNLESS_BUSY
 
     /** A coroutine's lock, because what it guards are the engine's own suspending calls. */
     private val lock = Mutex()
@@ -124,7 +129,7 @@ internal class GpuFeed(
     ): Presented? {
         val window = surface.window()
         val slot =
-            attached?.takeIf { it.window === window && it.slot.holds(TURN) }?.slot ?: run {
+            attached?.takeIf { it.window === window && it.slot.holds(turn) }?.slot ?: run {
                 letGo()
                 try {
                     attach(window)
@@ -135,13 +140,13 @@ internal class GpuFeed(
                 }
             }
         return try {
-            slot.present(params, TURN)
+            slot.present(params, turn)
         } catch (refused: GpuException) {
             surfaceRefused(refused, current)
         }
     }
 
-    private suspend fun attach(window: PreviewWindow): GpuSlot = engine.attach(window, TURN).also { attached = Attached(window, it) }
+    private suspend fun attach(window: PreviewWindow): GpuSlot = engine.attach(window, turn).also { attached = Attached(window, it) }
 
     /**
      * The engine refused the surface or its device with [refusal]: the surface is lost with it, unless the surface
@@ -188,11 +193,6 @@ internal class GpuFeed(
     )
 
     private companion object {
-        /**
-         * The turn every call of the feed takes: a call of the feed made while the engine runs a long job is answered
-         * at once, as busy, where one made in order would wait out the job.
-         */
-        val TURN = PreviewTurn.UNLESS_BUSY
         const val MICROS_IN_A_MILLI = 1000.0
     }
 }

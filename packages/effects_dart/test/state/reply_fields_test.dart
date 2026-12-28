@@ -906,40 +906,30 @@ void main() {
       }
     });
 
-    test('stands when a keyframe\'s warning is of any shape, the reader told '
-        'what came when it is not the words the engine answers it with', () {
-      // The warning is the engine's advice about what it did, not the read's own
-      // answer: none of its shapes turns the reply into a refusal. The engine's
-      // words when it gives words; JSON's null says nothing, as the absent key
-      // does; a shape this package does not read is told in this package's own
-      // words, with the value as it came, so nothing is dropped and the read
-      // holds what the engine did as it ever did.
-      final PropertyState recordedOne = parse(read, line);
-      expect(recordedOne.keys.first.warning, isNull);
-      for (final (Object? given, String? told) in <(Object?, String?)>[
-        ('out of range, kept', 'out of range, kept'),
-        (null, null),
-        (90, 'The engine gave a warning this package does not read: 90'),
-        (
-          <String, Object?>{'where': -1},
-          'The engine gave a warning this package does not read: {"where":-1}',
-        ),
-      ]) {
-        final PropertyState parsedOne = parse(
-          read,
-          withField(line, <Object>['keys', 0, 'warning'], given),
-        );
-        expect(parsedOne.keys.first.warning, told, reason: '$given');
-        // What the engine did stands beside the advice, read as it ever was.
-        expect(parsedOne.uid, recordedOne.uid);
-        expect(parsedOne.keys.length, recordedOne.keys.length);
-        expect(parsedOne.keys.first.value, recordedOne.keys.first.value);
+    test(
+      'holds a keyframe\'s warning in the engine\'s words, none where the '
+      'engine gives none, and is refused by its name where it is no words',
+      () {
+        const List<Object> warning = <Object>['keys', 0, 'warning'];
+        expect(parse(read, line).keys.first.warning, isNull);
         expect(
-          parsedOne.keys.first.layerTime,
-          recordedOne.keys.first.layerTime,
+          parse(
+            read,
+            withField(line, warning, 'out of range, kept'),
+          ).keys.first.warning,
+          'out of range, kept',
         );
-      }
-    });
+        expect(
+          () => parse(read, withField(line, warning, 90)),
+          throwsA(
+            internalError(
+              '`${read.tool}`: the engine replied with a number for '
+              '`keys[0].warning` where text was expected',
+            ),
+          ),
+        );
+      },
+    );
 
     test('reads every field by its name', () {
       expectReadByName(read, line, <List<Object>, String>{

@@ -16,12 +16,22 @@ import '../support/pin_scratch.dart';
 String at(String folder, String part) =>
     p.joinAll([folder, ...part.split('/')]);
 
+/// Each file of the corpus that is a part of a built parent, with the words a refusal calls it and the
+/// name it is put by.
+const List<(String, String, String)> parts = <(String, String, String)>[
+  (builtParentCorpus, 'conformance corpus', corpusFile),
+  (builtParentCorpusRules, 'file of the corpus\'s rules', rulesFile),
+  (builtParentCorpusFigures, 'file of the corpus\'s figures', figuresFile),
+];
+
 /// A repository holding a pin, a folder of built parents with a built parent of the pin in it —
-/// corpus, fixtures, and a file beside them that is none of the corpus — and a package with the
+/// [parts], fixtures, and a file beside them that is none of the corpus — and a package with the
 /// example's corpus folder. Nothing of it is a clone of the parent: reading the corpus runs no git.
 final class Scratch extends PinScratch {
   Scratch() : super('0' * 40, 'corpus-tool-') {
-    write(builtParentCorpus, 'corpus v1');
+    for (final (String part, String words, _) in parts) {
+      write(part, '$words v1');
+    }
     write('$builtParentCorpusFixtures/a.png', 'a');
     write('$builtParentCorpusFixtures/b.json', 'b');
     write('README.md', 'not the corpus');
@@ -58,13 +68,22 @@ final class Scratch extends PinScratch {
       putCorpus(repository: root, package: package, environment: environment);
 
   String refusal() => pinRefusalOf(put);
+
+  /// Holds what is put to be each of [parts] as this built parent first held it, with a stamp.
+  void expectFirstPut() {
+    for (final (_, String words, String file) in parts) {
+      expect(File(asset(file)).readAsStringSync(), '$words v1');
+    }
+    expect(File(asset(corpusStamp)).existsSync(), isTrue);
+  }
 }
 
 void main() {
   test('copies the corpus and each fixture of the built parent, with the stamp '
       'of the parent they were made for, and nothing else of that parent', () {
-    final Scratch scratch = Scratch()..put();
-    expect(File(scratch.asset(corpusFile)).readAsStringSync(), 'corpus v1');
+    final Scratch scratch = Scratch()
+      ..put()
+      ..expectFirstPut();
     expect(File(scratch.asset('fixtures/a.png')).readAsStringSync(), 'a');
     expect(File(scratch.asset('fixtures/b.json')).readAsStringSync(), 'b');
     expect(
@@ -79,7 +98,7 @@ void main() {
           .whereType<File>()
           .map((File file) => p.relative(file.path, from: scratch.asset(''))),
       unorderedEquals(<String>[
-        corpusFile,
+        for (final (_, _, String file) in parts) file,
         corpusStamp,
         'fixtures/.gitignore',
         'fixtures/a.png',
@@ -113,20 +132,22 @@ void main() {
     expect(File(scratch.asset('fixtures/b.json')).readAsBytesSync(), bytes);
   });
 
-  test('refuses a built parent that holds no corpus, in the words of the part '
-      'and with the command that adds it, and leaves what stands there', () {
-    final Scratch scratch = Scratch()..put();
-    scratch.removeFolder(p.url.split(builtParentCorpus).first);
-    expect(
-      scratch.refusal(),
-      'the built parent in ${scratch.built.path} holds no conformance corpus '
-      '($builtParentCorpus): it was built before the command made one, and '
-      'the command adds it to a parent built before: '
-      '$parentBuildCommand ${scratch.commit}',
-    );
-    expect(File(scratch.asset(corpusFile)).readAsStringSync(), 'corpus v1');
-    expect(File(scratch.asset(corpusStamp)).existsSync(), isTrue);
-  });
+  for (final (String part, String words, _) in parts) {
+    test('refuses a built parent that holds no $words, in the words of the '
+        'part and with the command that adds it, and leaves what stands '
+        'there', () {
+      final Scratch scratch = Scratch()..put();
+      scratch.removeFile(part);
+      expect(
+        scratch.refusal(),
+        'the built parent in ${scratch.built.path} holds no $words '
+        '($part): it was built before the command made one, and '
+        'the command adds it to a parent built before: '
+        '$parentBuildCommand ${scratch.commit}',
+      );
+      scratch.expectFirstPut();
+    });
+  }
 
   test('refuses a folder of built parents that holds no built parent of the '
       'pin, with the command that builds it, and an environment that names '
@@ -174,25 +195,25 @@ void main() {
         '$odd is no file in the built parent ${scratch.built.path}: the '
         'fixtures of the corpus are the files of one folder',
       );
-      expect(File(scratch.asset(corpusFile)).readAsStringSync(), 'corpus v1');
-      expect(File(scratch.asset(corpusStamp)).existsSync(), isTrue);
+      scratch.expectFirstPut();
     });
   }
 
-  test('refuses a link standing where the corpus file belongs, which is no '
-      'file of its own to put either, and leaves what stands there', () {
-    final Scratch scratch = Scratch()..put();
-    final String corpus = at(scratch.built.path, builtParentCorpus);
-    scratch.removeFile(builtParentCorpus);
-    Link(corpus).createSync('fixtures/a.png');
-    expect(
-      scratch.refusal(),
-      '$corpus is no file in the built parent ${scratch.built.path}: the '
-      'corpus is the one file its part is named by, as it stands there',
-    );
-    expect(File(scratch.asset(corpusFile)).readAsStringSync(), 'corpus v1');
-    expect(File(scratch.asset(corpusStamp)).existsSync(), isTrue);
-  });
+  for (final (String part, String words, _) in parts) {
+    test('refuses a link standing where the $words belongs, which is no file '
+        'of its own to put either, and leaves what stands there', () {
+      final Scratch scratch = Scratch()..put();
+      final String odd = at(scratch.built.path, part);
+      scratch.removeFile(part);
+      Link(odd).createSync(at(scratch.built.path, 'README.md'));
+      expect(
+        scratch.refusal(),
+        '$odd is no file in the built parent ${scratch.built.path}: a part of '
+        'the corpus is the one file it is named by, as it stands there',
+      );
+      scratch.expectFirstPut();
+    });
+  }
 
   test('refuses a link standing where the fixtures folder belongs, which is '
       'no folder of its own to read either, and leaves what stands there', () {
@@ -205,8 +226,7 @@ void main() {
       '$fixtures is no folder in the built parent ${scratch.built.path}: the '
       'fixtures of the corpus are the files of one folder',
     );
-    expect(File(scratch.asset(corpusFile)).readAsStringSync(), 'corpus v1');
-    expect(File(scratch.asset(corpusStamp)).existsSync(), isTrue);
+    scratch.expectFirstPut();
   });
 
   test('a corpus with no fixtures is put with none', () {

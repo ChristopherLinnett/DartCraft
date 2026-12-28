@@ -3,6 +3,7 @@ package io.github.christopherlinnett.dartcraft.dart_craft_example
 import io.github.christopherlinnett.craftbridge.core.Engine
 import io.github.christopherlinnett.craftbridge.ffi.core.NativeReply
 import io.github.christopherlinnett.craftbridge.ffi.core.NoHandle
+import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import io.github.christopherlinnett.dartcraft.asBridgeEngine
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -17,17 +18,19 @@ class ParentEngineTest {
         val asked = CopyOnWriteArrayList<String>()
         val boundary =
             object : BoundaryEngine(NoHandle) {
-                override suspend fun request(
+                override suspend fun requestWithTurn(
                     method: String,
                     params: String,
+                    turn: PreviewTurn,
                 ): String {
                     asked.add("request")
                     return "{}"
                 }
 
-                override suspend fun requestToNative(
+                override suspend fun requestToNativeWithTurn(
                     method: String,
                     params: String,
+                    turn: PreviewTurn,
                     into: NativeReply,
                 ) {
                     asked.add("requestToNative")

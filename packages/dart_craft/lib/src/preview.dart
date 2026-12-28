@@ -364,8 +364,9 @@ final class PreviewController {
   ///
   /// Throws a [CraftException] when the preview cannot be made: an [UnsupportedException] for an engine whose
   /// plugin offers no preview, an [InvalidParamsException] for a size over [maxPreviewSide] a side or
-  /// [maxPreviewPixels] in all, and an [InternalErrorException] whose message begins `not-started` for an engine
-  /// that has ended.
+  /// [maxPreviewPixels] in all, an [InternalErrorException] whose message begins `not-started` for an engine
+  /// that has ended, and, on Android, a [BusyException] for an engine with a GPU that runs a long job, such as an
+  /// export: the app asks again once the job has ended.
   static Future<PreviewController> create(
     CraftEngine engine, {
     required Size pixelSize,
@@ -406,7 +407,10 @@ final class PreviewController {
   ///
   /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when
   /// the feed could not draw: a [GpuException] where the GPU refused the frame, whose [GpuException.reason] says what
-  /// to do next.
+  /// to do next. On Android's `gpu` feed a frame does not wait for a long job the engine runs, such as an export: it is
+  /// refused with a [BusyException], and the texture keeps the picture before it until the app asks again. One asked
+  /// while the preview waits to draw its picture again, at a new size or on the app's return, waits behind that for the
+  /// job, as every other frame does.
   Future<PreviewShown?> show(
     PreviewSource source, {
     required double seconds,
@@ -429,10 +433,10 @@ final class PreviewController {
   /// never shows would otherwise leave this waiting for ever. Such a frame is told to nobody, and `handle.shown` keeps
   /// the picture before it: what the texture shows, `handle.status` and [PreviewStats.drawn] say. That clock is
   /// `handle.playback` until the play ends, as [PreviewHandle.playback] says when that is, and never resumes by itself.
-  /// Where the engine refused a frame of it, that refusal is told as the status's error ([PreviewStatus.error]), which a
-  /// listener of the status hears however soon a newer frame clears it. [reportShown] false stops pushing `handle.shown`
-  /// during the play. Rates of 0.5 and 2, [until] and [loop] have been measured on the iPhone only, and a negative rate
-  /// on neither phone.
+  /// Where the engine refused a frame of it, as during a long job (see [show]), that refusal is told as the status's
+  /// error ([PreviewStatus.error]), which a listener of the status hears however soon a newer frame clears it.
+  /// [reportShown] false stops pushing `handle.shown` during the play. Rates of 0.5 and 2, [until] and [loop] have been
+  /// measured on the iPhone only, and a negative rate on neither phone.
   ///
   /// Its future fails with an [InvalidParamsException] for a [framesPerSecond] that is not above zero, a number that is
   /// not finite, and a [from], [until] or [rate] that reaches a frame, or a speed, beyond what the native clocks hold,

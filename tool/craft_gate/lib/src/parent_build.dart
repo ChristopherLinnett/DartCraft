@@ -145,7 +145,8 @@ String _partIn(Directory folder, String part) =>
 /// `tools/birthday-card.sh`, the engine's command line by `tools/oracle.sh`,
 /// the host command line of the SDKs' answers by `tools/answers.sh`, and the
 /// conformance corpus copied from the checkout with the folder of its fixtures
-/// beside it, byte for byte ([builtParentMadeParts]). A commit whose
+/// and the two files its runners read beside it, byte for byte
+/// ([builtParentMadeParts]). A commit whose
 /// checkout lacks one of the scripts, or holds no corpus, is refused before
 /// anything is built, naming the script or the file. A parent that stands
 /// without one of them, built before the command made it, is not left so: the
@@ -1002,11 +1003,8 @@ final class _Build {
       );
       for (final part in parts) {
         if (moved != null) break;
-        final stands = builtParentMadeParts
-            .firstWhere((made) => made.part == part)
-            .what;
         moved = await _tool(
-          'the copy of the $stands',
+          'the copy of the ${builtParentPartName(part)}',
           'rsync',
           [
             '-a',
@@ -1054,8 +1052,8 @@ final class _Build {
   }
 
   /// Whether [checkout] holds what every part of a built parent beside its
-  /// libraries is made from: the three scripts that run, and the conformance
-  /// corpus that is copied. The refusal said when one is missing: a commit
+  /// libraries is made from: the three scripts that run, and each file of
+  /// [_copiedParts]. The refusal said when one is missing: a commit
   /// that cannot make a part is no commit to build from, and it is found
   /// before anything is built.
   bool _madePartsPresent(Directory checkout) {
@@ -1069,17 +1067,16 @@ final class _Build {
         return false;
       }
     }
-    if (!File(p.join(checkout.path, builtParentCorpus)).existsSync()) {
-      final what = builtParentMadeParts
-          .firstWhere((made) => made.part == builtParentCorpus)
-          .what;
-      say(
-        'parent: the checkout at $commit has no $what: '
-        '$builtParentCorpus is not in ${checkout.path}; a built parent holds '
-        'the corpus of the parent it is built from: name a commit that has '
-        'it.',
-      );
-      return false;
+    for (final (:part, beside: _) in _copiedParts) {
+      if (!File(_partIn(checkout, part)).existsSync()) {
+        say(
+          'parent: the checkout at $commit has no '
+          '${builtParentPartName(part)}: $part is not in ${checkout.path}; a '
+          'built parent holds the one of the parent it is built from: name a '
+          'commit that has it.',
+        );
+        return false;
+      }
     }
     return true;
   }
@@ -1087,10 +1084,9 @@ final class _Build {
   /// Makes [parts] of a built parent in [into], laid out as a built parent is:
   /// the Birthday Card by the parent's own `tools/birthday-card.sh`, each
   /// program of [_programParts] by the script that builds it
-  /// ([_makeProgram]), and the conformance corpus by a copy of its file with
-  /// the folder of its fixtures beside it, byte for byte as the checkout holds
-  /// them. Answers nothing when each stands, or the words that say how one did
-  /// not.
+  /// ([_makeProgram]), and each of [_copiedParts] by a copy of its file with
+  /// what goes beside it, byte for byte as the checkout holds them. Answers
+  /// nothing when each stands, or the words that say how one did not.
   Future<String?> _makeParts(
     Directory checkout,
     Directory into,
@@ -1117,23 +1113,24 @@ final class _Build {
       final failure = await _makeProgram(checkout, into, script, part);
       if (failure != null) return failure;
     }
-    if (parts.contains(builtParentCorpus)) {
-      final corpus = File(_partIn(into, builtParentCorpus));
+    for (final (:part, :beside) in _copiedParts) {
+      if (!parts.contains(part)) continue;
+      final what = builtParentPartName(part);
       // The step makes the folder it copies into, as the step that copies a
       // program does: which folders a copy makes on the way to the place it
       // is told is the copy's own business, and one that makes none must
       // find its destination standing.
-      corpus.parent.createSync(recursive: true);
+      final folder = File(_partIn(into, part)).parent
+        ..createSync(recursive: true);
       final copied = await _tool(
-        'the copy of the conformance corpus',
+        'the copy of the $what',
         'rsync',
         [
           '-a',
-          p.join(checkout.path, builtParentCorpus),
-          p.join(checkout.path, builtParentCorpusFixtures),
-          '${corpus.parent.path}${p.separator}',
+          for (final each in [part, ...beside]) _partIn(checkout, each),
+          '${folder.path}${p.separator}',
         ],
-        saying: 'copying the conformance corpus into ${corpus.parent.path}',
+        saying: 'copying the $what into ${folder.path}',
         directory: checkout,
       );
       if (copied != null) return copied;
@@ -1169,12 +1166,9 @@ final class _Build {
       return 'tools/$script built ${p.basename(program.path)}, '
           'where a built parent holds ${p.basename(target.path)}';
     }
-    final what = builtParentMadeParts
-        .firstWhere((made) => made.part == part)
-        .what;
     target.parent.createSync(recursive: true);
     return _tool(
-      'the copy of the $what',
+      'the copy of the ${builtParentPartName(part)}',
       'rsync',
       ['-a', program.path, '${target.parent.path}${p.separator}'],
       saying: 'copying ${program.path} into ${target.parent.path}',
@@ -1563,6 +1557,14 @@ const _birthdayCardScript = 'birthday-card.sh';
 const _programParts = [
   (script: 'oracle.sh', part: builtParentCommandLine),
   (script: 'answers.sh', part: builtParentAnswers),
+];
+
+/// The parts of [builtParentMadeParts] that are copies of the checkout's own
+/// files, at the same path in both, each with what is copied beside it.
+const _copiedParts = [
+  (part: builtParentCorpus, beside: [builtParentCorpusFixtures]),
+  (part: builtParentCorpusRules, beside: <String>[]),
+  (part: builtParentCorpusFigures, beside: <String>[]),
 ];
 
 /// The scripts a checkout must hold to make [builtParentMadeParts].

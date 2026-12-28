@@ -229,14 +229,13 @@ Future<void> start() async {
   final bool away = foreground.away;
   final List<String> files = writtenFiles();
   WidgetsBinding.instance.removeObserver(foreground);
-  // The output holds none of the export, or its whole finished sequence, whichever ending
-  // the ask met: what ends with what is told once in the docs of EffectsEngine.export.
+  // The output holds the whole sequence of an export that finished, and none of one that was
+  // cancelled, whichever ending the ask met: the docs of EffectsEngine.export tell it once.
   final bool finished = failure == null;
   final bool whole = files.length == framesOf(exportSeconds);
   final bool held = flavor == finishFlavor
       ? finished && away && whole
-      : (finished && whole) ||
-            (failure is CancelledException && (files.isEmpty || whole));
+      : (finished && whole) || (failure is CancelledException && files.isEmpty);
   say(
     '$proofWord RESULT ${failure ?? 'finished'}, app away at its end: $away, '
     'files left: ${files.length}',

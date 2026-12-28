@@ -219,8 +219,10 @@ final class EffectsEngine {
   /// Replays the repro [script], the text of one step per line, through the engine's `replay` and
   /// returns its report.
   ///
-  /// A step that fails is no failure of the call: the report says so, its `ok` false and its first
-  /// failure named. [keepGoing] runs the whole script even when a step fails.
+  /// The engine checks each step as the replay reaches it. One it refuses, or that fails, is no
+  /// failure of the call: the report says so, its `ok` false, unless the script allows the step its
+  /// error, and its first failure named, and the steps before it have run and stay. [keepGoing]
+  /// runs the whole script even when a step fails.
   ///
   /// Throws a [CraftException] when the engine refuses the script before running any of it.
   Future<Map<String, Object?>> replay(String script, {bool? keepGoing}) =>

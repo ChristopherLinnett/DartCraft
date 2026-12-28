@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:craft_gate/craft_gate.dart';
+import 'package:effects_dart/src/generated/engine_doors.dart';
 import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/generated/engine_tools.dart';
 import 'package:effects_dart/src/generated/facade_counts.dart';
@@ -133,6 +134,21 @@ Map<String, String> aliasesOf(String source) => <String, String>{
 const String swiftEffectsModule =
     '$builtParentSwiftPackage/Sources/CraftBridgeEffects';
 
+/// The keys each of [requests] takes, by its name, as the generated table of them holds them.
+Map<String, List<String>> keysOf(List<RequestModel> requests) =>
+    <String, List<String>>{
+      for (final RequestModel request in requests)
+        request.name: <String>[
+          for (final RequestKeyModel key in request.keys) key.key,
+        ],
+    };
+
+/// Those of [requests] the model marks as changing nothing in the document.
+Set<String> changingNothing(List<RequestModel> requests) => <String>{
+  for (final RequestModel request in requests)
+    if (!request.changesDocument) request.name,
+};
+
 /// Writes [json] as the file [name] of the stand-in parent [parent].
 void writeModelFile(Directory parent, String name, Object? json) =>
     File(p.join(parent.path, name))
@@ -230,7 +246,7 @@ void main() {
       expect(
         result.stderr,
         'generate: refused: the facade model has schemaVersion 2, which this '
-        'generator does not know (it reads 5)\n',
+        'generator does not know (it reads 6)\n',
       );
       expect(place.listSync(), isEmpty);
     });
@@ -298,6 +314,7 @@ void main() {
         ].length,
       );
       expect(FacadeCounts.tableMethods, model.table.length);
+      expect(FacadeCounts.doors, model.doors.length);
       expect(FacadeCounts.engineVersion, model.engineVersion);
       expect(FacadeCounts.pin, model.pin);
       expect(
@@ -320,16 +337,8 @@ void main() {
       expect(EngineMethods.all, <String>[
         for (final TableMethodModel method in model.table) method.name,
       ]);
-      expect(EngineMethods.keysOf, <String, List<String>>{
-        for (final TableMethodModel method in model.table)
-          method.name: <String>[
-            for (final TableKeyModel key in method.keys) key.key,
-          ],
-      });
-      expect(EngineMethods.changingNothing, <String>{
-        for (final TableMethodModel method in model.table)
-          if (!method.changesDocument) method.name,
-      });
+      expect(EngineMethods.keysOf, keysOf(model.table));
+      expect(EngineMethods.changingNothing, changingNothing(model.table));
       expect(EngineMethods.reportingProgress, <String>{
         for (final TableMethodModel method in model.table)
           if (method.reportsProgress) method.name,
@@ -343,6 +352,18 @@ void main() {
       expect(EngineMethods.changingNothing, isNot(EngineMethods.all.toSet()));
       expect(EngineTools.changingNothing, isNotEmpty);
       expect(EngineTools.changingNothing, isNot(EngineTools.all.toSet()));
+    }, skip: runWithoutParent());
+
+    test('the doors are the model\'s: every door in its order, the keys each '
+        'takes in theirs, and the doors that change nothing', () {
+      final List<DoorModel> doors = FacadeModel.fromJson(parentModel()).doors;
+      expect(EngineDoors.all, <String>[
+        for (final DoorModel door in doors) door.name,
+      ]);
+      expect(EngineDoors.keysOf, keysOf(doors));
+      expect(EngineDoors.changingNothing, changingNothing(doors));
+      expect(EngineDoors.changingNothing, isNotEmpty);
+      expect(EngineDoors.changingNothing, isNot(EngineDoors.all.toSet()));
     }, skip: runWithoutParent());
 
     test('the constants of the keys are the model\'s: for each command that '
@@ -525,8 +546,11 @@ void main() {
             for (final CaseModel c in e.cases) c.doc,
           ],
         ],
-        for (final TableMethodModel method in model.table)
-          for (final TableKeyModel key in method.keys) key.doc,
+        for (final RequestModel request in <RequestModel>[
+          ...model.table,
+          ...model.doors,
+        ])
+          for (final RequestKeyModel key in request.keys) key.doc,
         for (final ReferenceFormModel form in model.referenceForms) ...<String>[
           form.doc,
           for (final WritingModel writing in form.writings) writing.text,

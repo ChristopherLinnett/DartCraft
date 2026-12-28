@@ -183,13 +183,14 @@ await preview.dispose();
   by a clock, and so the next call is. A preview is `lost` by then, since the platform took its surface as the app left
   the screen, and it draws again on the app's return.
 - **During a long job** that reports its progress, such as an export, a frame waits behind the job, as every call of the
-  engine does. On Android's `gpu` feed the preview's own calls of the engine, its attach, the check that its surface is
-  still held and its present, ask not to wait: the engine answers each at the job's next progress report with a
-  `BusyException` naming the job, having run nothing, as CraftBridge's Android guide says ("When a preview call waits"),
-  and it fails as any refusal of the engine does. So a `PreviewController.create` asked then fails with it, and may be
-  asked again once the job has ended. A frame's request comes before those calls, and where the plugin's engine answers
-  it, as EffectCraft's does, it is an ordinary request, which CraftBridge gives no such turn: a frame asked during the
-  job waits behind it for its request, and is drawn once the job has ended.
+  engine does. On Android's `gpu` feed a frame an app asks for, a show's or a play's, does not wait: the first of its
+  calls that reaches the engine, its request where the plugin's engine answers that, as EffectCraft's does, is refused at
+  the job's next progress report with a `BusyException` naming the job, having run nothing, as CraftBridge's Android
+  guide says ("When a preview call waits"). The show fails with it, a play under way ends with it as its status's error,
+  and the surface keeps its last frame: the app asks again once the job has ended. A `PreviewController.create` asked
+  then is refused in the same way. A picture drawn again that nobody asked for, at a new size or on the app's return,
+  waits there too, since nobody would ask again: it is drawn once the job has ended, and a show asked behind it waits
+  with it.
 - **Only a frame shown makes a preview `ready`,** and it clears the status's error. A frame whose request the engine
   refused, and one a `gpu` present showed nothing of, leave the state as it was: `starting` before the first frame
   shown, and `lost` after a loss. A trip off the screen, and the engine's end, put a status of their own, with no error,
@@ -234,7 +235,7 @@ is the plugin author's choice:
 | The plugin's engine | The starter answers |
 |---|---|
 | answers `previewRequest` in its method table, the method that answers a frame's request and the content's pixel size, as EffectCraft's does | `asPreviewingBridgeEngine()`: the core asks the engine for each frame's request and passes it on as it is, so the plugin writes none. The preview's source is the method's own parameters, such as the composition, to which the core adds the `time`, `width` and `height` of the frame |
-| answers no such method | `asBridgeEngine(previewRequests)`, with a `PreviewRequests` of the plugin's own: `previewParams`, which builds one frame's request from a source and a time and answers the content's pixel size |
+| answers no such method | `asBridgeEngine(previewRequests)`, with a `PreviewRequests` of the plugin's own: `previewParams`, which builds one frame's request from a source and a time and answers the content's pixel size; on Android it is told the turn to ask its engine on, where it asks it anything |
 | is not to be previewed | `asBridgeEngine()`: a preview of it is refused by name |
 
 A previewed engine has the GPU feed: on Android with the engine itself, each preview in a preview slot of its own, and

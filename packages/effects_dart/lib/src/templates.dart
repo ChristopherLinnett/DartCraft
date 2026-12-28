@@ -83,11 +83,14 @@ extension TemplateCalls on TemplatesCommands {
   /// Opens the template at [template] afresh and renders its instance to a file, through the
   /// engine's `template.render`, and answers the render as a job once it is under way, as
   /// `engine.export` does for an export: [EngineJob.progress] reports how far it has got,
-  /// [EngineJob.result] is the engine's answer, whose `warnings` are those of an open, or the
-  /// failure it ended with, and [EngineJob.cancel] stops it, as an export's does.
+  /// [EngineJob.result] is the engine's answer, whose `warnings` are those of an open and name
+  /// each layer that lost an effect as well, or the failure it ended with, and
+  /// [EngineJob.cancel] stops it, as an export's does.
   ///
   /// [output] is the engine's render request, as `export` takes one, but for the composition: the
-  /// `output` file and its `format`, a word the render queue knows a format by. Unlike [open] a
+  /// `output` file and its `format`, a word the render queue knows a format by, and the rest,
+  /// `allowMissing` and `allowMissingEffects` among them, which the docs of
+  /// `EffectsEngine.export` say of an export that lacks something it needs. Unlike [open] a
   /// render names no composition of the document, and a request that names `comp` or `queue` is
   /// refused. [values] sets the controls as the instance is made, a media control by the path of
   /// its file.

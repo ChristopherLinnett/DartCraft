@@ -118,19 +118,31 @@ const builtParentAnswers = 'answers/craftbridge-effects-conformance';
 
 /// The parent's conformance corpus in a built parent: the parent's own test
 /// corpus, copied from the checkout the build works in byte for byte, with
-/// the folder of its fixtures beside it — the one part that is a copy of the
-/// parent's files rather than a thing its scripts build. See
-/// [builtParentMaven].
+/// the folder of its fixtures beside it: a copy of the parent's files, as
+/// [builtParentCorpusRules] and [builtParentCorpusFigures] are, rather than a
+/// thing its scripts build. See [builtParentMaven].
 const builtParentCorpus = 'conformance/effects/corpus.toml';
 
 /// The fixtures of [builtParentCorpus] in a built parent, the folder beside
 /// it. See [builtParentMaven].
 const builtParentCorpusFixtures = 'conformance/effects/fixtures';
 
+/// What every runner of [builtParentCorpus] holds alike and the corpus itself
+/// cannot say, in a built parent: copied as the corpus is. See
+/// [builtParentMaven].
+const builtParentCorpusRules = 'conformance/effects/runner-rules.toml';
+
+/// The figures of the pinned engine that [builtParentCorpus] names in place of
+/// their values, in a built parent: copied as the corpus is. See
+/// [builtParentMaven].
+const builtParentCorpusFigures =
+    'conformance/effects/figures/generated/pin-figures.json';
+
 /// What a built parent holds beyond its libraries and models, made from the
 /// checkout the build works in: what the parent's own three scripts make, and
-/// the conformance corpus by a copy of it and its fixtures beside it. Each by
-/// its path in the built parent, with the words a refusal calls it. A parent
+/// a copy of the conformance corpus, its fixtures beside it, and of the two
+/// files its runners read. Each by its path in the built parent, with the
+/// words a refusal calls it. A parent
 /// built before one of them was added lacks it, and the command that builds a
 /// parent adds it.
 const builtParentMadeParts = [
@@ -138,7 +150,13 @@ const builtParentMadeParts = [
   (part: builtParentCommandLine, what: "engine's command line"),
   (part: builtParentAnswers, what: "host command line of the SDKs' answers"),
   (part: builtParentCorpus, what: 'conformance corpus'),
+  (part: builtParentCorpusRules, what: "file of the corpus's rules"),
+  (part: builtParentCorpusFigures, what: "file of the corpus's figures"),
 ];
+
+/// The words [part], one of [builtParentMadeParts], is called by.
+String builtParentPartName(String part) =>
+    builtParentMadeParts.firstWhere((made) => made.part == part).what;
 
 /// The parts of [builtParentMadeParts] a plugin's recordings are made with:
 /// the engine's command line, whose replies they hold, and the host command
@@ -344,11 +362,9 @@ final class Parent {
   File madePart(Directory built, String part) {
     final file = File(p.joinAll([built.path, ...part.split('/')]));
     if (file.existsSync()) return file;
-    final what = builtParentMadeParts
-        .firstWhere((made) => made.part == part)
-        .what;
     throw PinRefusal(
-      'the built parent in ${built.path} holds no $what ($part): it was '
+      'the built parent in ${built.path} holds no '
+      '${builtParentPartName(part)} ($part): it was '
       'built before the command made one, and the command adds it to a '
       'parent built before: $parentBuildCommand $commit',
     );

@@ -77,36 +77,13 @@ void main() {
     });
 
     test('refuses a schema version it does not know, by name', () {
-      expect(
-        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: 2)),
-        'the facade model has schemaVersion 2, which this generator does not '
-        'know (it reads 5)',
-      );
-      expect(
-        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: 3)),
-        'the facade model has schemaVersion 3, which this generator does not '
-        'know (it reads 5)',
-      );
-      expect(
-        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: 4)),
-        'the facade model has schemaVersion 4, which this generator does not '
-        'know (it reads 5)',
-      );
-      expect(
-        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: 6)),
-        'the facade model has schemaVersion 6, which this generator does not '
-        'know (it reads 5)',
-      );
-      expect(
-        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: null)),
-        'the facade model has schemaVersion null, which this generator does '
-        'not know (it reads 5)',
-      );
-      expect(
-        refusal(modelJson(<Map<String, Object?>>[], schemaVersion: '5')),
-        'the facade model has schemaVersion 5, which this generator does not '
-        'know (it reads 5)',
-      );
+      for (final Object? version in <Object?>[2, 3, 4, 5, 7, null, '6']) {
+        expect(
+          refusal(modelJson(<Map<String, Object?>>[], schemaVersion: version)),
+          'the facade model has schemaVersion $version, which this generator '
+          'does not know (it reads 6)',
+        );
+      }
     });
 
     test('refuses a key type it does not know, naming the command and key', () {
@@ -303,7 +280,8 @@ void main() {
             <Object?>[
               method.name,
               <(String, String)>[
-                for (final TableKeyModel key in method.keys) (key.key, key.doc),
+                for (final RequestKeyModel key in method.keys)
+                  (key.key, key.doc),
               ],
               method.changesDocument,
               method.reportsProgress,
@@ -376,6 +354,68 @@ void main() {
         );
       },
     );
+
+    test('reads the doors: each door\'s name, the call it is a request of, '
+        'its keys in their order with their sentences, and its mark', () {
+      final FacadeModel model = FacadeModel.fromJson(
+        modelJson(
+          <Map<String, Object?>>[],
+          doors: <Map<String, Object?>>[
+            doorJson('look', keys: <String>['b', 'a'], changesDocument: false),
+            doorJson('make.look', call: 'look'),
+          ],
+        ),
+      );
+      expect(
+        <List<Object?>>[
+          for (final DoorModel door in model.doors)
+            <Object?>[
+              door.name,
+              door.call,
+              <(String, String)>[
+                for (final RequestKeyModel key in door.keys) (key.key, key.doc),
+              ],
+              door.changesDocument,
+            ],
+        ],
+        <List<Object?>>[
+          <Object?>[
+            'look',
+            'look',
+            <(String, String)>[('b', 'The key b.'), ('a', 'The key a.')],
+            false,
+          ],
+          <Object?>['make.look', 'look', <(String, String)>[], true],
+        ],
+      );
+    });
+
+    test('refuses doors of a shape it cannot rely on, naming where', () {
+      expect(
+        refusal(modelJson(<Map<String, Object?>>[])..remove('doors')),
+        'the facade model: `doors` is not a list',
+      );
+      for (final (String key, Object? value, String words)
+          in <(String, Object?, String)>[
+            ('name', 2, '`name` is not text'),
+            ('call', null, '`call` is not text'),
+            ('changesDocument', 'no', '`changesDocument` is not true or false'),
+            ('keys', null, '`keys` is not a list'),
+          ]) {
+        expect(
+          refusal(
+            modelJson(
+              <Map<String, Object?>>[],
+              doors: <Map<String, Object?>>[
+                doorJson('a'),
+                <String, Object?>{...doorJson('b'), key: value},
+              ],
+            ),
+          ),
+          'the facade model: `doors`[1]: $words',
+        );
+      }
+    });
   });
 
   group('reading the forms of reference', () {

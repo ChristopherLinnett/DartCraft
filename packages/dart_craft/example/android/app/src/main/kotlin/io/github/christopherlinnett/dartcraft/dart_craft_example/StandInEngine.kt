@@ -15,6 +15,7 @@ import io.github.christopherlinnett.craftbridge.core.UnsupportedException
 import io.github.christopherlinnett.craftbridge.ffi.core.FrameBytes
 import io.github.christopherlinnett.craftbridge.ffi.core.GpuRefusal
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
+import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import io.github.christopherlinnett.craftbridge.ffi.core.Recovery
 import io.github.christopherlinnett.craftbridge.ffi.core.RecoveryNote
 import io.github.christopherlinnett.dartcraft.BridgeEngine
@@ -250,6 +251,7 @@ class StandInEngine(
         seconds: Double,
         width: Int,
         height: Int,
+        turn: PreviewTurn,
     ): PreviewParams {
         enteredSuspending()
         previewsAsked.incrementAndGet()

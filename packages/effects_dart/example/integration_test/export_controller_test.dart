@@ -102,7 +102,7 @@ void main() {
 
   boundedTest(
     'a cancel ends the export as it was answered, and the output holds '
-    'none or the finished file',
+    'nothing, or the finished file of one that ended done',
     () async {
       final (
         EffectsDocument document,
@@ -159,7 +159,7 @@ void main() {
 
   boundedTest('an export cancelled as it finishes is told as the engine answered it: '
       'either ending may come, and a done one leaves its finished file, a '
-      'cancelled one what the engine left', () async {
+      'cancelled one nothing', () async {
     final (EffectsDocument document, ExportController exporter, Directory out) =
         await rig('export-last-');
     final ItemReference comp = await makeSolidComposition(document.engine, 4);
@@ -287,8 +287,9 @@ void main() {
   );
 
   boundedTest('an engine that ends while it exports ends the export as it was '
-      'answered, holds the output to none or the finished file, and an '
-      'export asked of it afterwards is answered as failed', () async {
+      'answered, with the finished file of a done one and nothing of a '
+      'cancelled one, and an export asked of it afterwards is answered as '
+      'failed', () async {
     final (EffectsDocument document, ExportController exporter, Directory out) =
         await rig('export-ended-');
     final ItemReference comp = await makeSolidComposition(document.engine, 60);
