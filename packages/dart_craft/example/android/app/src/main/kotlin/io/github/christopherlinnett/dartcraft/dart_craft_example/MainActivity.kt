@@ -1,6 +1,7 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
 import android.os.Debug
+import android.os.SystemClock
 import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -23,11 +24,20 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "spawn" -> spawn(call.argument<String>("entrypoint") ?: "secondEngine", result)
                 "destroy" -> {
+                    val gate = call.argument<String>("gate")
+                    val answers = call.argument<Int>("answers")
+                    val step = call.argument<Int>("step")
+                    // The Flutter engine ends whatever the gate made of it: a test whose gate failed must not leave a
+                    // second Flutter engine running that nothing can end again.
+                    val refused = if (gate == null || answers == null || step == null) null else give(answers, gate, step)
                     second?.destroy()
                     second = null
-                    result.success(null)
+                    if (refused == null) result.success(null) else result.error("second-engine", refused, null)
                 }
-                "standIns" -> result.success(mapOf("started" to StandInEngine.count, "ended" to StandInEngine.endedCount))
+                "standIns" ->
+                    result.success(
+                        mapOf("started" to StandInEngine.count, "ended" to StandInEngine.endedCount, "largeAnswers" to StandInEngine.largeAnswers),
+                    )
                 // What the C library's allocator holds, as the platform itself counts it, and how many blocks the native
                 // side has given back: a test asks before and after Dart isolates end, to see that nothing they were
                 // sent and did not take stays held, and that each block of it went back once.
@@ -36,6 +46,29 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /**
+     * Opens [gate] to [step], at which the second Flutter engine's own engine holds its answers, and waits until
+     * [answers] of them have been given: the words a test fails with when ten seconds have gone and they have not,
+     * and null once they have. The Dart they are for runs on this thread, as every Flutter engine's does, so it takes
+     * none of them until this thread is let go.
+     */
+    private fun give(
+        answers: Int,
+        gate: String,
+        step: Int,
+    ): String? {
+        val expected = StandInEngine.largeAnswers + answers
+        StandInEngine.latch(gate).open(step)
+        val bound = SystemClock.elapsedRealtime() + ANSWERS_BOUND_MS
+        while (StandInEngine.largeAnswers < expected) {
+            if (SystemClock.elapsedRealtime() >= bound) {
+                return "the stand-in engine did not give $answers answers in ten seconds"
+            }
+            SystemClock.sleep(1)
+        }
+        return null
     }
 
     /**
@@ -63,5 +96,9 @@ class MainActivity : FlutterActivity() {
                 entrypoint,
             ),
         )
+    }
+
+    private companion object {
+        const val ANSWERS_BOUND_MS = 10_000L
     }
 }

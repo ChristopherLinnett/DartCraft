@@ -376,6 +376,7 @@ class StandInEngine(
         val width = params.getInt("width")
         val height = params.getInt("height")
         val whole = if (asked == PixelFormat.PNG) STAND_IN_PNG else frames.getOrPut(width to height) { pattern(width, height) }
+        answersGiven.incrementAndGet()
         return FrameBytes(
             params.optInt("claimWidth", width).toUInt(),
             params.optInt("claimHeight", height).toUInt(),
@@ -439,7 +440,10 @@ class StandInEngine(
     ): ByteArray {
         if (isShutDown) throw InternalErrorException("the engine has been shut down", "the engine has been shut down")
         return when (method) {
-            "big" -> big(params.getInt("bytes"))
+            "big" -> {
+                answersGiven.incrementAndGet()
+                big(params.getInt("bytes"))
+            }
             "edit" -> {
                 edits++
                 big(params.getInt("bytes"))
@@ -638,12 +642,19 @@ class StandInEngine(
 
         private val started = AtomicInteger()
         private val ended = AtomicInteger()
+        private val answersGiven = AtomicInteger()
 
         /** How many stand-in engines this process has started. */
         val count: Int get() = started.get()
 
         /** How many of them have been shut down. */
         val endedCount: Int get() = ended.get()
+
+        /**
+         * How many `big` replies, and frames that are no preview's, the engines have answered: what crosses in native
+         * memory where it is large. Each is counted before the bridge has it, so none it was answered is missing here.
+         */
+        val largeAnswers: Int get() = answersGiven.get()
 
         /** The stand-in engine started last, for a test that asks it what it was asked. */
         @Volatile var newest: StandInEngine? = null

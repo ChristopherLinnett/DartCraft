@@ -32,10 +32,10 @@
 // counts and frees, so no count of them can be the rule. That every block on its way goes back exactly once as the
 // Dart it was made for ends is held where a block can be named, on each platform: `BlockDeliveryTest` in Kotlin and
 // `BlockDeliveryTests` in Swift, each running the host's own detach and end before a memory that counts each
-// address it gives back. `dropped_blocks_test` on a device counts the blocks that came back over the engines and
-// isolates it ends — at least how many, never which — and `block_session_test` holds Dart's own take of every
-// block before it is read or freed. This flavour leaves no replies, so it says nothing more of CORE18 after the
-// restart.
+// address it gives back. `dropped_blocks_test` on a device counts the blocks that came back of the engines and
+// isolates it ends — as many as were sent and not taken, never which — and `block_session_test` holds Dart's own
+// take of every block before it is read or freed. This flavour leaves no replies, so it says nothing more of CORE18
+// after the restart.
 //
 // It also shuts down an engine twice while its end is held up for eight seconds, and is restarted meanwhile; the Dart
 // that restarted shuts that engine down a third time, which must answer only once the end is due, to `LC2 WAIT`.
@@ -207,18 +207,16 @@ Future<void> _leave() async {
 /// the rule that none was kept. That rule is held where a block can be named and a memory counts what it gives back,
 /// on each platform: `BlockDeliveryTest` in Kotlin and `BlockDeliveryTests` in Swift, each running the host's own
 /// detach and end before a memory that counts each address. `dropped_blocks_test` on a device ends engines and
-/// isolates that have answers on their way too, and counts their frees: at least how many blocks came back, never
-/// which. `block_session_test` holds Dart's own side of the count, every block taken before it is read or freed.
+/// isolates that have answers on their way too, and counts their frees: as many blocks as were sent and not taken,
+/// never which. `block_session_test` holds Dart's own side of the count, every block taken before it is read or freed.
 /// This line says SEEN and says no more.
 Future<void> _traffic() async {
   final frees = await _nativeFrees();
   final held = await _nativeHeap();
-  await enginesChannel.invokeMapMethod<String, Object?>('spawn', {
+  final found = await enginesChannel.invokeMapMethod<String, Object?>('spawn', {
     'entrypoint': 'engineOfManyAnswers',
   });
-  // The first batch of its answers is made, sent or taken by now: the rest are on their way when it goes.
-  await Future<void>.delayed(const Duration(milliseconds: 60));
-  await enginesChannel.invokeMethod<void>('destroy');
+  await endWithAnswersOnTheirWay(found!, answers: manyAnswers);
   // The blocks go back as that Dart's engines and sessions end, and as the answers reach an isolate that runs no
   // more. The count grows for a while and then stops, which is when there is nothing more to be seen.
   final clock = Stopwatch()..start();

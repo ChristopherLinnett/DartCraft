@@ -227,6 +227,7 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
             throw CraftError.InvalidParams(detail: "a frame needs a width and a height")
         }
         let whole = asked == .png ? Self.standInPNG : frameOf(width, height)
+        Self.largeAnswers.add()
         let format: EngineFrameFormat
         switch params["answerAs"] as? String {
         case "png": format = .png
@@ -294,7 +295,9 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
             let ms = params["ms"] as? Int ?? 0
             Thread.sleep(forTimeInterval: Double(ms) / 1000)
             return "{\"worked\":\(ms)}"
-        case "big": return bigReply(params["bytes"] as? Int ?? 0)
+        case "big":
+            Self.largeAnswers.add()
+            return bigReply(params["bytes"] as? Int ?? 0)
         case "edit":
             edits += 1
             return bigReply(params["bytes"] as? Int ?? 0)
@@ -440,6 +443,10 @@ final class StandInEngine: BridgeEngine, PreviewRequests, @unchecked Sendable {
 
     /// How many of them have been shut down.
     static let ended = Counter()
+
+    /// How many `big` replies, and frames that are no preview's, the engines have answered: what crosses in native memory
+    /// where it is large. Each is counted before the bridge has it, so none it was answered is missing here.
+    static let largeAnswers = Counter()
 
     /// The gates a test has named, under the name it gave them: asking twice asks for the same gate.
     static let latches = Latches()
