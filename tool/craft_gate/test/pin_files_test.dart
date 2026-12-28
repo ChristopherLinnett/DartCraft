@@ -250,7 +250,7 @@ void main() {
       expect(
         text,
         contains(
-          '.package(name: "SwiftEffects", path: '
+          '.package(name: "craftbridge", path: '
           'parent.appendingPathComponent("ios/sdk").path)',
         ),
       );
@@ -275,35 +275,47 @@ void main() {
       expect(text, isNot(contains('CRAFTBRIDGE_PARENTS')));
     });
 
-    test('names a package it takes by url as the Swift Package Manager '
-        'does', () {
+    test('names the parent by the url it is taken from, a built one by the '
+        'repository it was built from', () {
+      // Each name is the `identity` that `swift package dump-package` prints
+      // for a dependency on the url, in lower case there.
       for (final (url, name) in [
         ('https://example.com/owner/craftbridge', 'craftbridge'),
         ('https://example.com/owner/craftbridge.git', 'craftbridge'),
-        ('git@example.com:craftbridge.git', 'craftbridge'),
-        ('https://example.com/owner/', null),
+        ('https://example.com/owner/craftbridge.git/', 'craftbridge'),
+        ('https://example.com/owner/Another', 'Another'),
+        ('git@example.com:owner/craftbridge.git', 'craftbridge'),
+        ('git@example.com:craftbridge.git', 'git@example.com:craftbridge'),
+        ('https://example.com/owner//', null),
         ('https://example.com/owner/.git', null),
       ]) {
-        expect(swiftPackageName(url), name, reason: url);
-      }
-    });
-
-    test('refuses a release whose url gives the package no name', () {
-      expect(
-        () =>
-            manifest(_released.replaceFirst('/craftbridge.git\n', '/owner/\n')),
-        throwsA(
-          isA<FormatException>().having(
-            (error) => error.message,
-            'message',
-            endsWith(
-              'parent.yaml: craftbridge/release/swift is '
-              'https://example.com/owner/, which ends in no name to take its '
-              'products by',
+        expect(repositoryName(url), name, reason: url);
+        for (final text in [
+          _pinned.replaceFirst('https://example.com/craftbridge', url),
+          _released.replaceFirst('https://example.com/craftbridge.git', url),
+        ]) {
+          if (name != null) {
+            expect(
+              manifest(text),
+              contains('.product(name: "CraftBridge", package: "$name")'),
+            );
+            continue;
+          }
+          expect(
+            () => manifest(text),
+            throwsA(
+              isA<FormatException>().having(
+                (error) => error.message,
+                'message',
+                endsWith(
+                  "parent.yaml: $url ends in no name to take the parent's "
+                  'Swift products by',
+                ),
+              ),
             ),
-          ),
-        ),
-      );
+          );
+        }
+      }
     });
 
     test('keeps Swift 5 mode for the package that holds Pigeon\'s Swift', () {
@@ -322,12 +334,12 @@ void main() {
       );
       expect(
         text,
-        contains('.product(name: "CraftBridge", package: "SwiftEffects")'),
+        contains('.product(name: "CraftBridge", package: "craftbridge")'),
       );
       expect(
         text,
         contains(
-          '.product(name: "CraftBridgeEffects", package: "SwiftEffects")',
+          '.product(name: "CraftBridgeEffects", package: "craftbridge")',
         ),
       );
       expect(

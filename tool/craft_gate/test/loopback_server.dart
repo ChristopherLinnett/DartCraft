@@ -4,14 +4,19 @@ import 'dart:io';
 /// A server on the loopback address that stands in for a host the gate asks,
 /// for a test that scripts what the host answers. It ends itself after a
 /// minute whatever a test did, since it is the test's own and nothing else
-/// may end it.
+/// may end it. An answer that announces more than it writes is cut short, as
+/// a host that dies in the middle of one cuts it.
 final class LoopbackServer {
   LoopbackServer._(this._server, void Function(HttpRequest request) answer) {
     _guard = Timer(const Duration(minutes: 1), stop);
     _server.listen((request) async {
       asked.add(request.uri.path);
       answer(request);
-      await request.response.close();
+      try {
+        await request.response.close();
+      } on HttpException {
+        // Less was written than announced, and the connection is dropped.
+      }
     });
   }
 

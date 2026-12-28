@@ -13,7 +13,7 @@ An app depends on a plugin, such as `effects_dart`, and gets the core with it. E
 
 ## Use it from GitHub
 
-An app takes both packages from the DartCraft repository. Its `pubspec.yaml` gets these lines, and no others:
+An app takes both packages from the DartCraft repository. Its `pubspec.yaml` gets these lines, the first entry under the `dependencies:` it has already, and no others:
 
 ```yaml
 dependencies:
@@ -31,23 +31,23 @@ dependency_overrides:
       ref: <commit>
 ```
 
-`<commit>` is the same in both places: the full id of a commit, such as the one `git ls-remote https://github.com/ChristopherLinnett/DartCraft refs/heads/main` prints, or the tag of a release. It is never a branch, which would move under the app. The second entry is there because `effects_dart` names `dart_craft` by its version alone, as a published package must, and pub would look for that version on pub.dev. The app needs Flutter 3.50 or later, git must be able to read the repository, and the app then sets what [`effects_dart`'s README](https://github.com/ChristopherLinnett/DartCraft/blob/main/packages/effects_dart/README.md) says an Android app and an iOS app must set.
+`<commit>` is the same in both places: the full id of a commit, such as the one `git ls-remote https://github.com/ChristopherLinnett/DartCraft refs/heads/main` prints, or the tag of a release. It is never a branch, which would move under the app. Pub does not compare the two: where they differ it says nothing, and only a native build fails, when they pin two CraftBridge commits. The second entry is there because `effects_dart` names `dart_craft` by its version alone, as a published package must, and pub would look for that version on pub.dev. The app needs Flutter 3.50 or later, git must be able to read the repository, and the app then sets what [`effects_dart`'s README](https://github.com/ChristopherLinnett/DartCraft/blob/main/packages/effects_dart/README.md) says an Android app and an iOS app must set.
 
-Whether the machine needs anything more depends on the `parent.yaml` of that commit:
+Whether the machine needs anything more depends on the `parent.yaml` at the root of the repository at that commit:
 
 - **With a `release` block:** nothing. Gradle and the Swift Package Manager take CraftBridge's libraries from its release.
-- **Without one:** CraftBridge's libraries at the commit it pins, built once on the machine:
+- **Without one:** CraftBridge's libraries at the commit it pins, built once, on a Mac, by the commands below. One build makes the libraries of both platforms, so an app of one alone needs all of it too: Xcode with its iOS platform, the Android SDK with an NDK, JDK 21 and Rust. It takes about 20 minutes on an Apple M5 Max, longer on a slower Mac, and up to 35 GB of disk, nearly all of it in the `.checkouts` folder it leaves, which may be deleted afterwards. An Android app on a machine that is no Mac takes the finished folder from one: the folder in `$CRAFTBRIDGE_PARENTS` named by the first twelve characters of CraftBridge's commit.
 
 ```bash
 git clone https://github.com/ChristopherLinnett/DartCraft && cd DartCraft
 git checkout <commit>
 export CRAFTBRIDGE_PARENTS="$HOME/craftbridge-parents"
-flutter pub get --enforce-lockfile
+flutter pub get
 dart run craft_gate:doctor        # what the machine lacks, each with its fix
 dart run craft_gate:parent build  # the libraries, into $CRAFTBRIDGE_PARENTS
 ```
 
-The variable must be set in every shell that starts Flutter, Gradle or Xcode for the app (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
+A build that stops for something the machine lacks names CraftBridge's own doctor, which gives the fix, and goes on from there when it is run again. The variable must be set in every shell that starts Flutter, Gradle or Xcode for the app (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
 
 ## The repository
 

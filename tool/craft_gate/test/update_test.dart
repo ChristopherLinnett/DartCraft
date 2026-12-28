@@ -916,9 +916,13 @@ void main() {
       /// What the parent's release says, as its release script writes it.
       late Map<String, Object?> places;
 
-      /// What the host answers with instead: a status, or the file's own text.
+      /// What the host answers with instead: a status, or the file's own bytes,
+      /// all of them or one short of what it announces; and where it sends
+      /// whoever asks for the file.
       int? status;
-      String? text;
+      List<int>? bytes;
+      late bool whole;
+      late String sentTo;
 
       /// A block of the pin that names the three.
       String blockWith(String maven, String swift) =>
@@ -940,7 +944,9 @@ void main() {
       setUp(() async {
         core();
         status = null;
-        text = null;
+        bytes = null;
+        whole = true;
+        sentTo = '/assets/1';
         places = {
           'schema': 1,
           'version': '0.1.0',
@@ -957,14 +963,23 @@ void main() {
         // which the one an app knows sends whoever asks.
         host = await LoopbackServer.start((request) {
           final response = request.response;
+          final answer = bytes ?? utf8.encode(jsonEncode(places));
           if (status case final other?) {
-            response.statusCode = other;
+            response
+              ..statusCode = other
+              ..add(answer);
           } else if (request.uri.path == '$release/$parentReleaseFile') {
             response
               ..statusCode = HttpStatus.found
-              ..headers.set(HttpHeaders.locationHeader, '/assets/1');
+              ..headers.set(HttpHeaders.locationHeader, sentTo);
           } else if (request.uri.path == '/assets/1') {
-            response.write(text ?? jsonEncode(places));
+            response
+              ..contentLength = answer.length + (whole ? 0 : 1)
+              ..add(answer);
+          } else if (request.uri.path.startsWith('/on/')) {
+            response
+              ..statusCode = HttpStatus.found
+              ..headers.set(HttpHeaders.locationHeader, '${request.uri.path}n');
           } else {
             response.statusCode = HttpStatus.notFound;
           }
@@ -1136,12 +1151,56 @@ void main() {
           );
         });
 
-        test('where the host fails, or answers no JSON', () async {
-          status = HttpStatus.serviceUnavailable;
-          await refused('${url()} answered 503, not a file of places');
+        test('where the host refuses, fails, or answers no JSON', () async {
+          // A page beside a refusal is not read: these bytes are no text.
+          bytes = [0xff, 0xfe];
+          for (final other in [
+            HttpStatus.forbidden,
+            HttpStatus.tooManyRequests,
+            HttpStatus.serviceUnavailable,
+          ]) {
+            status = other;
+            await refused('${url()} answered $other, not a file of places');
+          }
           status = null;
-          text = '<html>';
           await refused('${url()} answered no JSON file of places');
+          bytes = utf8.encode('<html>');
+          await refused('${url()} answered no JSON file of places');
+        });
+
+        test('where the host cuts the file short, or is not there', () async {
+          whole = false;
+          await refused(
+            '${url()} could not be read: Connection closed while receiving '
+            'data',
+          );
+          final gone = url();
+          await host.stop();
+          await refused('$gone could not be reached: Connection refused');
+        });
+
+        test('where the host sends whoever asks on for ever, or to no '
+            'address that can be asked', () async {
+          for (final (to, why) in [
+            (
+              '$release/$parentReleaseFile',
+              'could not be read: Redirect loop detected',
+            ),
+            ('/on/', 'could not be read: Redirect limit exceeded'),
+            (
+              'ftp://example.com/1',
+              'sends whoever asks to no address that can be asked: '
+                  "Unsupported scheme 'ftp' in URI ftp://example.com/1",
+            ),
+            (
+              'http:///1',
+              'sends whoever asks to no address that can be asked: No host '
+                  'specified in URI http:///1',
+            ),
+          ]) {
+            sentTo = to;
+            await refused('${url()} $why');
+          }
         });
 
         test('where the pin names no address a file can be read from', () async {
@@ -1160,7 +1219,7 @@ void main() {
             '{"schema": 2}',
             '{"schema": "1"}',
           ]) {
-            text = other;
+            bytes = utf8.encode(other);
             await refused(
               '${url()} is no file of places of schema 1, the one this '
               'command reads',
@@ -1216,7 +1275,7 @@ void main() {
             ('android/pattern', r'[artifact]\[revision].[ext]', aPattern),
             ('android/pattern', '[artifact]"[revision].[ext]', aPattern),
             ('swift/package', 'craftbridge', aPackage),
-            ('swift/package', 'https://example.com/owner/', aPackage),
+            ('swift/package', 'https://example.com/owner//', aPackage),
             ('swift/package', 'git@example.com:owner/a b', aPackage),
             ('swift/package', 7, aPackage),
           ]) {
@@ -1284,7 +1343,7 @@ void main() {
       ('--maven', 'central2', 'neither central nor a repository URL'),
       for (final value in [
         'central',
-        'https://example.com/owner/',
+        'https://example.com/owner//',
         'git@github.com:owner/.git',
         'https://example.com/two words',
       ])

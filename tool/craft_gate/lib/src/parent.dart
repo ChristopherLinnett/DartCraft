@@ -28,6 +28,21 @@ bool isCommitText(String text) => _commitPattern.hasMatch(text);
 String shortCommitOf(String commit) =>
     commit.length > 12 ? commit.substring(0, 12) : commit;
 
+/// The name a repository has by its [url]: what stands after the last slash,
+/// one at the very end passed over, without `.git`. Null where that is nothing.
+///
+/// It is the name Swift Package Manager gives a package it takes by url, whose
+/// products a manifest names by it, so what it says of a url is SwiftPM's rule
+/// and no other: `swift package dump-package` prints it as the `identity`.
+String? repositoryName(String url) {
+  final whole = url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+  final last = whole.substring(whole.lastIndexOf('/') + 1);
+  final name = last.endsWith('.git')
+      ? last.substring(0, last.length - '.git'.length)
+      : last;
+  return name.isEmpty ? null : name;
+}
+
 /// The variable that names the folder of built parents: it holds one folder
 /// for each commit, which the parent's own build fills and nothing changes
 /// afterwards. There is no default, so a parent nobody chose is never read.

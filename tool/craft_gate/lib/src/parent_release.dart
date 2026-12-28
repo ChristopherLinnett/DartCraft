@@ -26,11 +26,11 @@ bool isSchemeUrl(String text) =>
 
 /// Whether [text] names a Swift package the generated manifests can take: a
 /// URL with a scheme, or a git URL in the scp-like form git and the Swift
-/// tools take, that ends in a name ([swiftPackageName]).
+/// tools take, that ends in a name ([repositoryName]).
 bool isSwiftPackageUrl(String text) =>
     (isSchemeUrl(text) ||
         !text.contains(_written) && RegExp(r'^git@[^:]+:.+').hasMatch(text)) &&
-    swiftPackageName(text) != null;
+    repositoryName(text) != null;
 
 /// Whether [text] is a pattern Gradle finds each file of a release by: it
 /// tells one module, version and kind of file from another. The module is

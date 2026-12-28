@@ -44,21 +44,6 @@ Iterable<String> get craftbridgePropertiesKeys => _craftbridgeLines
     .map((line) => line.$1)
     .where((key) => key != craftbridgePatternKey);
 
-/// The name a plugin's Swift manifest gives the parent's Swift package while it
-/// takes it by path, from a built parent, which leaves the name to the manifest.
-const _builtSwiftPackage = 'SwiftEffects';
-
-/// The name Swift Package Manager gives the package it takes by [url], which a
-/// manifest names its products by: the url's last part, without `.git`. Null
-/// where [url] ends in no name, so no manifest could name a product of it.
-String? swiftPackageName(String url) {
-  final last = url.split(RegExp('[/:]')).last;
-  final name = last.endsWith('.git')
-      ? last.substring(0, last.length - '.git'.length)
-      : last;
-  return name.isEmpty ? null : name;
-}
-
 /// The text of a plugin's `android/generated/craftbridge.properties`, written
 /// by the generator [generator]: what `parent.gradle.kts` reads to find the
 /// parent's Kotlin libraries and to hold the plugin's [modules] of them to the
@@ -113,13 +98,16 @@ String swiftPackage(
 }) {
   final product = package.replaceAll('_', '-');
   final release = pin.release;
-  final parentPackage = release == null
-      ? _builtSwiftPackage
-      : swiftPackageName(release.swift) ??
-            (throw FormatException(
-              '${pin.file.path}: craftbridge/release/swift is ${release.swift}, '
-              'which ends in no name to take its products by',
-            ));
+  // The parent's package has one name, the one Swift Package Manager gives what
+  // it takes by url. A path leaves the name to the manifest, so a built parent
+  // is named so too, by the repository it was built from.
+  final parentUrl = release?.swift ?? pin.repository;
+  final parentPackage =
+      repositoryName(parentUrl) ??
+      (throw FormatException(
+        '${pin.file.path}: $parentUrl ends in no name to take the parent\'s '
+        'Swift products by',
+      ));
   final parentDependency = release != null
       ? '''
 let craftbridge: Package.Dependency = .package(url: "${release.swift}", exact: "${pin.version}")

@@ -37,9 +37,10 @@ Uri? askableAddress(String text) {
 /// says it holds none there (404). A redirect is followed, as a host that
 /// keeps its files elsewhere answers one.
 ///
-/// Any other answer, none within the deadline, and a host that cannot be
-/// reached are [HostUnanswered], in words that call the document [what]: no
-/// caller guesses at what a host did not say.
+/// Any other answer, a redirect that leads nowhere or never ends, none within
+/// the deadline, and a host that cannot be reached are [HostUnanswered], in
+/// words that call the document [what]: no caller guesses at what a host did
+/// not say.
 Future<({Object? json})?> askJson(
   Uri url, {
   required String what,
@@ -50,7 +51,7 @@ Future<({Object? json})?> askJson(
     final request = await client.getUrl(url).timeout(_hostDeadline);
     request.headers.set(HttpHeaders.acceptHeader, accept);
     final response = await request.close().timeout(_hostDeadline);
-    final body = await utf8.decodeStream(response).timeout(_hostDeadline);
+    // A refusal is told by its status alone: the page beside it may be no text.
     if (response.statusCode == HttpStatus.notFound) return null;
     if (response.statusCode != HttpStatus.ok) {
       throw HostUnanswered(
@@ -58,7 +59,15 @@ Future<({Object? json})?> askJson(
         'answered ${response.statusCode}, not a $what',
       );
     }
+    final body = await utf8.decodeStream(response).timeout(_hostDeadline);
     return (json: jsonDecode(body));
+  } on ArgumentError catch (error) {
+    // What the client throws for a redirect to an address it cannot ask, of
+    // another scheme or with no host: an error, though it is the host's doing.
+    throw HostUnanswered(
+      '$url',
+      'sends whoever asks to no address that can be asked: ${error.message}',
+    );
   } on FormatException {
     // Bytes that are no text, or a text that is no JSON.
     throw HostUnanswered('$url', 'answered no JSON $what');
