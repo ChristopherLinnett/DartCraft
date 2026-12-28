@@ -90,9 +90,10 @@ final class CraftJob {
   ///   [CraftException]: on Android the parent ends the call as a cancellation whose cause is that failure and
   ///   the host crosses the failure over it; on iOS the parent throws the failure itself.
   /// - In the instant in which the engine's answer is on its way to the call the call ends as cancelled all the
-  ///   same, and before it ends the parent deletes the files the finished work wrote, those alone: a file it
-  ///   cannot delete fails the job with an [IoException] that names it. An earlier file the work replaced does
-  ///   not come back, and what the work changed in the engine's document stays.
+  ///   same, and before it ends the parent deletes the files the finished work wrote, those alone, but for what
+  ///   the engine keeps of a job it stops on its way too, such as the files of a render queue's finished items. A
+  ///   file the parent cannot delete fails the job with an [IoException] that names it. An earlier file the work
+  ///   replaced does not come back, and what the work changed in the engine's document stays.
   /// - After the call has answered a cancel changes nothing, also where the host has not recorded the answer yet:
   ///   the job keeps its answer.
   ///

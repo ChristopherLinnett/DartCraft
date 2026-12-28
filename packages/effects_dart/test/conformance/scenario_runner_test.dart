@@ -659,6 +659,43 @@ equals = 3
       ]);
       expect(outcome.failures, isEmpty);
     });
+
+    test('sends each line after one whose reply reports a failure, as the '
+        'parent\'s runners do, and makes no later call of the step', () async {
+      final List<String> lines = <String>[];
+      final Rig rig = Rig(
+        line: (String line) {
+          lines.add(line);
+          return lines.length == 1
+              ? '{"jsonrpc":"2.0","id":1,"result":{"isError":true}}'
+              : '{"jsonrpc":"2.0","id":2,"result":{}}';
+        },
+      );
+      final Outcome outcome = await rig.run(
+        scenario('''
+[[scenario.step]]
+stdin = ['{"id":1}', '{"id":2}']
+[[scenario.step.call]]
+kind = "mcp"
+[[scenario.step.call]]
+kind = "request"
+method = "info"
+[[scenario.expect]]
+step = 0
+output = 0
+pointer = "/result/isError"
+equals = true
+[[scenario.expect]]
+step = 0
+output = 1
+pointer = "/id"
+equals = 2
+'''),
+      );
+      expect(lines, <String>['{"id":1}', '{"id":2}']);
+      expect(rig.transports.single.requests, isEmpty);
+      expect(outcome.failures, isEmpty);
+    });
   });
 
   group('what the steps leave', () {

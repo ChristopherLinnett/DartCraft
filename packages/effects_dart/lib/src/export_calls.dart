@@ -60,8 +60,8 @@ extension ExportCalls on EffectsEngine {
   /// file the disk will not let go of stays, and fails a cancelled export with an [IoException]
   /// that names it, or is named in the failure the export already had. Nothing here deletes
   /// anything. An export of the project's own render queue (`queue` in [extra]) writes to the
-  /// outputs its items name, and keeps the files of the items it finished when it is stopped on
-  /// its way or fails.
+  /// outputs its items name, and keeps the files of the items it finished however it ends, those
+  /// too of one that is cancelled in the instant its answer is on its way.
   ///
   /// So an app renders to a path where nothing stands, and finds its finished file there once the
   /// export has ended done, and nothing after any other ending. One that replaces a file renders

@@ -711,6 +711,49 @@ progress = { cancel_at = 0.5 }
       });
     }
 
+    // The kinds of path a step names, each with [path] in it.
+    Iterable<String> stepsNaming(String path) => <String>[
+      good('files = { script = "$path" }'),
+      good(
+        '[[scenario.step.call]]\nkind = "frame"\nformat = "png"\nout = "$path"',
+      ),
+      good().replaceFirst(
+        '[[scenario.step.call]]',
+        '[scenario.step.host]\nplugins = "$path"\n[[scenario.step.call]]',
+      ),
+    ];
+
+    for (final String path in <String>[
+      '<container><container>/x',
+      '.<container>/x',
+      '<container>x/a',
+      'in/<container>/x',
+      '<container>/<container>/x',
+    ]) {
+      test('a path of a step that says where the folder is elsewhere than as '
+          'its whole first part: "$path"', () {
+        for (final String corpus in stepsNaming(path)) {
+          expect(
+            refusalOf(corpus),
+            'T1: "$path" may say `<container>` only as its whole first part',
+            reason: corpus,
+          );
+        }
+      });
+    }
+
+    test('no path of a step that starts at the folder it says', () {
+      for (final String path in <String>[
+        '<container>',
+        '<container>/x',
+        'in/x',
+      ]) {
+        for (final String corpus in stepsNaming(path)) {
+          expect(Corpus.parse(corpus).scenarios, hasLength(1), reason: corpus);
+        }
+      }
+    });
+
     test('everything wrong at once, each named', () {
       expect(
         refusalOf(

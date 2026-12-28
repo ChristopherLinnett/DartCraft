@@ -158,6 +158,17 @@ String? _outside(String path) =>
     ? '"$path"'
     : null;
 
+/// Whether [path], one a step names, says [containerMarker] elsewhere than as its whole first part. Only
+/// there do the parent's runners take it to one place: its desktop's writes the folder's path in place
+/// of the marker and its phones' write `.`, so any other is a file the one does not find and the others
+/// may find beside the folder.
+bool _marksElsewhere(String path) {
+  final List<String> parts = path.split('/');
+  return parts
+      .skip(parts.first == containerMarker ? 1 : 0)
+      .any((String part) => part.contains(containerMarker));
+}
+
 /// [text] as a JSON string literal: the one way a pointer or a name is written in a refusal or a
 /// failure, as the parent's runners write it, which is as its desktop runner's `serde_json` writes one
 /// and `jsonEncode` writes too, a slash and every scalar past ASCII left as they are.
@@ -358,7 +369,7 @@ final class Corpus {
   /// Throws a [CorpusRefusal] for a key or a kind the runner does not read, and, naming every one, for
   /// what makes the corpus unusable: no scenario, one no failure could name, a step a side cannot run,
   /// an expectation that does not state exactly one thing, a check of a step that is not there, or a
-  /// path that leaves the folder.
+  /// path that leaves the folder or says where it is elsewhere than at its start.
   factory Corpus.read(
     Map<String, Object?> document, {
     Map<String, Object?> figures = const <String, Object?>{},
@@ -537,6 +548,11 @@ final class Scenario {
         yield "$id: $quoted must be a relative path that stays in the scenario's folder";
       }
     }
+    for (final Step step in steps) {
+      for (final String path in step._paths.where(_marksElsewhere)) {
+        yield '$id: "$path" may say `$containerMarker` only as its whole first part';
+      }
+    }
     for (final Folder folder in folders) {
       if (folder.path == '.') continue;
       if (_outside(folder.path) case final String quoted) {
@@ -590,8 +606,8 @@ final class Host {
     return host;
   }
 
-  /// The plug-in folder the app names, relative to the scenario's folder, which `<container>` in it is
-  /// too; plug-ins are off without one.
+  /// The plug-in folder the app names, relative to the scenario's folder, which `<container>` at its
+  /// start is too; plug-ins are off without one.
   final String? plugins;
 
   /// The app is handed the GPU.

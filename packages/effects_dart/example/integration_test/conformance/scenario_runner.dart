@@ -116,8 +116,8 @@ String? rendererFailure(Object? info, {required bool onTheGPU}) {
   return "the step's render on the CPU is on the GPU, ${shown(adapter)}";
 }
 
-/// Where [path], one a step names inside the scenario's folder [container], is: `<container>` in it is
-/// that folder too.
+/// Where [path], one a step names inside the scenario's folder [container], is: `<container>`, which the
+/// corpus's reader takes only as the path's whole first part, is that folder too.
 String _pathIn(String container, String path) =>
     '$container/${path.replaceAll(containerMarker, '.')}';
 
@@ -513,10 +513,11 @@ final class ScenarioRunner {
 
   /// One step: an engine started afresh over the scenario's folder, on the GPU when [gpu] says, the
   /// step's calls made on it in order, and the documents of the last call's answer, or of the first
-  /// that is refused or reports a failure, which ends the step. A step whose host asks for the GPU
-  /// first asks the engine, after the start that started it, where it renders, and the step is not
-  /// judged from there when it renders elsewhere: what it would print on the wrong side would be
-  /// judged for the right one.
+  /// call that is refused or reports a failure, which ends the step. The lines of an MCP call are one
+  /// call: each is sent whatever an earlier one's reply reports, as the parent's runners send them.
+  /// A step whose host asks for the GPU first asks the engine, after the start that started it, where
+  /// it renders, and the step is not judged from there when it renders elsewhere: what it would print
+  /// on the wrong side would be judged for the right one.
   /// The engine ends with the step, and one that does not end cleanly is a failure [unclean] is
   /// told of. Throws a [RunnerFailure] that names the step when it cannot be judged. A wait of the
   /// step that fails ends the test by its own words, and leaves the engine to the tear-down [made]
