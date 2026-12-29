@@ -12,10 +12,11 @@ import 'package:integration_waits/waits.dart';
 import 'stand_in_engine.dart';
 
 /// What the native side sent a Dart that ended, on a device: what its Dart did not take comes back, and no block it
-/// took does. Where a round left whole replies, its count of what came back is exact; where answers were on their
-/// way, the rounds are counted as one, since a process counts frees and cannot say which block came back or in
-/// which round. A block given back twice, or under a Dart that reads it, ends the process, and one that is not
-/// given back stays in the allocator's count. A hot restart, which no test can make, is `tool/hot_restart.dart`'s.
+/// took does. Each round counts what was sent, what its Dart took and what came back, and the three add up whatever the
+/// moment the Dart ended at. A process counts frees and cannot say which block each was of: `BlockDeliveryTest` on
+/// Android and `BlockDeliveryTests` on iOS hold each block by its address. A block given back twice, or under a Dart
+/// that reads it, ends the process, and one that is not given back stays in the allocator's count. A hot restart, which
+/// no test can make, is `tool/hot_restart.dart`'s.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -31,6 +32,12 @@ void main() {
     enginesChannel.invokeMethod<int>('nativeFrees'),
     'the count of blocks the native side has freed',
   ))!;
+
+  Future<Map<String, int>> standIns() async =>
+      (await answered<Map<String, int>?>(
+        enginesChannel.invokeMapMethod<String, int>('standIns'),
+        'the counts of stand-in engines and of their answers',
+      ))!;
 
   Future<(CraftEngine, Future<void> Function(CraftEngine))> start() =>
       startStandIn('a stand-in engine start beside the native free counts');
@@ -94,46 +101,45 @@ void main() {
 
   boundedTest(
     'a Flutter engine that ends with answers on their way to its Dart gives '
-    'back at least as many blocks as it had rounds over all of them, and its '
-    'heap did not grow past the bound',
+    'back every one that was sent and not taken, each once, at each moment '
+    'of their way',
     () async {
-      const rounds = 24;
+      // A round for each count of the answers that are on their way as the Flutter engine ends, from none to all of
+      // them, four times over.
+      const rounds = 4 * (manyAnswers + 1);
       await spend(settle, 'the heap to stand still before all of the rounds');
       final before = await heap();
-      final beforeRounds = await frees();
+      // Both counts run on over the rounds, so a block given back once more after its round is over is not lost
+      // between two of them.
+      final freesBefore = await frees();
+      var left = 0;
       for (var round = 0; round < rounds; round++) {
-        await answered(
+        final onTheirWay = round % (manyAnswers + 1);
+        final answersBefore = (await standIns())['largeAnswers']!;
+        final found = (await answered(
           enginesChannel.invokeMapMethod<String, Object?>('spawn', {
             'entrypoint': 'engineOfManyAnswers',
           }),
           'the spawned engine of round $round',
-        );
-        // Each round ends at another moment of the answers' way.
-        await spend(
-          Duration(milliseconds: 13 * (round % 8)),
-          'another moment of the answers\' way, in round $round',
-        );
+        ))!;
         await answered(
-          enginesChannel.invokeMethod<void>('destroy'),
-          'the destroy of the second engine of round $round',
+          endWithAnswersOnTheirWay(found, answers: onTheirWay),
+          'the end of the second engine of round $round',
         );
+        // An engine gives every answer it was asked for before it ends, so none is sent once it has.
+        await waitUntil(() async {
+          final now = await standIns();
+          return now['ended'] == now['started'];
+        }, 'the stand-in engine of round $round to end');
+        final sent = (await standIns())['largeAnswers']! - answersBefore;
+        final taken = found['taken']! as int;
+        final words = 'round $round: $sent answers sent, $taken of them taken';
+        expect(sent - taken, greaterThanOrEqualTo(onTheirWay), reason: words);
+        left += sent - taken;
+        expect(await freedSince(freesBefore, left), left, reason: words);
       }
-      final freed = await freedSince(beforeRounds, rounds);
-      // What these checks say, and no more: over all the rounds at least as many blocks were given back as there
-      // were rounds, and the heap did not grow past the bound. A process counts frees and cannot name which block
-      // any one of them was nor in which round it came back: one 4 MiB answer kept under the bound still passes
-      // here. Each block is held by its address where the host's own `detach` and `end` run before a memory that
-      // counts each one: `every answer on its way when the engine goes, none taken, has its address freed once as
-      // its session ends` in `BlockDeliveryTest` on Android and
-      // `everyAnswerOnItsWayWhenTheEngineGoesNoneTakenHasItsAddressFreedOnceAsItsSessionEnds` in
-      // `BlockDeliveryTests` on iOS, each handing over one answer of every form that carries a block, then
-      // detaching, ending the session, and finding each address freed once and no other freed at all.
-      expect(freed, greaterThanOrEqualTo(rounds));
-      expect(
-        await heap() - before,
-        lessThan(rounds * manyAnswersBytes ~/ 4),
-        reason: 'at least $freed blocks were given back natively',
-      );
+      // What its Dart took is that Dart's to give back, which the native side does not count.
+      expect(await heap() - before, lessThan(rounds * manyAnswersBytes ~/ 4));
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );
