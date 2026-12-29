@@ -220,70 +220,36 @@ void main() {
     },
   );
 
-  test('a batch opens its composition as the engine does, and a refused one opens nothing', () {
+  test('a removal leaves the active composition as it was, as the engine does: '
+      'made, undone, made again and refused', () {
     final InspectorScene scene = InspectorScene()..deactivate();
     Object? active() =>
         ((scene.read(EngineTools.getState, <String, Object?>{})!
                 as EngineJson)['state']!
             as EngineJson)['active_comp'];
-    SentParams batch(String path, Object? time) => SentParams(<String, Object?>{
-      EngineBatchKeys.label: 'Delete Keyframes',
-      EngineBatchKeys.steps: <Object?>[
-        <String, Object?>{
-          'command': EngineCommandIds.compOpen,
-          'params': SentParams(<String, Object?>{
-            CompOpenKeys.comp: sceneComposition,
-          }),
-        },
-        <String, Object?>{
-          'command': EngineCommandIds.keysSelect,
-          'params': SentParams(<String, Object?>{
-            // The model types the keyframes a selection names as JSON, so their fields are
-            // written as the engine's description of the key spells them.
-            KeysSelectKeys.keys: <Object?>[
-              <String, Object?>{
-                'layer': const ItemReference.id(sceneLayer),
-                'path': path,
-                'time': time,
-              },
-            ],
-            KeysSelectKeys.timeBase: KeysSelectTimeBase.comp.word,
-          }),
-        },
-        <String, Object?>{
-          'command': EngineCommandIds.keysDelete,
-          'params': const SentParams(<String, Object?>{}),
-        },
-      ],
-    });
+    void remove(String path, double time) => scene.command(
+      EngineCommandIds.engineBatch,
+      SentParams(<String, Object?>{
+        EngineBatchKeys.label: InspectorController.removeKeyframeStepName,
+        EngineBatchKeys.steps: removalOf(path, time),
+      }),
+    );
+    void travel(String command) =>
+        scene.command(command, const SentParams(<String, Object?>{}));
 
     expect(active(), isNull);
     expect(scene.keyTimes(opacityPath), <double>[1, 2]);
-    scene.command(EngineCommandIds.engineBatch, batch(opacityPath, 2));
+    remove(opacityPath, 2);
     expect(scene.keyTimes(opacityPath), <double>[1]);
-    expect(active(), sceneComposition);
-    // The step is undone and made again; the opening holds through the undo, as the engine's
-    // does: which composition is active is no state of the history.
-    scene.command(
-      EngineCommandIds.editUndo,
-      const SentParams(<String, Object?>{}),
-    );
+    expect(active(), isNull);
+    travel(EngineCommandIds.editUndo);
     expect(scene.keyTimes(opacityPath), <double>[1, 2]);
-    expect(active(), sceneComposition);
-    scene.command(
-      EngineCommandIds.editRedo,
-      const SentParams(<String, Object?>{}),
-    );
+    expect(active(), isNull);
+    travel(EngineCommandIds.editRedo);
     expect(scene.keyTimes(opacityPath), <double>[1]);
-    expect(active(), sceneComposition);
-    // A batch that is refused leaves everything as it was, the composition it had opened
-    // among it: nothing is active again, no step was made, nothing changed.
-    scene.deactivate();
+    expect(active(), isNull);
     final List<String> stepsBefore = scene.steps;
-    expect(
-      () => scene.command(EngineCommandIds.engineBatch, batch(positionPath, 1)),
-      throwsA(isA<CraftException>()),
-    );
+    expect(() => remove(positionPath, 1), throwsA(isA<CraftException>()));
     expect(active(), isNull);
     expect(scene.steps, stepsBefore);
     expect(scene.keyTimes(opacityPath), <double>[1]);

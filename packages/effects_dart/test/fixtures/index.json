@@ -697,17 +697,17 @@
    "about": "The inspector controller's operations, each followed by what a round reads and by the undo that takes it back.",
    "steps": {
     "file": "ct.inspector.steps.jsonl",
-    "lines": 990,
-    "bytes": 120656,
-    "crc32": 2789493953,
-    "sha256": "6af1eb1d85dcbffe5c47e94bcaae1f266eabc812515ba8e8af845c1a927f6743"
+    "lines": 1064,
+    "bytes": 131177,
+    "crc32": 1166466233,
+    "sha256": "6d000f190c1bbf1fe8318c4b9aea53f8d286391017e046e9d2076baac056988d"
    },
    "replies": {
     "file": "ct.inspector.replies.jsonl",
-    "lines": 990,
-    "bytes": 1224716,
-    "crc32": 430636656,
-    "sha256": "1dcfbc66a952cd7f3829001f8f2c0e12599da1114866674e77319b9a350cd144"
+    "lines": 1064,
+    "bytes": 1327482,
+    "crc32": 1188988266,
+    "sha256": "0b8dd9474812a0ce52fe3891b5458a6fed743c4475458efbd8f6d1f396d905cb"
    },
    "refused": [
     539,
@@ -746,7 +746,7 @@
      "line": 587,
      "refused": {
       "kind": "CommandFailed",
-      "message": "engine.batch: step 2 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"
+      "message": "engine.batch: step 2 (keys.delete): invalid parameters for `keys.delete`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"
      }
     },
     {
@@ -930,16 +930,16 @@
    "steps": {
     "file": "ed.inspector.steps.jsonl",
     "lines": 370,
-    "bytes": 52419,
-    "crc32": 1543764300,
-    "sha256": "61aa51a0ddde44e4ad850c16e7fd3492e210ee6f3d1e678a9011238c1461f257"
+    "bytes": 52912,
+    "crc32": 3098295434,
+    "sha256": "5f256baaaeaa78f9e341c507d033b11e17f28f2fb2bb12e33d4b2d8132ba3ea9"
    },
    "replies": {
     "file": "ed.inspector.replies.jsonl",
     "lines": 370,
-    "bytes": 516298,
-    "crc32": 1818134668,
-    "sha256": "b1281aa0809ba478aa6c7ebeba93ce56a4c757b27a0a1d792bc0cfd8b92a7ea5"
+    "bytes": 519369,
+    "crc32": 2821172185,
+    "sha256": "287c75b76e062eaac15a73d6be1585d811258dea149038d1eb5f508f39bb43fd"
    },
    "refused": [
     114,
@@ -1027,14 +1027,14 @@
      "line": 249,
      "refused": {
       "kind": "CommandFailed",
-      "message": "engine.batch: step 4 (keys.select): invalid parameters for `keys.select`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"
+      "message": "engine.batch: step 3 (keys.delete): invalid parameters for `keys.delete`: `Rotation` has no keyframes; the batch was rolled back (nothing changed)"
      }
     },
     {
      "line": 264,
      "refused": {
       "kind": "CommandFailed",
-      "message": "engine.batch: step 2 (keys.select): invalid parameters for `keys.select`: `Position` has no keyframes; the batch was rolled back (nothing changed)"
+      "message": "engine.batch: step 2 (keys.delete): invalid parameters for `keys.delete`: `Position` has no keyframes; the batch was rolled back (nothing changed)"
      }
     },
     {

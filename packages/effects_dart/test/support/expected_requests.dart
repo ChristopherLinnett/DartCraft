@@ -34,6 +34,40 @@ Future<void> expectMadeBy(
   String? reason,
 }) async => expect(sent, await requestsMadeBy(calls), reason: reason);
 
+/// The steps of the batch the removal of one keyframe is expected to send: the removal, which names
+/// the keyframe at [time] on [timeBase] and its composition, between two readings of its property,
+/// which say between them which one went.
+List<RunStep> keyframeRemoval({
+  required int composition,
+  required int layer,
+  required String path,
+  required double time,
+  required KeysDeleteTimeBase timeBase,
+}) {
+  final RunStep read = PropCommands.getStep(
+    layer: ItemReference.id(layer),
+    path: path,
+    comp: ItemReference.number(composition),
+  );
+  return <RunStep>[
+    read,
+    KeysCommands.deleteStep(
+      // The model types the keyframes a removal names as JSON, so their fields are written as the
+      // engine's description of the key spells them.
+      keys: <Object?>[
+        <String, Object?>{
+          'layer': ItemReference.id(layer),
+          'path': path,
+          'time': time,
+        },
+      ],
+      timeBase: timeBase,
+      comp: ItemReference.number(composition),
+    ),
+    read,
+  ];
+}
+
 /// The key of the undo step that [request], what [command] was sent with, carries: the same in
 /// every call of one gesture.
 String undoStepOf(String command, SentParams request) =>

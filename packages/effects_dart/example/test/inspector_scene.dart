@@ -8,6 +8,7 @@ import 'dart:math';
 import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
 
+import '../../test/support/expected_requests.dart';
 import '../../test/support/sent_params.dart';
 import '../integration_test/recorded_refusals.dart';
 import 'inspector_session.dart';
@@ -38,6 +39,20 @@ const int mostReads = 10000;
 /// The frames of the scene's composition in a second, and how many it has.
 const int _frameRate = 30;
 const int _frames = 300;
+
+/// The steps, as the engine is sent them, of the batch that removes the keyframe at [time] of the
+/// property at [path] of the scene's layer.
+Object? removalOf(String path, double time) => jsonDecode(
+  jsonEncode(
+    keyframeRemoval(
+      composition: sceneComposition,
+      layer: sceneLayer,
+      path: path,
+      time: time,
+      timeBase: KeysDeleteTimeBase.comp,
+    ),
+  ),
+);
 
 /// An object as the engine writes it: a reply, a node of a property tree, a property, a keyframe.
 typedef EngineJson = Map<String, Object?>;
@@ -125,7 +140,7 @@ final class InspectorScene {
     // scene. What is answered, of every read, is one deep copy made in this one place once the
     // reply is complete: what a reader holds is never a part of the scene for it to change,
     // and a misread spoils its copy while the scene stands as it was.
-    final EngineJson working = jsonDecode(jsonEncode(reply))! as EngineJson;
+    final EngineJson working = _copyOf(reply);
     switch (tool) {
       case EngineTools.getProperty:
         _readNow(working);
@@ -160,6 +175,9 @@ final class InspectorScene {
     misread?.call(tool, arguments, answer);
     return answer;
   }
+
+  static EngineJson _copyOf(EngineJson reply) =>
+      jsonDecode(jsonEncode(reply))! as EngineJson;
 
   StandInRefusal _unread(String tool, EngineJson arguments) {
     final int? layer = _layerNamed(arguments['layer']);
@@ -439,16 +457,11 @@ final class InspectorScene {
   /// step by. A change that fails leaves the document whole.
   T _step<T>(String label, Object? merge, T Function() change) {
     final String before = jsonEncode(_document);
-    // Which composition is active is no state of the history: a batch that opens one leaves it
-    // the active one even once its step is undone, as the engine at the pin answers. A step
-    // that fails leaves everything as it was, the editor's own state among it.
-    final Object? activeBefore = _state['active_comp'];
     final T answer;
     try {
       answer = change();
     } on Object {
       _restore(before);
-      _state['active_comp'] = activeBefore;
       rethrow;
     }
     final String after = jsonEncode(_document);
@@ -691,8 +704,6 @@ final class InspectorScene {
   /// Runs the steps of a batch, each as the engine runs it: a step that is refused undoes them all.
   EngineJson _batch(List<Object?> steps) {
     final List<Object?> results = <Object?>[];
-    EngineJson? selected;
-    EngineJson? of;
     for (final Object? step in steps) {
       if (step case {
         'command': final String command,
@@ -700,23 +711,26 @@ final class InspectorScene {
       }) {
         final SentParams params = SentParams(sent);
         switch (command) {
-          case EngineCommandIds.compOpen:
-            _inTheComposition(params[CompOpenKeys.comp]);
-            // The engine answers getState with the opened composition as the active one, and
-            // stays so after the step's undo: the opening holds through, and it is the one
-            // wrapper of the step that puts this state straight — a refused batch gives it
-            // back with everything else.
-            _state['active_comp'] = sceneComposition;
-            results.add(<String, Object?>{'comp': sceneComposition});
-          case EngineCommandIds.keysSelect:
-            // The model types the keyframes a selection names as JSON, so the fields of the one
+          case EngineCommandIds.propGet:
+            final EngineJson held = _copyOf(
+              _propertyOf(
+                command,
+                comp: params[PropGetKeys.comp],
+                layer: params[PropGetKeys.layer],
+                path: params[PropGetKeys.path],
+              ),
+            );
+            _readNow(held);
+            results.add(held);
+          case EngineCommandIds.keysDelete:
+            // The model types the keyframes a removal names as JSON, so the fields of the one
             // named here are read as the engine's description of the key spells them.
             final EngineJson named =
-                (params[KeysSelectKeys.keys]! as List<Object?>).single!
+                (params[KeysDeleteKeys.keys]! as List<Object?>).single!
                     as EngineJson;
-            of = _propertyOf(
+            final EngineJson of = _propertyOf(
               command,
-              comp: sceneComposition,
+              comp: params[KeysDeleteKeys.comp],
               layer: named['layer'],
               path: named['path'],
             );
@@ -729,32 +743,9 @@ final class InspectorScene {
                 'the batch was rolled back (nothing changed)',
               );
             }
-            selected = keys[_nearest(keys, named['time'])];
-            final EngineJson warned = _warned(
-              _layerIn(named['layer']),
-              _timeOf(selected),
-            );
-            results.add(<String, Object?>{
-              'count': 1,
-              'keys': <Object?>[
-                <String, Object?>{
-                  'compTime': selected['compTime'],
-                  'layer': _layerIn(named['layer']),
-                  'layerTime': selected['layerTime'],
-                  'prop': of['uid'],
-                  'time': selected['time'],
-                  ...warned,
-                },
-              ],
-              ...warned,
-            });
-          case EngineCommandIds.keysDelete:
-            if (of == null || selected == null) {
-              throw StateError('no keyframe is selected to be deleted');
-            }
             // What is left of the last keyframe is the value it had.
             of['value'] = _valueAt(of, _seconds);
-            _keysOf(of).remove(selected);
+            keys.removeAt(_nearest(keys, named['time']));
             results.add(1);
           default:
             throw StateError('the scene runs no $command in a batch');

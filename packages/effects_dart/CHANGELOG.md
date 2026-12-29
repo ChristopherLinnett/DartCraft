@@ -13,6 +13,7 @@
 - `replay` checks each step as it reaches it: one the engine refuses is a step that failed, with the steps before it run and kept, where it refused the whole script and ran none of it.
 - A template opened, rendered or drawn in a call that is refused leaves the project and its undo history as they were, where the imported template stayed.
 - Every field the document reads of the engine's replies is read through a view generated from CraftBridge's API surface, so one a later engine renames or drops, or describes as another kind than it is read as, fails this package's build and no read in an app. What is read as any JSON, such as what an expression gives, is taken whatever its kind.
+- `InspectorController.removeKeyframe` acts in the composition it is given and leaves the active composition, the playheads and what is selected as they were, an undo too, where it made its composition the active one and left no keyframe selected; a removed keyframe that was selected is selected no longer. A caller that leaned on the opening opens the composition itself, with `comp.open`. On a layer that is locked, whose keyframes the engine leaves as they are, it fails with a `CommandFailedException` that says so, where it failed with an `InternalErrorException` about the reply.
 
 ## 0.19.0
 

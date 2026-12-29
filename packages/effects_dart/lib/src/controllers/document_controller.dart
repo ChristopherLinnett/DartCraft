@@ -53,8 +53,8 @@ abstract base class DocumentController {
   /// active composition whatever `comp` names is given it neither way.
   ///
   /// What a command does with the key is the command's own: most act in that composition, and a
-  /// few read the active composition's playhead or its selected keyframes whatever the key says,
-  /// which is why a controller opens the composition first for those.
+  /// few act at the active composition's playhead whatever the key says, which is why a controller
+  /// opens the composition first for those.
   @protected
   Map<String, Object?> inComposition(int composition) => <String, Object?>{
     EffectsEngine.compositionKey: composition,

@@ -1,9 +1,9 @@
 // The calls and the gestures an inspector is built from: a layer's property values, its
 // keyframes, its effects and its expressions.
 
+import 'package:dart_craft/dart_craft.dart';
 import 'package:flutter/foundation.dart';
 
-import '../generated/comp_commands.dart';
 import '../generated/effect_commands.dart';
 import '../generated/engine_command_ids.dart';
 import '../generated/engine_commands.dart';
@@ -62,8 +62,7 @@ final class InspectorController extends DocumentController {
   /// The name of the undo step [removeKeyframe] makes, which is the one the engine gives its own
   /// removal of keyframes.
   ///
-  /// A removal is a batch of three commands, and the engine names a batch's step as the batch
-  /// says.
+  /// A removal is a batch, and the engine names a batch's step as the batch says.
   static const String removeKeyframeStepName = 'Delete Keyframes';
 
   late final _SelectedLayers _selected = _SelectedLayers(document);
@@ -243,20 +242,20 @@ final class InspectorController extends DocumentController {
     );
   }
 
-  /// Makes [composition] the active composition and removes the keyframe at [time] seconds, on
-  /// [clock], of the property at [path] of [layer] in it, in one undo step, and answers where the
-  /// keyframe it removed was.
+  /// Removes the keyframe at [time] seconds, on [clock], of the property at [path] of [layer] in
+  /// [composition], in one undo step, and answers where the keyframe it removed was.
   ///
-  /// The engine removes the keyframes that are selected, and selects them in the active
-  /// composition alone, where [layer] names no layer when it is no id of that composition's. So
-  /// the call opens [composition], selects the keyframe and removes it: a composition that was not
-  /// the active one is from then on, and stays so after an undo, as a `TimelineController.split`
-  /// leaves it, and the keyframes that were selected are no longer. The
-  /// engine selects the keyframe nearest to [time], so [time] is passed as the property's slice
+  /// The engine takes the keyframe nearest to [time], so [time] is passed as the property's slice
   /// gives it, and the answer says which it was.
   ///
-  /// Throws whatever the engine refuses the call with, such as a property with no keyframes:
-  /// nothing is changed then, and the active composition and the selection are as they were.
+  /// The active composition, the playheads and what is selected stay as they are, whichever
+  /// composition is active, and an undo leaves them so too. The one exception is the removed
+  /// keyframe itself: one that was selected is selected no longer, and an undo that brings it back
+  /// does not select it again.
+  ///
+  /// Throws whatever the engine refuses the call with, such as a property with no keyframes, and a
+  /// [CommandFailedException] when the engine passes over the keyframe, as it does on a layer that
+  /// is locked. Nothing is changed then.
   Future<KeyframeTime> removeKeyframe({
     required int composition,
     required int layer,
@@ -264,12 +263,20 @@ final class InspectorController extends DocumentController {
     required double time,
     KeyClock clock = KeyClock.layer,
   }) async {
+    // The engine answers a removal with a count alone, and which keyframe is the nearest is its
+    // own to say. So the batch reads the property on both sides of the removal: the keyframe the
+    // second reading lacks is the one that went.
+    final RunStep read = PropCommands.getStep(
+      layer: ItemReference.id(layer),
+      path: path,
+      comp: ItemReference.number(composition),
+    );
     final Object? reply = await engine.engine.batch(
       steps: <RunStep>[
-        CompCommands.openStep(comp: ItemReference.number(composition)),
-        KeysCommands.selectStep(
-          // The model types the keyframes a selection names as JSON, so the fields of the one
-          // named here are written by hand, as the engine's description of the key spells them.
+        read,
+        KeysCommands.deleteStep(
+          // The model types the keyframes a removal names as JSON, so the fields of the one named
+          // here are written by hand, as the engine's description of the key spells them.
           keys: <Object?>[
             <String, Object?>{
               'layer': ItemReference.id(layer),
@@ -277,21 +284,36 @@ final class InspectorController extends DocumentController {
               'time': time,
             },
           ],
-          timeBase: clock._toSelect,
+          timeBase: clock._toDelete,
+          comp: ItemReference.number(composition),
         ),
-        KeysCommands.deleteStep(),
+        read,
       ],
       label: removeKeyframeStepName,
     );
-    final ReplyValue selected = batchResult(reply, 1)['keys'];
-    final List<KeyframeTime> removed = selected.each(_keyframeTime);
+    if (batchResult(reply, 1).integer == 0) {
+      const String words =
+          'the engine removed no keyframe: it leaves those of a locked layer as they are';
+      throw const CommandFailedException(
+        EngineCommandIds.keysDelete,
+        words,
+        message: '${EngineCommandIds.keysDelete}: $words',
+      );
+    }
+    final ReplyValue before = batchResult(reply, 0)['keys'];
+    final ReplyValue after = batchResult(reply, 2)['keys'];
+    final Set<KeyframeTime> left = after.each(_keyframeTime).toSet();
+    final List<KeyframeTime> removed = <KeyframeTime>[
+      for (final KeyframeTime key in before.each(_keyframeTime))
+        if (!left.contains(key)) key,
+    ];
     return removed.length == 1
         ? removed.single
         : throw answeredBadly(
-            selected.read,
-            selected.value,
-            'one keyframe',
-            field: selected.path,
+            before.read,
+            before.value,
+            'one keyframe gone from `${after.path}`',
+            field: before.path,
           );
   }
 
@@ -491,9 +513,9 @@ extension on KeyClock {
     KeyClock.composition => KeysSetTimeBase.comp,
   };
 
-  KeysSelectTimeBase get _toSelect => switch (this) {
-    KeyClock.layer => KeysSelectTimeBase.layer,
-    KeyClock.composition => KeysSelectTimeBase.comp,
+  KeysDeleteTimeBase get _toDelete => switch (this) {
+    KeyClock.layer => KeysDeleteTimeBase.layer,
+    KeyClock.composition => KeysDeleteTimeBase.comp,
   };
 }
 
