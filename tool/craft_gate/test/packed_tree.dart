@@ -65,15 +65,7 @@ final class Packing {
   }) async {
     final packing = Packing._(shell, at);
     try {
-      final files = await filesOf(root, shell);
-      for (final file in files) {
-        if (isLink(root, file)) {
-          packing.copy.link(file, Link(p.join(root.path, file)).targetSync());
-          continue;
-        }
-        final held = File(p.join(root.path, file));
-        packing.copy.writeBytes(file, held.readAsBytesSync());
-      }
+      final files = await packing.copy.copyFrom(root, shell);
       for (final file in files) {
         if (p.basename(file) != '.pubignore') continue;
         packing.copy.write(
@@ -98,9 +90,7 @@ final class Packing {
     return packing;
   }
 
-  Packing._(this.shell, Directory? at) : copy = TestTree.bare(at: at) {
-    copy.git(['config', 'core.excludesFile', '/dev/null']);
-  }
+  Packing._(this.shell, Directory? at) : copy = TestTree.bare(at: at);
 
   /// The tools, as the caller has them.
   final Shell shell;

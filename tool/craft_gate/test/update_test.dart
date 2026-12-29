@@ -6,6 +6,7 @@ import 'package:craft_gate/craft_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import 'loopback_server.dart';
 import 'recording_shell.dart';
 import 'stop_streams.dart';
 import 'test_tree.dart';
@@ -22,7 +23,7 @@ const _program = '/stand-in/craftbridge-effects-codegen';
 /// The two places of the parent's release that a test names: stand-ins on no
 /// host, since the places are the parent's and no test reaches one.
 const _standInMaven = 'file:///stand-in/maven';
-const _standInSwift = 'file:///stand-in/SwiftEffects';
+const _standInSwift = 'file:///stand-in/craftbridge';
 
 /// The engine commit of the stand-in parents, and the section of the gate
 /// file that registers how a plugin's recordings are made again. The word
@@ -227,6 +228,18 @@ let package = Package(
 String _pigeonLine(String version) =>
     'packages:\n  pigeon:\n    version: $version\n';
 
+/// Puts [value] at [path], keys joined by `/`, in the decoded JSON [document],
+/// or takes out what stands there where [value] is null.
+void _put(Map<String, Object?> document, String path, Object? value) {
+  final keys = path.split('/');
+  final last = keys.removeLast();
+  var at = document;
+  for (final key in keys) {
+    at = at[key] as Map<String, Object?>;
+  }
+  value == null ? at.remove(last) : at[last] = value;
+}
+
 /// A scratch world: a CraftBridge of three commits on its `main` and one
 /// beside it, the built parents of some of them, the repository under
 /// update, and a stand-in for every tool the command runs but git.
@@ -370,7 +383,7 @@ final class _World {
 
   /// The two places of a parent's release, made for real and local: a file
   /// Maven repository that holds a folder for each of [versions], and a git
-  /// Swift package, named as the parent's is, that tags each of them. Nothing
+  /// Swift package that tags each of them. Nothing
   /// is reached beyond the sandbox, and git is asked for the tags as it is
   /// asked of any host. [tagLater] tags one more version, as the parent's
   /// next release does.
@@ -379,8 +392,7 @@ final class _World {
     final maven = Directory(p.join(sandbox.path, 'maven'))..createSync();
     swiftPackage =
         TestTree.bare(
-            at: Directory(p.join(sandbox.path, swiftParentPackage))
-              ..createSync(),
+            at: Directory(p.join(sandbox.path, 'swift-package'))..createSync(),
           )
           ..write('Package.swift', '// stand-in\n')
           ..commit();
@@ -856,7 +868,7 @@ void main() {
     }
 
     /// The first release of a repository that takes CraftBridge itself, which
-    /// names both places, since nothing else there can.
+    /// names both places, so no parent's release is asked for them.
     const releasing = [
       '--release',
       '0.1.0',
@@ -895,41 +907,407 @@ void main() {
       expect(world.compared, isEmpty);
     });
 
-    group('with no place named anywhere refuses, naming the option, with '
-        'nothing changed,', () {
-      const noMaven = (
-        "the Maven repository the parent's release put its Android artifacts "
-            'in',
-        '--maven <central-or-url>',
-      );
-      const noSwift = (
-        "the Swift package the parent's release tagged with 0.1.0",
-        '--swift <swift-package-url>',
-      );
-      const nothingChosen =
-          "update: a release's two places are the parent's, and come with its "
-          'release: nothing here chooses one, and nothing changed.';
-      for (final (name, arguments, unnamed) in [
-        ('the Maven repository', ['--swift', _standInSwift], [noMaven]),
-        ('the Swift package', ['--maven', _standInMaven], [noSwift]),
-        ('either place', <String>[], [noMaven, noSwift]),
-      ]) {
-        test(name, () async {
-          core();
-          final before = world.tree;
-          expect(await world.update(['--release', '0.1.0', ...arguments]), 1);
-          expect(world.said, [
-            for (final (what, option) in unnamed)
-              'update: nothing names $what, and ${path(parentFile)} holds no '
-                  'release block to take it from: give it with $option.',
-            nothingChosen,
-          ]);
-          expect(world.tree, before);
-          // Refused before the machine or any host is asked anything.
-          expect(world.shell.ran, isEmpty);
-          expect(world.swiftAsked, isEmpty);
+    group('for the first time takes the places the command line does not name '
+        'from the parent\'s own release', () {
+      late LoopbackServer host;
+      const release = '/owner/craftbridge/releases/download/0.1.0';
+      const pattern = '[revision]/[artifact]-[revision](-[classifier]).[ext]';
+      const maven = 'https://example.com/owner/craftbridge/releases/download';
+      const swift = 'https://example.com/owner/craftbridge';
+
+      /// What the parent's release says, as its release script writes it.
+      late Map<String, Object?> places;
+
+      /// What the host answers with instead: a status, or the file's own bytes,
+      /// all of them or one short of what it announces; and where it sends
+      /// whoever asks for the file.
+      int? status;
+      List<int>? bytes;
+      late bool whole;
+      late String? sentTo;
+
+      /// A block of the pin that names the three.
+      String blockWith(String maven, String swift) =>
+          '  release:\n'
+          '    maven: $maven\n'
+          '    pattern: "$pattern"\n'
+          '    swift: $swift\n';
+
+      /// Makes [repository] the parent's in the pin, and commits it.
+      void pinned(String repository) => world.repo
+        ..write(
+          parentFile,
+          world.repo
+              .textOf(parentFile)
+              .replaceFirst(world.craftbridge.root.path, repository),
+        )
+        ..commit();
+
+      setUp(() async {
+        core();
+        status = null;
+        bytes = null;
+        whole = true;
+        sentTo = '/assets/1';
+        places = {
+          'schema': 1,
+          'version': '0.1.0',
+          'commit': world.old,
+          'android': {
+            'group': craftbridgeGroup,
+            'repository': maven,
+            'layout': 'github-release',
+            'pattern': pattern,
+          },
+          'swift': {'package': swift},
+        };
+        // An asset of a GitHub release is answered from another address, to
+        // which the one an app knows sends whoever asks.
+        host = await LoopbackServer.start((request) {
+          final response = request.response;
+          final answer = bytes ?? utf8.encode(jsonEncode(places));
+          if (status case final other?) {
+            response
+              ..statusCode = other
+              ..add(answer);
+          } else if (request.uri.path == '$release/$parentReleaseFile') {
+            response.statusCode = HttpStatus.found;
+            if (sentTo case final to?) {
+              response.headers.set(HttpHeaders.locationHeader, to);
+            }
+          } else if (request.uri.path == '/assets/1') {
+            response
+              ..contentLength = answer.length + (whole ? 0 : 1)
+              ..add(answer);
+          } else if (request.uri.path.startsWith('/on/')) {
+            response
+              ..statusCode = HttpStatus.found
+              ..headers.set(HttpHeaders.locationHeader, '${request.uri.path}n');
+          } else {
+            response.statusCode = HttpStatus.notFound;
+          }
         });
+        addTearDown(host.stop);
+        pinned('${host.url}/owner/craftbridge');
+      });
+
+      test('both, where it names neither, and asks the parent no more once '
+          'the pin names them', () async {
+        final before = world.tree;
+        expect(await world.update(['--release', '0.1.0']), 0);
+        expect(
+          world.repo.textOf(parentFile),
+          '# The CraftBridge this is built against.\n'
+          'craftbridge:\n'
+          '  repository: ${host.url}/owner/craftbridge\n'
+          '  commit: ${world.old}\n'
+          '  version: 0.1.0\n'
+          '${blockWith(maven, swift)}',
+        );
+        expect(_changed(before, world.tree), {
+          parentFile,
+          'lib/generated/pin.dart',
+        });
+        expect(world.said.last, 'update: released at 0.1.0.');
+        expect(host.asked, ['$release/$parentReleaseFile', '/assets/1']);
+        // The tag is asked of the Swift package the file names.
+        expect(world.swiftAsked.single, contains(swift));
+        expectNothingPublished();
+        world.repo.commit();
+        final after = world.tree;
+        await host.stop();
+        expect(await world.update(['--release', '0.1.0']), 0);
+        expect(world.tree, after);
+        expect(world.said, [
+          'update: 0.1.0 stands released already: nothing changed.',
+        ]);
+      });
+
+      test(
+        'wherever the pin writes the repository with git\'s own ending',
+        () async {
+          core();
+          pinned('${host.url}/owner/craftbridge.git');
+          places['commit'] = world.old;
+          expect(await world.update(['--release', '0.1.0']), 0);
+        },
+      );
+
+      test(
+        'the one it does not name, an option overriding the other',
+        () async {
+          expect(
+            await world.update([
+              '--release',
+              '0.1.0',
+              '--swift',
+              _standInSwift,
+            ]),
+            0,
+          );
+          expect(
+            world.repo.textOf(parentFile),
+            endsWith(blockWith(maven, _standInSwift)),
+          );
+          core();
+          pinned('${host.url}/owner/craftbridge');
+          places['commit'] = world.old;
+          expect(
+            await world.update([
+              '--release',
+              '0.1.0',
+              '--maven',
+              _standInMaven,
+            ]),
+            0,
+          );
+          // A Maven repository the command line names has no pattern: that is
+          // of the place it came with.
+          expect(
+            world.repo.textOf(parentFile),
+            endsWith(releaseBlock(_standInMaven, swift)),
+          );
+        },
+      );
+
+      test('and none where it names both, asking the parent nothing', () async {
+        expect(await world.update(releasing), 0);
+        expect(host.asked, isEmpty);
+      });
+
+      test('and an option that names a Maven repository later takes the '
+          'pattern out of the block with the place it was of', () async {
+        expect(await world.update(['--release', '0.1.0']), 0);
+        world.repo.commit();
+        expect(
+          await world.update(['--release', '0.1.0', '--maven', 'central']),
+          0,
+        );
+        expect(
+          world.repo.textOf(parentFile),
+          endsWith(releaseBlock('central', swift)),
+        );
+      });
+
+      test('but of a block written on one line takes nothing out, and says '
+          'it cannot be edited', () async {
+        final pin = world.repo.textOf(parentFile);
+        world.repo
+          ..write(
+            parentFile,
+            '$pin  release: {maven: $maven, pattern: "$pattern", '
+            'swift: $swift}\n',
+          )
+          ..commit();
+        final before = world.tree;
+        expect(
+          await world.update(['--release', '0.1.0', '--maven', 'central']),
+          1,
+        );
+        expect(world.said, [
+          'update: ${path(parentFile)} could not be edited to name the '
+              'release: it is not written.',
+        ]);
+        expect(world.tree, before);
+      });
+
+      /// Runs the first release, naming nothing but [named], and holds it to
+      /// a refusal that says [why] and then which options give the places in
+      /// the file's stead, with nothing asked of git and nothing written.
+      Future<void> refused(
+        String why, {
+        List<String> named = const [],
+        String options =
+            '--maven <central-or-url> and --swift <swift-package-url>',
+      }) async {
+        final before = world.tree;
+        expect(await world.update(['--release', '0.1.0', ...named]), 1);
+        expect(world.said, [
+          'update: $why.',
+          "update: a release's two places are the parent's, and its release "
+              'says them in that file: nothing here chooses one. A person who '
+              'knows them gives them with $options. Nothing changed.',
+        ]);
+        expect(world.tree, before);
+        expect(world.shell.ran, isEmpty);
+        expect(world.swiftAsked, isEmpty);
       }
+
+      group('or refuses, with nothing written,', () {
+        String url() => '${host.url}$release/$parentReleaseFile';
+
+        test('where the parent has no such release', () async {
+          status = HttpStatus.notFound;
+          final why =
+              '${url()} is not there: the parent has no release 0.1.0, or one '
+              'that does not say where it stands';
+          await refused(why);
+          await refused(
+            why,
+            named: ['--maven', _standInMaven],
+            options: '--swift <swift-package-url>',
+          );
+          await refused(
+            why,
+            named: ['--swift', _standInSwift],
+            options: '--maven <central-or-url>',
+          );
+        });
+
+        test('where the host refuses, fails, or answers no JSON', () async {
+          // A page beside a refusal is not read: these bytes are no text.
+          bytes = [0xff, 0xfe];
+          for (final other in [
+            HttpStatus.forbidden,
+            HttpStatus.tooManyRequests,
+            HttpStatus.serviceUnavailable,
+          ]) {
+            status = other;
+            await refused('${url()} answered $other, not a file of places');
+          }
+          status = null;
+          await refused('${url()} answered no JSON file of places');
+          bytes = utf8.encode('<html>');
+          await refused('${url()} answered no JSON file of places');
+        });
+
+        test('where the host cuts the file short, or is not there', () async {
+          whole = false;
+          await refused(
+            '${url()} could not be read: Connection closed while receiving '
+            'data',
+          );
+          final gone = url();
+          await host.stop();
+          await refused('$gone could not be reached: Connection refused');
+        });
+
+        test('where the host sends whoever asks on for ever, or to no '
+            'address that can be asked', () async {
+          for (final to in ['$release/$parentReleaseFile', '/on/']) {
+            host.asked.clear();
+            sentTo = to;
+            await refused('${url()} sends whoever asks on more than 5 times');
+            expect(host.asked, hasLength(6));
+          }
+          for (final to in [
+            'ftp://example.com/1',
+            'http:///1',
+            'http://[::1/1',
+            'http://a%20b/1',
+            'http://example.com:0/1',
+            'http://example.com:99999999999999999999/1',
+          ]) {
+            sentTo = to;
+            await refused(
+              '${url()} sends whoever asks to no address that can be asked: '
+              '$to',
+            );
+          }
+          sentTo = null;
+          await refused(
+            '${url()} sends whoever asks to no address that can be asked: it '
+            'names none',
+          );
+        });
+
+        test('where the pin names no address a file can be read from', () async {
+          for (final address in [
+            null,
+            'http://example.com:65536/owner/craftbridge',
+            'http://example.com:99999999999999999999/owner/craftbridge',
+          ]) {
+            core();
+            if (address != null) pinned(address);
+            final repository = address ?? world.craftbridge.root.path;
+            await refused(
+              '${path(parentFile)}: craftbridge/repository is $repository, no '
+              "http or https address to read a release's "
+              'craftbridge-release.json from',
+            );
+          }
+        });
+
+        test('a file of another form', () async {
+          for (final other in [
+            '[]',
+            '{}',
+            '{"schema": 2}',
+            '{"schema": "1"}',
+          ]) {
+            bytes = utf8.encode(other);
+            await refused(
+              '${url()} is no file of places of schema 1, the one this '
+              'command reads',
+            );
+          }
+        });
+
+        test('a file of another version, commit, group or layout than the '
+            'pin and the plugins are of', () async {
+          final other = world.next;
+          for (final (path, value, must) in [
+            (
+              'version',
+              '0.2.0',
+              '0.1.0, the version ${path(parentFile)} gives',
+            ),
+            (
+              'commit',
+              other,
+              '${world.old}, the commit ${path(parentFile)} pins',
+            ),
+            (
+              'android/group',
+              'com.example',
+              'io.github.christopherlinnett.craftbridge, the group the '
+                  'plugins take the libraries by',
+            ),
+            (
+              'android/layout',
+              'maven',
+              'github-release, the layout this command reads',
+            ),
+          ]) {
+            final whole = jsonEncode(places);
+            _put(places, path, value);
+            await refused('${url()}: $path is $value, and must be $must');
+            _put(places, path, null);
+            await refused('${url()}: $path is missing, and must be $must');
+            places = jsonDecode(whole) as Map<String, Object?>;
+          }
+        });
+
+        test('a place that is none', () async {
+          const aPattern = 'a pattern of [artifact], [revision] and [ext]';
+          const aPackage = 'a Swift package URL that ends in a name';
+          for (final (path, value, must) in [
+            ('android/repository', 'central', 'a URL'),
+            ('android/repository', 'https://example.com/a b', 'a URL'),
+            ('android/pattern', '[revision]/[artifact]', aPattern),
+            ('android/pattern', '[artifact]-[ext]', aPattern),
+            ('android/pattern', '[revision].[ext]', aPattern),
+            ('android/pattern', '[artifact] [revision].[ext]', aPattern),
+            ('android/pattern', r'[artifact]\[revision].[ext]', aPattern),
+            ('android/pattern', '[artifact]"[revision].[ext]', aPattern),
+            ('swift/package', 'craftbridge', aPackage),
+            ('swift/package', 'https://example.com/owner//', aPackage),
+            ('swift/package', 'git@example.com:owner/a b', aPackage),
+            ('swift/package', 7, aPackage),
+          ]) {
+            final whole = jsonEncode(places);
+            _put(places, path, value);
+            await refused('${url()}: $path is $value, and must be $must');
+            places = jsonDecode(whole) as Map<String, Object?>;
+          }
+          places['android'] = 'here';
+          await refused(
+            '${url()}: android/group is missing, and must be '
+            'io.github.christopherlinnett.craftbridge, the group the plugins '
+            'take the libraries by',
+          );
+        });
+      });
     });
 
     test('takes central for the Maven repository, as a person may name '
@@ -975,21 +1353,17 @@ void main() {
     for (final (option, value, line) in [
       (
         '--maven',
-        'git@github.com:owner/SwiftEffects.git',
+        'git@github.com:owner/craftbridge.git',
         'neither central nor a repository URL',
       ),
       ('--maven', 'central2', 'neither central nor a repository URL'),
       for (final value in [
         'central',
-        'https://example.com/owner/OtherName',
-        'git@github.com:owner/OtherName.git',
+        'https://example.com/owner//',
+        'git@github.com:owner/.git',
+        'https://example.com/two words',
       ])
-        (
-          '--swift',
-          value,
-          'no Swift package URL ending in SwiftEffects, the name the generated '
-              'manifests take it by',
-        ),
+        ('--swift', value, 'no Swift package URL that ends in a name'),
     ]) {
       test('refuses $option $value, writing nothing', () async {
         core();
@@ -1006,8 +1380,8 @@ void main() {
     }
 
     for (final url in [
-      'git@github.com:owner/SwiftEffects.git',
-      'https://example.com/owner/swifteffects',
+      'git@github.com:owner/craftbridge.git',
+      'https://example.com/owner/another_name',
     ]) {
       test('takes $url for the Swift package', () async {
         core();
@@ -1170,8 +1544,7 @@ void main() {
     group('asks the Swift package for the version\'s tag', () {
       const noTag =
           'update: $_standInSwift holds no tag 0.1.0 that git can read: '
-          "the parent's Swift package is the owner's to create and to tag "
-          'before a release, and nothing here creates it. ';
+          "the parent's own release makes that tag, and nothing here does. ";
 
       test('with no prompt, and no wait on a silent host', () async {
         core();
@@ -1208,21 +1581,23 @@ void main() {
         );
       });
 
-      test('and refuses a host that stays silent, with nothing written', () async {
-        core();
-        world.swiftHostSilent = const ToolGone();
-        final before = world.tree;
-        expect(await world.update(releasing), 1);
-        expect(
-          world.said.last,
-          'update: $_standInSwift did not answer within 45 seconds, so '
-          'whether it holds the tag 0.1.0 is not known: the parent\'s Swift '
-          'package is the owner\'s to create and to tag before a release, and '
-          'nothing here creates it. Nothing changed.',
-        );
-        expect(world.tree, before);
-        expect(world.events, isEmpty);
-      });
+      test(
+        'and refuses a host that stays silent, with nothing written',
+        () async {
+          core();
+          world.swiftHostSilent = const ToolGone();
+          final before = world.tree;
+          expect(await world.update(releasing), 1);
+          expect(
+            world.said.last,
+            'update: $_standInSwift did not answer within 45 seconds, so '
+            'whether it holds the tag 0.1.0 is not known: the parent\'s own '
+            'release makes that tag, and nothing here does. Nothing changed.',
+          );
+          expect(world.tree, before);
+          expect(world.events, isEmpty);
+        },
+      );
 
       test('and names a git it could not end there', () async {
         core();
@@ -1233,9 +1608,8 @@ void main() {
           world.said.last,
           'update: $_standInSwift did not answer within 45 seconds, and '
           'git, process 4242, could not be ended and may still be at work, so '
-          'whether it holds the tag 0.1.0 is not known: the parent\'s Swift '
-          'package is the owner\'s to create and to tag before a release, and '
-          'nothing here creates it. Nothing changed.',
+          'whether it holds the tag 0.1.0 is not known: the parent\'s own '
+          'release makes that tag, and nothing here does. Nothing changed.',
         );
         expect(world.tree, before);
         expect(world.events, isEmpty);
@@ -1625,7 +1999,7 @@ void main() {
         (
           'its Swift package',
           releasing,
-          ['--swift', 'file:///other/SwiftEffects'],
+          ['--swift', 'file:///other/craftbridge'],
         ),
       ]) {
         test(
@@ -1660,6 +2034,31 @@ void main() {
           },
         );
       }
+
+      test('is refused while how the release\'s files lie is not committed, '
+          'though both places are', () async {
+        core();
+        expect(await world.update(releasing), 0);
+        world.repo.commit();
+        final block = world.repo.textOf(parentFile);
+        world.repo.write(
+          parentFile,
+          block.replaceFirst(
+            '    swift: ',
+            '    pattern: "[artifact]-[revision].[ext]"\n    swift: ',
+          ),
+        );
+        final before = world.tree;
+        expect(await world.update([world.next]), 1);
+        expect(
+          world.said.last,
+          startsWith(
+            'update: the release block of ${path(parentFile)} is not the one '
+            'the last commit holds.',
+          ),
+        );
+        expect(world.tree, before);
+      });
 
       test('stands released afterwards, so the release form changes nothing '
           'and asks for no tag', () async {
@@ -1711,8 +2110,8 @@ void main() {
         expect(
           world.said.last,
           'update: ${places.swift} holds no tag 0.2.0 that git can read: the '
-          "parent's Swift package is the owner's to create and to tag before "
-          'a release, and nothing here creates it. Nothing changed.',
+          "parent's own release makes that tag, and nothing here does. Nothing "
+          'changed.',
         );
         expect(world.tree, before);
         expect(world.events, isEmpty, reason: 'nothing built, nothing run');

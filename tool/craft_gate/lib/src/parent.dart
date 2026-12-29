@@ -28,6 +28,21 @@ bool isCommitText(String text) => _commitPattern.hasMatch(text);
 String shortCommitOf(String commit) =>
     commit.length > 12 ? commit.substring(0, 12) : commit;
 
+/// The name a repository has by its [url]: what stands after the last slash,
+/// one at the very end passed over, without `.git`. Null where that is nothing.
+///
+/// It is the name Swift Package Manager gives a package it takes by url, whose
+/// products a manifest names by it, so what it says of a url is SwiftPM's rule
+/// and no other: `swift package dump-package` prints it as the `identity`.
+String? repositoryName(String url) {
+  final whole = url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+  final last = whole.substring(whole.lastIndexOf('/') + 1);
+  final name = last.endsWith('.git')
+      ? last.substring(0, last.length - '.git'.length)
+      : last;
+  return name.isEmpty ? null : name;
+}
+
 /// The variable that names the folder of built parents: it holds one folder
 /// for each commit, which the parent's own build fills and nothing changes
 /// afterwards. There is no default, so a parent nobody chose is never read.
@@ -188,8 +203,9 @@ String? runWithoutParent([Map<String, String>? environment]) {
 }
 
 /// A refusal to give a repository its parent: of a pin, naming the file and
-/// the key that is wrong, or of a built parent that cannot be found, naming
-/// what to set or the commit to build and the command that builds it.
+/// the key that is wrong; of a built parent that cannot be found, naming
+/// what to set or the commit to build and the command that builds it; or of a
+/// release that does not say where it stands, naming its file of places.
 ///
 /// Every malformed shape of `parent.yaml` and every missing parent reaches
 /// this one type, so every reader refuses in the same words.
@@ -391,17 +407,28 @@ final class Parent {
 
 /// The `release` block of a pin: where a released CraftBridge is taken from.
 final class ParentRelease {
-  /// A release whose Android artifacts come from [maven] and whose iOS
-  /// artifacts come from [swift].
-  const ParentRelease({required this.maven, required this.swift});
+  /// A release whose Android artifacts come from [maven], found there by
+  /// [pattern] where it is no Maven repository, and whose iOS artifacts come
+  /// from [swift].
+  const ParentRelease({required this.maven, this.pattern, required this.swift});
 
-  /// The Maven repository the Android artifacts come from: `central`, or the
-  /// URL the owner chooses.
+  /// Where the Android artifacts come from: `central`, the URL of a Maven
+  /// repository, or, where [pattern] is given, the URL the files of every
+  /// release lie under.
   final String maven;
+
+  /// How the files of a release lie under [maven] where they lie in no Maven
+  /// layout, as the assets of a GitHub release do, all of them side by side:
+  /// an artifact pattern as Gradle's `ivy` repository takes one. Null for
+  /// Maven Central and for a Maven repository.
+  final String? pattern;
 
   /// The Swift package URL iOS takes the parent from.
   final String swift;
 }
+
+/// The keys a `release` block must give, in the order it is written.
+const _releasePlaces = ['maven', 'swift'];
 
 ParentRelease _release(File file, Object? value) {
   if (value is! YamlMap) {
@@ -411,14 +438,14 @@ ParentRelease _release(File file, Object? value) {
     );
   }
   for (final Object? key in value.keys) {
-    if (key != 'maven' && key != 'swift') {
+    if (key != 'pattern' && !_releasePlaces.contains(key)) {
       throw PinRefusal(
         '${file.path}: $_craftbridge/release/$key is no key of the release: '
-        'expected maven or swift',
+        'expected maven, pattern or swift',
       );
     }
   }
-  for (final String key in ['maven', 'swift']) {
+  for (final key in _releasePlaces) {
     if (value[key] == null) {
       throw PinRefusal(
         '${file.path}: $_craftbridge/release/$key is missing: a release '
@@ -428,6 +455,9 @@ ParentRelease _release(File file, Object? value) {
   }
   return ParentRelease(
     maven: _text(file, value, 'maven', '$_craftbridge/release'),
+    pattern: value.containsKey('pattern')
+        ? _text(file, value, 'pattern', '$_craftbridge/release')
+        : null,
     swift: _text(file, value, 'swift', '$_craftbridge/release'),
   );
 }

@@ -5,15 +5,25 @@ import 'parent.dart';
 /// keeps it.
 const craftbridgePropertiesName = 'craftbridge.properties';
 
+/// The Maven group of the parent's Kotlin libraries, by which the plugins'
+/// build files take them: a release of another group is none of theirs.
+const craftbridgeGroup = 'io.github.christopherlinnett.craftbridge';
+
+/// The key of the one line [craftbridgePropertiesName]'s file gives only for
+/// some pins: how the files of a release lie, for a release that is no Maven
+/// repository ([ParentRelease.pattern]).
+const craftbridgePatternKey = 'pattern';
+
 /// Each line of that file, in order: its key, and what the key says of a pin
-/// and of the plugin's modules. The one list of them, so the file's writer and
-/// the `android` stage, which holds a file written earlier to giving every
-/// key, cannot disagree.
-final List<(String, String Function(Parent pin, List<String> modules))>
+/// and of the plugin's modules, or null for a pin the file has no such line
+/// for. The one list of them, so the file's writer and the `android` stage,
+/// which holds a file written earlier to giving every key, cannot disagree.
+final List<(String, String? Function(Parent pin, List<String> modules))>
 _craftbridgeLines = [
   ('version', (pin, _) => pin.libraryVersion),
   ('modules', (_, modules) => modules.join(',')),
   ('repository', (pin, _) => pin.release?.maven ?? ''),
+  (craftbridgePatternKey, (pin, _) => pin.release?.pattern),
   ('folder', (pin, _) => pin.shortCommit),
   ('maven', (_, _) => builtParentMaven),
   ('unset', (_, _) => parentsNotSet),
@@ -27,16 +37,12 @@ const pinFileWrittenEarlier =
     'an earlier generator wrote this file; write it again with dart run '
     'craft_gate:generate, in the repository the file is in';
 
-/// The keys of [craftbridgePropertiesName]'s file, every one it gives, in the
-/// order it writes them: `parent.gradle.kts` reads of these what it needs.
-Iterable<String> get craftbridgePropertiesKeys =>
-    _craftbridgeLines.map((line) => line.$1);
-
-/// The name a plugin's Swift manifest takes the parent's Swift package by.
-/// Swift Package Manager names a package it takes by url after the url's last
-/// part, without `.git` and whatever its case, so a release's Swift url must
-/// end in this name for the manifest's products to be found.
-const swiftParentPackage = 'SwiftEffects';
+/// The keys [craftbridgePropertiesName]'s file gives for every pin, in the
+/// order it writes them: `parent.gradle.kts` reads of these what it needs, and
+/// [craftbridgePatternKey] where the file gives it.
+Iterable<String> get craftbridgePropertiesKeys => _craftbridgeLines
+    .map((line) => line.$1)
+    .where((key) => key != craftbridgePatternKey);
 
 /// The text of a plugin's `android/generated/craftbridge.properties`, written
 /// by the generator [generator]: what `parent.gradle.kts` reads to find the
@@ -55,7 +61,8 @@ String craftbridgeProperties(
   required List<String> modules,
 }) => [
   generatedHeader(generator, craftbridgePropertiesName),
-  for (final (key, value) in _craftbridgeLines) '$key=${value(pin, modules)}',
+  for (final (key, value) in _craftbridgeLines)
+    if (value(pin, modules) case final given?) '$key=$given',
   '',
 ].join('\n');
 
@@ -91,6 +98,16 @@ String swiftPackage(
 }) {
   final product = package.replaceAll('_', '-');
   final release = pin.release;
+  // The parent's package has one name, the one Swift Package Manager gives what
+  // it takes by url. A path leaves the name to the manifest, so a built parent
+  // is named so too, by the repository it was built from.
+  final parentUrl = release?.swift ?? pin.repository;
+  final parentPackage =
+      repositoryName(parentUrl) ??
+      (throw FormatException(
+        '${pin.file.path}: $parentUrl ends in no name to take the parent\'s '
+        'Swift products by',
+      ));
   final parentDependency = release != null
       ? '''
 let craftbridge: Package.Dependency = .package(url: "${release.swift}", exact: "${pin.version}")
@@ -107,7 +124,7 @@ let parent = URL(fileURLWithPath: parents).appendingPathComponent("${pin.shortCo
 if !FileManager.default.fileExists(atPath: parent.appendingPathComponent("$builtParentSwiftPackage/Package.swift").path) {
   fatalError("${pin.notBuiltIn(r'\(parent.path)')}")
 }
-let craftbridge: Package.Dependency = .package(name: "$swiftParentPackage", path: parent.appendingPathComponent("$builtParentSwiftPackage").path)
+let craftbridge: Package.Dependency = .package(name: "$parentPackage", path: parent.appendingPathComponent("$builtParentSwiftPackage").path)
 ''';
   // The core plugin is named exactly so: Flutter finds a plugin's dependencies on other plugins with the regular
   // expression `"\.\./([^"]+)"` over the manifest.
@@ -119,7 +136,7 @@ let craftbridge: Package.Dependency = .package(name: "$swiftParentPackage", path
       : '        .product(name: "${corePlugin.replaceAll('_', '-')}", package: "$corePlugin"),\n';
   final moduleProducts = [
     for (final module in modules)
-      '        .product(name: "${_swiftProduct(module)}", package: "$swiftParentPackage"),\n',
+      '        .product(name: "${_swiftProduct(module)}", package: "$parentPackage"),\n',
   ].join();
   // SwiftPM takes a line above the tools-version line only from tools-version 6.0 on, and that version compiles in
   // Swift 6 language mode, as the parent does. Pigeon's generated Swift is the one thing in that mode it does not

@@ -1,8 +1,8 @@
 # effects_dart
 
-EffectCraft's motion-graphics engine for Flutter. `effects_dart` is generated from [CraftBridge](https://github.com/ChristopherLinnett/craftbridge), the Kotlin and Swift SDKs that put EffectCraft's engine inside Android and iOS apps, and it calls those SDKs: every engine command is a typed Dart call, with live preview, export, and document state an app can build a video editor on.
+EffectCraft's motion-graphics engine for Flutter, on Android and iOS. `effects_dart` is generated from [CraftBridge](https://github.com/ChristopherLinnett/craftbridge)'s Kotlin and Swift SDKs and calls them: every engine command is a typed Dart call, with live preview, export, and document state an app can build a video editor on.
 
-It is the EffectCraft plugin of [`dart_craft`](https://github.com/ChristopherLinnett/DartCraft), the universal core of the Craft apps' Flutter plugins. An app depends on `effects_dart` alone.
+It is the EffectCraft plugin of [`dart_craft`](https://github.com/ChristopherLinnett/DartCraft), the universal core of the Craft apps' Flutter plugins. An app depends on `effects_dart` and gets the core with it: [Use it from GitHub](https://github.com/ChristopherLinnett/DartCraft#use-it-from-github), in the repository's README, has the lines it writes and what a machine needs to build it.
 
 An editor's timeline and inspector are built on two controllers over the document's state. `TimelineController` moves, trims, splits and reorders layers; `InspectorController` sets a layer's property values, adds, moves and removes keyframes, adds, reorders and removes effects, and writes expressions. Each call that changes the document is one undo step, a whole drag too: a drag is a `DocumentGesture`, which sends at most one call a frame and gives the value to show meanwhile as a listenable. `ExportController` starts an export of a composition in a format and shows it as a value, `status`: starting, running with the engine's progress, then done, failed or cancelled. How it ended is what `start` answers too, the engine's refusal in it and never thrown, and `cancel` stops it. A cancelled export leaves none of what it wrote; what stands at the output of an export that has ended, and at which moment, is told once in `EffectsEngine.export`'s docs, and the controller itself deletes nothing. A file at the output after any ending is one an app that does not want it removes. A controller is data and calls, never a widget: the package ships none, and an app builds its own.
 
@@ -12,11 +12,9 @@ Each command also has a typed step, which carries the keys its call would send a
 
 EffectsDart is an independent library, based on EffectCraft by the ArtCraft team (https://github.com/storytold/effectcraft).
 
-**Status:** pre-release. Nothing is published yet. An engine starts on Android and on iOS.
-
 ## What an Android app must set
 
-`effects_dart` is a Flutter plugin for Android. An app adds it to its `pubspec.yaml` and sets this in `android/app/build.gradle.kts`, and nothing else: no repository, no dependency, no settings entry and no keep rule of its own.
+`effects_dart` is a Flutter plugin for Android. An app adds it to its `pubspec.yaml` and sets this in `android/app/build.gradle.kts`, in place of the levels the file has, and nothing else: no repository, no dependency, no settings entry and no keep rule of its own.
 
 ```kotlin
 android {
@@ -38,11 +36,9 @@ android {
 
 The example app in [`example/`](example) is a new Flutter app set up exactly so, and a test holds each line above to its build file.
 
-Before CraftBridge has a release, the plugin finds the Kotlin libraries of the pinned CraftBridge commit in a folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts Gradle (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
-
 ## What an iOS app must set
 
-`effects_dart` is a Flutter plugin for iOS too, built with the Swift Package Manager alone: it has no podspec, so an app that turns the Swift Package Manager off is refused, and an app has no `Podfile`. An app adds the plugin to its `pubspec.yaml` and sets this in `ios/Runner.xcodeproj/project.pbxproj`, and nothing else but what is said below: no repository, no package and no Podfile.
+`effects_dart` is a Flutter plugin for iOS too, built with the Swift Package Manager alone: it has no podspec, so an app that turns the Swift Package Manager off is refused, and an app has no `Podfile`. An app adds the plugin to its `pubspec.yaml` and sets this in `ios/Runner.xcodeproj/project.pbxproj`, in each place the file sets it, and nothing else but what is said below: no repository, no package and no Podfile.
 
 ```text
 IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -56,8 +52,6 @@ EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64
 ```
 
 The example app in [`example/`](example) is a new Flutter app set up exactly so, and a test holds each line above to its files. The simulator does not run on an Intel Mac. To build the example itself from a copy that `dart pub unpack` made, first rename its folder from `effects_dart-<version>` to `effects_dart`: in a folder named with its version, Flutter does not resolve the example of a plugin with a Swift package (`unable to override package`). An app that depends on the package is not affected.
-
-Before CraftBridge has a release, the plugin finds the Swift package of the pinned CraftBridge commit in the folder named by the environment variable `CRAFTBRIDGE_PARENTS`, which must be set in the shell that starts `flutter` and Xcode (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
 
 ## Using it
 
@@ -144,7 +138,7 @@ What the engine refuses is the error of its kind, in the engine's words: a contr
 
 ## Working on it
 
-This package lives in the [DartCraft repository](https://github.com/ChristopherLinnett/DartCraft), under `packages/effects_dart`, beside the core it is built on. Its gate, its generators and the one command that moves it to another CraftBridge commit are the repository's, told in the repository's README and `AGENTS.md`. The package is built on Flutter, so its tests run with `flutter test`, which the gate does; the tests of the native side and of a running engine run in the example app, on a device (commands in [the package's `AGENTS.md`](https://github.com/ChristopherLinnett/DartCraft/blob/main/packages/effects_dart/AGENTS.md), "The native side"), and the rules this package adds to the repository's are in that file.
+This package lives in the [DartCraft repository](https://github.com/ChristopherLinnett/DartCraft), under `packages/effects_dart`, beside the core it is built on. That repository's README and `AGENTS.md` say how it is worked on. The package is built on Flutter, so its tests run with `flutter test`, which the gate does; the tests of the native side and of a running engine run in the example app, on a device (commands in [the package's `AGENTS.md`](https://github.com/ChristopherLinnett/DartCraft/blob/main/packages/effects_dart/AGENTS.md), "The native side"), and the rules this package adds to the repository's are in that file.
 
 ## Licence
 

@@ -248,7 +248,7 @@ void main() {
         '--release',
         '0.1.0',
         '--swift',
-        'file:///no-one/SwiftEffects',
+        'file:///no-one/craftbridge',
         '--maven',
         'file:///no-one/maven',
       ],

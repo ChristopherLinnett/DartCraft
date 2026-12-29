@@ -13,6 +13,8 @@
 - `replay` checks each step as it reaches it: one the engine refuses is a step that failed, with the steps before it run and kept, where it refused the whole script and ran none of it.
 - A template opened, rendered or drawn in a call that is refused leaves the project and its undo history as they were, where the imported template stayed.
 - Every field the document reads of the engine's replies is read through a view generated from CraftBridge's API surface, so one a later engine renames or drops, or describes as another kind than it is read as, fails this package's build and no read in an app. What is read as any JSON, such as what an expression gives, is taken whatever its kind.
+- An app takes both packages from the DartCraft repository on GitHub, at one commit or release: the repository's README has the lines it writes and what the machine needs, under "Use it from GitHub".
+- On iOS the plugin's package calls CraftBridge's `craftbridge`, where it said `SwiftEffects`: the name the Swift Package Manager gives it when it comes from CraftBridge's repository. A plugin or an app whose own `Package.swift` depends on CraftBridge from a path names it so too.
 
 ## 0.19.0
 
