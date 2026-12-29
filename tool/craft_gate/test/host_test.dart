@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:craft_gate/craft_gate.dart';
 import 'package:test/test.dart';
 
@@ -64,7 +66,12 @@ void main() {
       'reached', () async {
     final url = askableAddress('http://[fe80::1%25no-such0]/a')!;
     await expectLater(
-      askJson(url, what: 'list', accept: 'application/json'),
+      // Asked of the address itself: a proxy the environment names would be
+      // asked in its place, and would answer.
+      HttpOverrides.runZoned(
+        () => askJson(url, what: 'list', accept: 'application/json'),
+        findProxyFromEnvironment: (_, _) => 'DIRECT',
+      ),
       throwsA(
         isA<HostUnanswered>().having(
           (error) => '$error',
