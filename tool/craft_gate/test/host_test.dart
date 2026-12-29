@@ -14,6 +14,10 @@ void main() {
       // An interface no machine has: an address is judged by its text, never
       // by what the machine that reads it has.
       'http://[fe80::1%25no-such0]/a',
+      // An interface can be named as far up as febf::, though Dart's own
+      // isLinkLocal leaves the upper half of the range out.
+      'http://[fe90::1%25no-such0]/a',
+      'http://[febf::1%25no-such0]/a',
     ]) {
       expect('${askableAddress(address)}', address);
     }
@@ -35,6 +39,13 @@ void main() {
     'two interfaces': 'http://[fe80::1%25a%25b]/a',
     'an interface beside an address that takes none':
         'http://169.254.0.1%25en0/a',
+    // Site-local, not link-local. Dart's own isLinkLocal calls it link-local,
+    // and a connection then refuses the interface for the address itself.
+    'an interface beside a site-local address': 'http://[fec0::1%25no-such0]/a',
+    // 254.128 is fe80 in hex: only the kind of the address says that this is
+    // no address an interface can be named on.
+    'an interface beside an IPv4 address that begins like a link-local one':
+        'http://254.128.0.1%25x/a',
     'a space in its host': 'http://a b/a',
     'an escape in its host': 'http://a%zz/a',
     'another scheme': 'ftp://example.com:21/a',

@@ -61,7 +61,18 @@ bool _isHost(String host) {
   );
   return address != null &&
       address.type == InternetAddressType.IPv6 &&
-      address.isLinkLocal;
+      _takesAnInterface(address);
+}
+
+/// Whether [address] is one that can name an interface: one of `fe80::/10`.
+/// The client refuses an interface on any other as an address it cannot read,
+/// before it asks anything, which would be told as an answer that is no JSON.
+///
+/// It is read from the bytes, since [InternetAddress.isLinkLocal] is not that
+/// range: it leaves `fe90::` to `febf::` out and takes `fec0::` to `fecf::`.
+bool _takesAnInterface(InternetAddress address) {
+  final bytes = address.rawAddress;
+  return bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80;
 }
 
 /// The address before the one interface a host names, in a host with no other
