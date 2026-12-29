@@ -15,7 +15,7 @@ let parent = URL(fileURLWithPath: parents).appendingPathComponent("cf45c114ae79"
 if !FileManager.default.fileExists(atPath: parent.appendingPathComponent("ios/sdk/Package.swift").path) {
   fatalError("no built CraftBridge parent for the pinned commit cf45c114ae7976ebd11730e99f051787c8a8e4bc in \(parent.path); build that commit with dart run craft_gate:parent build")
 }
-let craftbridge: Package.Dependency = .package(name: "SwiftEffects", path: parent.appendingPathComponent("ios/sdk").path)
+let craftbridge: Package.Dependency = .package(name: "craftbridge", path: parent.appendingPathComponent("ios/sdk").path)
 
 let package = Package(
   name: "effects_dart",
@@ -30,8 +30,8 @@ let package = Package(
     .target(
       name: "effects_dart",
       dependencies: [
-        .product(name: "CraftBridge", package: "SwiftEffects"),
-        .product(name: "CraftBridgeEffects", package: "SwiftEffects"),
+        .product(name: "CraftBridge", package: "craftbridge"),
+        .product(name: "CraftBridgeEffects", package: "craftbridge"),
         .product(name: "dart-craft", package: "dart_craft"),
         .product(name: "FlutterFramework", package: "FlutterFramework"),
       ]

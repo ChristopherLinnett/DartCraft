@@ -12,7 +12,7 @@ import 'generators.dart';
 import 'packages.dart';
 import 'parent.dart';
 import 'parent_build.dart';
-import 'pin_files.dart';
+import 'parent_release.dart';
 import 'pins.dart';
 import 'recordings.dart';
 import 'shell.dart';
@@ -22,13 +22,14 @@ import 'stages.dart';
 /// own usage line and every refusal that sends someone to it name it.
 const updateCommand = 'dart run craft_gate:update';
 
-/// How a release names the Maven repository the parent's release put its
-/// Android artifacts in, as the usage line and a refusal that asks for it
-/// give it.
+/// How a release names the Maven repository its Android artifacts come from in
+/// place of what the parent's release says, as the usage line and a refusal
+/// that asks for it give it.
 const _mavenOption = '--maven <central-or-url>';
 
-/// How a release names the Swift package the parent's release tagged, as the
-/// usage line and a refusal that asks for it give it.
+/// How a release names the Swift package that holds its version's tag in place
+/// of what the parent's release says, as the usage line and a refusal that
+/// asks for it give it.
 const _swiftOption = '--swift <swift-package-url>';
 
 /// The command line of [updateCommand], in both of its forms: the move of a
@@ -42,28 +43,6 @@ const updateUsage =
 /// with nothing set. It is a value a person may give, and never one the
 /// command gives: the places are the parent's.
 const _mavenCentral = 'central';
-
-/// Whether [text] is a URL with a scheme and something after it, and no
-/// space: what Gradle takes for a Maven repository.
-bool _isSchemeUrl(String text) =>
-    !text.contains(RegExp(r'\s')) &&
-    RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://.+').hasMatch(text);
-
-/// Whether [text] names the parent's Swift package: a URL with a scheme, or a
-/// git URL in the scp-like form git and the Swift tools take, whose last part
-/// is [swiftParentPackage], the name the generated manifests take it by.
-bool _isSwiftPackageUrl(String text) {
-  if (!_isSchemeUrl(text) &&
-      (text.contains(RegExp(r'\s')) ||
-          !RegExp(r'^git@[^:]+:.+').hasMatch(text))) {
-    return false;
-  }
-  final last = text.split(RegExp('[/:]')).last;
-  final name = last.endsWith('.git')
-      ? last.substring(0, last.length - '.git'.length)
-      : last;
-  return name.toLowerCase() == swiftParentPackage.toLowerCase();
-}
 
 /// How long a host may send nothing before git or ssh gives up on it, which
 /// on the transports that have such a limit answers before the deadline does.
@@ -152,9 +131,8 @@ Future<bool> _swiftPackageHoldsTag(
   );
   if (lacks == null) return true;
   say(
-    'update: $url $lacks: the parent\'s Swift package is the owner\'s to '
-    'create and to tag before a release, and nothing here creates it. '
-    'Nothing changed.',
+    'update: $url $lacks: the parent\'s own release makes that tag, and '
+    'nothing here does. Nothing changed.',
   );
   return false;
 }
@@ -339,10 +317,9 @@ Future<({Parent pin, Map<String, String?> versions})?> _committedIn(
   );
 }
 
-/// Whether [a] and [b] name the same places of a release, or both none.
-bool _sameRelease(Parent a, Parent b) =>
-    a.release?.maven == b.release?.maven &&
-    a.release?.swift == b.release?.swift;
+/// Whether [a] and [b] are the same places of a release, or both none.
+bool _samePlaces(ParentRelease? a, ParentRelease? b) =>
+    a?.maven == b?.maven && a?.pattern == b?.pattern && a?.swift == b?.swift;
 
 /// Moves the repository at [root], every package of it at once, to another
 /// commit of its parent, CraftBridge:
@@ -379,10 +356,11 @@ bool _sameRelease(Parent a, Parent b) =>
 ///
 /// The command's other form, `--release <version>`, releases the pin as it
 /// stands: it names no commit and builds nothing, and [arguments] carry the
-/// version the release is of and the two places the released parent stands,
-/// `--maven` and `--swift`, each staying as the pin gives it when not named
-/// ([_release]). A run on a pin that stands released changes nothing, says so
-/// and ends 0.
+/// version the release is of. The two places the released parent stands at
+/// stay as the pin gives them, or are what the parent's own release says
+/// ([readParentRelease]) where the pin gives none yet, and `--maven` and
+/// `--swift` override either ([_release]). A run on a pin that stands released
+/// changes nothing, says so and ends 0.
 ///
 /// A repository that stands released moves the same way, to a commit of a
 /// later release of the parent: the pin's `release` block stays, so the
@@ -461,12 +439,12 @@ Future<int> runUpdate(
       }
       final value = arguments[++index];
       final forms = option == 'maven'
-          ? value == _mavenCentral || _isSchemeUrl(value)
-          : _isSwiftPackageUrl(value);
+          ? value == _mavenCentral || isSchemeUrl(value)
+          : isSwiftPackageUrl(value);
       if (!forms) {
         say(
           'update: $argument names $value, which is '
-          '${option == 'maven' ? 'neither $_mavenCentral nor a repository URL' : 'no Swift package URL ending in $swiftParentPackage, the name the generated manifests take it by'}'
+          '${option == 'maven' ? 'neither $_mavenCentral nor a repository URL' : 'no Swift package URL that ends in a name'}'
           ': $updateUsage',
         );
         return usageError;
@@ -623,7 +601,7 @@ Future<int> runUpdate(
     }
     if (release == null &&
         committed != null &&
-        !_sameRelease(committed.pin, pin)) {
+        !_samePlaces(committed.pin.release, pin.release)) {
       say(
         'update: the release block of ${pin.file.path} is not the one the '
         'last commit holds. Commit what the release wrote, or put it back as '
@@ -1026,9 +1004,10 @@ Future<int> runUpdate(
 /// The two places are the parent's, and come with its release: nothing here
 /// chooses one. A place the command line does not name, [maven] or [swift],
 /// stays as the pin's block gives it, so the same command run again changes
-/// nothing. Where neither the command line nor the pin's block names a place,
-/// the release is refused before anything is written, naming the option that
-/// gives it.
+/// nothing; and where the pin has no block yet, it is the one the parent's
+/// release says in its own file ([readParentRelease]). Where that file cannot
+/// be taken the release is refused before anything is written, in the words
+/// that say why, naming each option that gives a place in its stead.
 ///
 /// 1. A run whose every file stands as the release writes it, the generated
 ///    files among them, changes nothing, says so, and ends 0.
@@ -1074,41 +1053,38 @@ Future<int> _release({
     );
     return 1;
   }
-  // Each place as the command line names it, or else as the pin's block does.
-  // Both are known here unless the pin has no block yet and the command line
-  // names nothing; the places are the parent's, and nothing here gives what
-  // the parent did not.
-  final mavenNamed = maven ?? pin.release?.maven;
-  final swiftNamed = swift ?? pin.release?.swift;
-  final places = mavenNamed != null && swiftNamed != null
-      ? ParentRelease(maven: mavenNamed, swift: swiftNamed)
-      : null;
-  if (places == null) {
-    for (final (named, option, what) in [
-      (
-        mavenNamed,
-        _mavenOption,
-        "the Maven repository the parent's release put its Android "
-            'artifacts in',
-      ),
-      (
-        swiftNamed,
-        _swiftOption,
-        "the Swift package the parent's release tagged with $version",
-      ),
-    ]) {
-      if (named == null) {
+  // Each place as the command line names it, or else as the pin's block does,
+  // or else, for the first release, as the parent's own release says. The
+  // parent is asked only for a place nothing nearer gives.
+  final ParentRelease places;
+  if (maven != null && swift != null) {
+    places = ParentRelease(maven: maven, swift: swift);
+  } else {
+    var given = pin.release;
+    if (given == null) {
+      try {
+        given = await readParentRelease(pin);
+      } on PinRefusal catch (refusal) {
+        final options = [
+          if (maven == null) _mavenOption,
+          if (swift == null) _swiftOption,
+        ].join(' and ');
+        say('update: ${refusal.message}.');
         say(
-          'update: nothing names $what, and ${pin.file.path} holds no '
-          'release block to take it from: give it with $option.',
+          "update: a release's two places are the parent's, and its release "
+          'says them in that file: nothing here chooses one. A person who '
+          'knows them gives them with $options. Nothing changed.',
         );
+        return 1;
       }
     }
-    say(
-      "update: a release's two places are the parent's, and come with its "
-      'release: nothing here chooses one, and nothing changed.',
+    places = ParentRelease(
+      maven: maven ?? given.maven,
+      // The pattern is of the place it came with: a Maven repository the
+      // command line names has none.
+      pattern: maven == null ? given.pattern : null,
+      swift: swift ?? given.swift,
     );
-    return 1;
   }
 
   // The text of every file the release edits is read before any file
@@ -1121,15 +1097,12 @@ Future<int> _release({
     say('update: ${pin.file.path} cannot be read: ${error.message}');
     return 1;
   }
-  String? pinWith(ParentRelease places) =>
-      _pinWithRelease(pinText, pin, maven: places.maven, swift: places.swift);
-  void cannotEditPin() => say(
-    'update: ${pin.file.path} could not be edited to name the release: it '
-    'is not written.',
-  );
-  final pinAsGiven = pinWith(places);
-  if (pinAsGiven == null) {
-    cannotEditPin();
+  final newPinText = _pinWithRelease(pinText, pin, places);
+  if (newPinText == null) {
+    say(
+      'update: ${pin.file.path} could not be edited to name the release: it '
+      'is not written.',
+    );
     return 1;
   }
 
@@ -1137,7 +1110,7 @@ Future<int> _release({
   // onto the pin does. The pin alone does not say it stands: a run that
   // stopped or failed after writing it can leave its generated files behind.
   var behind = const <String>[];
-  if (pinAsGiven == pinText) {
+  if (newPinText == pinText) {
     behind = await checkGenerators(
       root: root,
       shell: shell,
@@ -1145,7 +1118,7 @@ Future<int> _release({
     );
     if (behind.isEmpty) {
       say('update: ${pin.version} stands released already: nothing changed.');
-      if (committed == null || !_sameRelease(committed, pin)) {
+      if (committed == null || !_samePlaces(committed.release, pin.release)) {
         say(
           'update: the release is not committed: gate it before it is, as a '
           'release that stopped while the gate ran was not: $gateCommand',
@@ -1188,11 +1161,6 @@ Future<int> _release({
     );
   }
 
-  final newPinText = pinWith(places);
-  if (newPinText == null) {
-    cannotEditPin();
-    return 1;
-  }
   if (!await _swiftPackageHoldsTag(
     places.swift,
     version,
@@ -1326,18 +1294,14 @@ Future<List<String>> _notStanding({
   return checkGenerators(root: root, shell: shell, environment: environment);
 }
 
-/// The text of a `parent.yaml` with the pin's `release` block naming [maven]
-/// and [swift]: the two values replaced where they stand when the block is
-/// there, and the block written whole under the version when it is not, at
-/// the indent the pin keeps its keys at, so the file and its comments stay
-/// as they are. Null unless the text that comes out is a pin the one reader
-/// reads back with exactly this commit and version and these two places.
-String? _pinWithRelease(
-  String text,
-  Parent pin, {
-  required String maven,
-  required String swift,
-}) {
+/// The text of a `parent.yaml` with the pin's `release` block naming
+/// [places]: the values replaced where they stand when the block is there, the
+/// line of a pattern [places] has none of taken out, and the block written
+/// whole under the version when it is not, at the indent the pin keeps its
+/// keys at, so the file and its comments stay as they are. Null unless the
+/// text that comes out is a pin the one reader reads back with exactly this
+/// commit and version and these places.
+String? _pinWithRelease(String text, Parent pin, ParentRelease places) {
   final YamlNode document;
   try {
     document = loadYamlNode(text, sourceUrl: pin.file.uri);
@@ -1359,7 +1323,14 @@ String? _pinWithRelease(
     edited = edited.replaceRange(
       at,
       at,
-      '\n${indent}release:\n$indent  maven: $maven\n$indent  swift: $swift',
+      [
+        '',
+        '${indent}release:',
+        '$indent  maven: ${places.maven}',
+        // Quoted, since a bare word that begins with a bracket is a list.
+        if (places.pattern case final pattern?) '$indent  pattern: "$pattern"',
+        '$indent  swift: ${places.swift}',
+      ].join('\n'),
     );
   } else {
     if (release is! YamlMap) return null;
@@ -1367,10 +1338,16 @@ String? _pinWithRelease(
     final YamlNode? swiftNode = release.nodes['swift'];
     if (mavenNode == null || swiftNode == null) return null;
     // The later place first, so the earlier one's offsets still hold.
-    final nodes = [(swiftNode, swift), (mavenNode, maven)]
-      ..sort((a, b) => b.$1.span.start.offset - a.$1.span.start.offset);
+    final nodes = <(YamlNode, String?)>[
+      (swiftNode, places.swift),
+      (mavenNode, places.maven),
+      if (release.nodes['pattern'] case final patternNode?)
+        (patternNode, places.pattern),
+    ]..sort((a, b) => b.$1.span.start.offset - a.$1.span.start.offset);
     for (final (node, value) in nodes) {
-      final next = _withValue(edited, node, value);
+      final next = value == null
+          ? _withoutLineOf(edited, 'pattern', node)
+          : _withValue(edited, node, value);
       if (next == null) return null;
       edited = next;
     }
@@ -1379,10 +1356,21 @@ String? _pinWithRelease(
   return read != null &&
           read.commit == pin.commit &&
           read.version == pin.version &&
-          read.release?.maven == maven &&
-          read.release?.swift == swift
+          _samePlaces(read.release, places)
       ? edited
       : null;
+}
+
+/// [text] without the line [node], the value of [key], stands on, a comment
+/// beside it included. Null where the line begins with anything but that key,
+/// as it does in a block written on one line, whose other values it holds.
+String? _withoutLineOf(String text, String key, YamlNode node) {
+  final start = node.span.start.offset - node.span.start.column;
+  if (text.substring(start, node.span.start.offset).trim() != '$key:') {
+    return null;
+  }
+  final end = text.indexOf('\n', node.span.end.offset);
+  return text.replaceRange(start, end < 0 ? text.length : end + 1, '');
 }
 
 /// The node of the constraint on `dart_craft` in the package manifest [text],

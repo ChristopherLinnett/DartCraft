@@ -128,6 +128,22 @@ class TestTree {
       ..createSync(target);
   }
 
+  /// Copies the repository at [root] into the tree as a commit holds it, and
+  /// answers its files: a link as the same link, with its own words, and no
+  /// ignore rule of the machine's holding any file back from the tree's git.
+  Future<List<String>> copyFrom(Directory root, Shell shell) async {
+    git(['config', 'core.excludesFile', '/dev/null']);
+    final files = await filesOf(root, shell);
+    for (final file in files) {
+      if (isLink(root, file)) {
+        link(file, Link(p.join(root.path, file)).targetSync());
+        continue;
+      }
+      writeBytes(file, File(p.join(root.path, file)).readAsBytesSync());
+    }
+    return files;
+  }
+
   /// Runs git in the tree, and expects it to have worked.
   void git(List<String> arguments) {
     final result = Process.runSync(

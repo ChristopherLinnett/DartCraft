@@ -82,15 +82,12 @@ File buildLockIn(String parents) => File(p.join(parents, '.build.lock'));
 /// parents [parents] from one build to the next, with the build state its
 /// tools leave in it, so a later build starts from what an earlier one made.
 Directory ownedCheckoutIn(String parents, String repository) {
-  final last = p.basename(repository);
-  final name = last.endsWith('.git')
-      ? last.substring(0, last.length - '.git'.length)
-      : last;
+  final name = repositoryName(repository);
   return Directory(
     p.join(
       parents,
       '.checkouts',
-      name.isEmpty || name == '.' || name == '..' ? 'parent' : name,
+      name == null || name == '.' || name == '..' ? 'parent' : name,
     ),
   );
 }

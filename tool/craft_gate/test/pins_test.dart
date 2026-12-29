@@ -137,11 +137,40 @@ void main() {
           extra:
               '  release:\n'
               '    maven: central\n'
-              '    swift: https://github.com/ChristopherLinnett/SwiftEffects\n',
+              '    swift: https://github.com/ChristopherLinnett/craftbridge\n',
         ),
       );
       expect(await runPins(), isTrue);
     });
+
+    test(
+      'a release block that says how its files lie is well formed, and '
+      'one whose pattern YAML reads as a list is refused saying so',
+      () async {
+        const release =
+            '  release:\n'
+            '    maven: https://github.com/ChristopherLinnett/craftbridge/releases/download\n'
+            '    swift: https://github.com/ChristopherLinnett/craftbridge\n'
+            '    pattern: ';
+        write(
+          parentFile,
+          parentYaml(
+            extra: '$release"[revision]/[artifact]-[revision].[ext]"\n',
+          ),
+        );
+        expect(await runPins(), isTrue);
+        expect(
+          Parent.read(root).release?.pattern,
+          '[revision]/[artifact]-[revision].[ext]',
+        );
+        write(parentFile, parentYaml(extra: '$release[revision]\n'));
+        expect(await runPins(), isFalse);
+        expect(said, [
+          'gate: pins: ${pinPath()}: craftbridge/release/pattern must be text: '
+              'YAML reads it as a list',
+        ]);
+      },
+    );
 
     test('a short commit fails naming the key', () async {
       write(parentFile, parentYaml(commit: '0fa303b371ca'));
@@ -293,14 +322,14 @@ void main() {
           extra:
               '  release:\n'
               '    maven: central\n'
-              '    swift: https://github.com/ChristopherLinnett/SwiftEffects\n'
+              '    swift: https://github.com/ChristopherLinnett/craftbridge\n'
               '    gradle: here\n',
         ),
       );
       expect(await runPins(), isFalse);
       expect(said, [
         'gate: pins: ${pinPath()}: craftbridge/release/gradle is no key of '
-            'the release: expected maven or swift',
+            'the release: expected maven, pattern or swift',
       ]);
     });
 
@@ -364,7 +393,7 @@ void main() {
           extra:
               '  release:\n'
               '    maven: central\n'
-              '    swift: https://github.com/ChristopherLinnett/SwiftEffects\n',
+              '    swift: https://github.com/ChristopherLinnett/craftbridge\n',
         ),
       );
       final pin = Parent.read(root);
@@ -374,8 +403,8 @@ void main() {
         (_repository, _coreCommit, '0.1.0', '0fa303b371ca'),
       );
       expect(
-        (pin.release?.maven, pin.release?.swift),
-        ('central', 'https://github.com/ChristopherLinnett/SwiftEffects'),
+        (pin.release?.maven, pin.release?.pattern, pin.release?.swift),
+        ('central', null, 'https://github.com/ChristopherLinnett/craftbridge'),
       );
     });
 
@@ -425,7 +454,7 @@ void main() {
           extra:
               '  release:\n'
               '    maven: central\n'
-              '    swift: https://github.com/ChristopherLinnett/SwiftEffects\n',
+              '    swift: https://github.com/ChristopherLinnett/craftbridge\n',
         ),
       );
       expect(Parent.read(root).libraryVersion, '0.1.0');

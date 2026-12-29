@@ -6,6 +6,8 @@
 - On Android a frame an app asks of a preview while the engine runs a long job, such as an export, is refused with a `BusyException` at the job's next progress report, where it waited out the whole job: a `show` fails with it, and a play under way ends with it as its status's error. The surface keeps its last frame, and the app asks again once the job has ended. That is a preview on the `gpu` feed whose engine answers the frame's request itself, as EffectCraft's does. One on the `frame` feed waits as it did, as iOS does, and so does a picture drawn again that nobody asked for, at a new size or on the app's return, with a show asked behind it.
 - A Kotlin plugin that writes a preview's requests itself takes one argument more: `PreviewRequests.previewParams` is handed the `PreviewTurn` to ask its engine on, last, and so is the function an `EnginePreviewRequests` is made with.
 - A job cancelled in the instant its finished answer is on its way leaves none of the files it wrote but those of a render queue's finished items, where all of them stayed: the parent deletes them before the job ends, and one that cannot be deleted fails the job with an `IoException` that names it.
+- An app takes both packages from the DartCraft repository on GitHub, at one commit or release: the repository's README has the lines it writes and what the machine needs, under "Use it from GitHub".
+- On iOS the plugin's package calls CraftBridge's `craftbridge`, where it said `SwiftEffects`: the name the Swift Package Manager gives it when it comes from CraftBridge's repository. A plugin or an app whose own `Package.swift` depends on CraftBridge from a path names it so too.
 
 ## 0.19.0
 
