@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0
+
+- Built against CraftBridge `deb3f21ae64b`, moved from `cf45c114ae79`. The API surface is unchanged.
+- A job cancelled in the instant its finished answer is on its way keeps a finished file that took an earlier one's place, where the parent deleted it and left neither. `CraftJob.cancel`'s docs say what each moment leaves.
+- `Recovery.removed` names the hidden folder each killed export rendered in, whose name begins `.craftbridge-export-`, where it named the files the export had written part of. `Recovery.untouched` names an output where a file stood before the export, whether that file is there still or the finished new one.
+
 ## 0.20.0
 
 - Built against CraftBridge `cf45c114ae79`, moved from `a0582007d347`. The API surface changed: 5 added, 0 removed, 63 changed, 0 breaking.

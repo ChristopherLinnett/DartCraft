@@ -11,8 +11,9 @@ import 'package:material_ui/material_ui.dart';
 /// it goes once the person has declined it or the export it leads to has been started.
 ///
 /// The report is the engine's own start's, so the offer is for that run of the app: one that is neither taken up nor
-/// declined before the process ends again is not made by the next, which finds nothing to remove. An export that ended
-/// before it had written a file is not reported and not offered.
+/// declined before the process ends again is not made by the next, which finds nothing to remove. An export is offered
+/// from the moment the engine has made the folder it renders in, whether or not a frame was in it; one its engine had
+/// not come to yet is not reported and not offered.
 class InterruptedExportOffer extends StatefulWidget {
   /// An offer for what [recovery] found, which [onExportAgain] starts again when the person asks for it.
   const InterruptedExportOffer({
@@ -28,8 +29,8 @@ class InterruptedExportOffer extends StatefulWidget {
   /// does when the composition that was exported is no longer there, and shows why.
   final Future<void> Function() onExportAgain;
 
-  /// Whether [recovery] found an export that was interrupted: the engine removed the files its journal held for an
-  /// export that was still writing.
+  /// Whether [recovery] found an export that was interrupted: the engine removed the folder it rendered in, or a file
+  /// it had finished and nobody had been told of.
   static bool found(Recovery recovery) => recovery.removed.isNotEmpty;
 
   @override

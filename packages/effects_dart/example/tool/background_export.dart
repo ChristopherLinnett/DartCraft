@@ -14,11 +14,11 @@
 // it was answered, and its output holds the same contract. `restart`: the driver
 // restarts the Dart code, which leaves the export running with nobody to report it. However the
 // export or its Dart ended, the driver reads that the service and the lock have, while the app
-// still runs. `killed` is two runs: the first ends its own process while the export has written
+// still runs. `killed` is two runs: the first ends its own process while the export has rendered
 // part of its files, as the system does a process that low memory takes, and the second starts the
-// engine again, finds the engine's journal has removed them, and taps the offer to export again that
-// is then on its screen (`InterruptedExportOffer`). Nothing the library does is asked to compensate
-// for any of it.
+// engine again, finds the engine's journal has removed the folder they were rendered in, and taps
+// the offer to export again that is then on its screen (`InterruptedExportOffer`). Nothing the
+// library does is asked to compensate for any of it.
 
 // The lines are this program's output.
 // ignore_for_file: avoid_print
@@ -36,7 +36,14 @@ import 'package:flutter_test/flutter_test.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../integration_test/support.dart'
-    show filesStarting, foldersIn, framesOf, makeSolidComposition;
+    show
+        exportFolderStart,
+        filesStarting,
+        foldersIn,
+        framesOf,
+        makeSolidComposition,
+        namesIn,
+        renderingIn;
 
 import 'background_export_lines.dart';
 
@@ -78,12 +85,14 @@ Directory outputFolder() => Directory('$filesFolder/$outputPath');
 /// The container the engine runs in, which holds the folder of the export's files.
 String containerPath() => outputFolder().parent.path;
 
-/// What the killed run leaves for the one that recovers: the files its export had written.
-File markerFile() => File('${containerPath()}/written.json');
+/// What the killed run leaves for the one that recovers: the frames its export had rendered.
+File markerFile() => File('${containerPath()}/rendered.json');
 
-/// The names of the files of the output folder that start with [base], the base name of an export's files.
-List<String> writtenFiles([String base = outputBase]) =>
-    filesStarting(outputFolder(), base);
+/// The frames the export has rendered and not yet moved to its output, by name.
+List<String> renderedFrames() => <String>[
+  for (final String name in renderingIn(outputFolder()))
+    if (name.startsWith(outputBase)) name,
+];
 
 /// Where the app is, as Flutter last told it.
 class _Foreground with WidgetsBindingObserver {
@@ -132,7 +141,7 @@ Future<void> main() async {
   }
 }
 
-/// Starts the export under the service and waits until it has written frames, which is what the
+/// Starts the export under the service and waits until it has rendered frames, which is what the
 /// driver sends the app to the background on.
 Future<void> start() async {
   final Directory container = Directory(containerPath());
@@ -197,8 +206,8 @@ Future<void> start() async {
       format: RenderQueueAddFormat.png,
     );
   });
-  // An export that ends with no frame written closes its reports, and how it ended is weighed below.
-  // The first report that counts a frame written is what this waits for: it says the render had
+  // An export that ends with no frame rendered closes its reports, and how it ended is weighed below.
+  // The first report that counts a frame rendered is what this waits for: it says the render had
   // begun, and nothing of where the end asked below — by the driver, or by this Dart — lands
   // against the export's own answer. A composition of [exportSeconds] blurred seconds outlasts
   // whatever the driver does between this line and the end it asks, and the proof below weighs
@@ -217,7 +226,9 @@ Future<void> start() async {
     await foreground.left;
     await Future<void>.delayed(beforeGoing);
     // Nothing of this Dart runs on after either: the rest is the driver's to read.
-    await (flavor == closedFlavor ? SystemNavigator.pop() : killWhileWriting());
+    await (flavor == closedFlavor
+        ? SystemNavigator.pop()
+        : killWhileRendering());
     return;
   }
   Object? failure;
@@ -227,12 +238,15 @@ Future<void> start() async {
     failure = refusal;
   }
   final bool away = foreground.away;
-  final List<String> files = writtenFiles();
+  final List<String> files = namesIn(outputFolder());
   WidgetsBinding.instance.removeObserver(foreground);
-  // The output holds the whole sequence of an export that finished, and none of one that was
-  // cancelled, whichever ending the ask met: the docs of EffectsEngine.export tell it once.
+  // The output's folder holds the whole sequence of an export that finished and nothing of one that
+  // was cancelled, the folder it rendered in neither, whichever ending the ask met: the docs of
+  // EffectsEngine.export tell it once.
   final bool finished = failure == null;
-  final bool whole = files.length == framesOf(exportSeconds);
+  final bool whole =
+      files.length == framesOf(exportSeconds) &&
+      files.every((String name) => name.startsWith(outputBase));
   final bool held = flavor == finishFlavor
       ? finished && away && whole
       : (finished && whole) || (failure is CancelledException && files.isEmpty);
@@ -255,49 +269,53 @@ Future<void> afterTheRestart(EffectsDocument document) async {
   );
 }
 
-/// Ends this process with the export written in part, and leaves the names of the files for the
+/// Ends this process with the export rendered in part, and leaves the names of the frames for the
 /// run that recovers.
-Future<void> killWhileWriting() async {
-  final List<String> written = writtenFiles();
+Future<void> killWhileRendering() async {
+  final List<String> rendered = renderedFrames();
   markerFile().writeAsStringSync(
-    jsonEncode(<String, Object?>{'written': written}),
+    jsonEncode(<String, Object?>{'rendered': rendered}),
   );
-  say('$ending with ${written.length} files written');
+  say('$ending with ${rendered.length} frames rendered');
   // What low memory does to a process: nothing of the app runs after it, no engine shut down
   // among it.
   await exportServiceChannel.invokeMethod<void>('endProcess');
 }
 
-/// Starts the engine again in the container the killed run left, and holds that the engine's own
-/// journal removed every file the killed export had written.
+/// Starts the engine again in the container the killed run left, and holds that the kill left no
+/// frame at the output, and that the engine's own journal removed the folder the killed export
+/// rendered in, with every frame in it, and named it.
 Future<void> recover() async {
   final Map<String, Object?> marker =
       jsonDecode(markerFile().readAsStringSync()) as Map<String, Object?>;
-  final List<String> written = <String>[
-    for (final Object? name in marker['written']! as List<Object?>) '$name',
+  final List<String> rendered = <String>[
+    for (final Object? name in marker['rendered']! as List<Object?>) '$name',
   ];
   // The kill left them: nothing of this app removed them, and the engine has not started yet. The
-  // export wrote on after the marker was made, so the files on disk are at least the marker's.
-  final List<String> leftByTheKill = writtenFiles();
+  // export rendered on after the marker was made, so the frames on disk are at least the marker's.
+  final List<String> framesLeft = renderedFrames();
+  final List<String> leftByTheKill = namesIn(outputFolder());
   final EffectsDocument document = await EffectsDocument.start(
     folders: foldersIn(containerPath()),
   );
   final Recovery report = await document.engine.recovery();
-  final List<String> left = writtenFiles();
+  final List<String> left = namesIn(outputFolder());
   final List<String> unnamed = <String>[
     for (final String name in leftByTheKill)
       if (!report.removed.any((String path) => path.endsWith('/$name'))) name,
   ];
   final bool removedAll =
-      written.isNotEmpty &&
-      written.every(leftByTheKill.contains) &&
+      rendered.isNotEmpty &&
+      rendered.every(framesLeft.contains) &&
+      leftByTheKill.length == 1 &&
+      leftByTheKill.single.startsWith(exportFolderStart) &&
       unnamed.isEmpty &&
       left.isEmpty;
   final bool offeredAgain = await offerAndExportAgain(document, report);
   final bool held = removedAll && offeredAgain;
   say(
-    '$proofWord RECOVERED the killed export had written ${written.length} files when it said so, '
-    '${leftByTheKill.length} were on disk when the engine started, the engine '
+    '$proofWord RECOVERED the killed export had rendered ${rendered.length} frames when it said so, '
+    '${framesLeft.length} were on disk when the engine started, in $leftByTheKill, the engine '
     'removed ${report.removed.length}, not reported: ${unnamed.length}, left: ${left.length}',
   );
   say(held ? proofHeld(flavor) : '$proofFailed $flavor did not hold');
@@ -339,7 +357,7 @@ Future<bool> offerAndExportAgain(
   final FinderBase<Element> button = find.text('Export again').hitTestable();
   final bool shown = await comesTrue(() => button.evaluate().isNotEmpty);
   say(
-    '$offered ${report.removed.length} files removed, the offer is on the screen: $shown',
+    '$offered ${report.removed.length} paths removed, the offer is on the screen: $shown',
   );
   if (!shown) {
     return false;
@@ -389,7 +407,7 @@ Future<bool> exportAgain(EffectsDocument document, ItemReference comp) async {
     ),
   );
   await export.result;
-  final int frames = writtenFiles(againBase).length;
+  final int frames = filesStarting(outputFolder(), againBase).length;
   say('$proofWord EXPORTED-AGAIN $frames of ${framesOf(againSeconds)} frames');
   return frames == framesOf(againSeconds);
 }

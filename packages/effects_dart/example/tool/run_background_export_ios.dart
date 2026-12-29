@@ -7,9 +7,10 @@
 // simulator, and the driver reads the refusal, since an app that asked for nothing would look the same otherwise.
 // `finish`: the app starts an export, the driver sends the app to the background by opening another app over it, and
 // the app says the export wrote every frame and that it was in the background when it ended. `killed` is two runs: the
-// first ends its own process while the export has written part of its files, and the second starts the engine again,
-// finds that the engine's journal removed them, is offered the export again, and takes the offer up. What a simulator
-// does not do, and so what these runs do not hold, is in `AGENTS.md` (§12). It ends 0 only when every proof held.
+// first ends its own process while the export has rendered part of its files, and the second starts the engine again,
+// finds that the engine's journal removed the folder they were rendered in, is offered the export again, and takes the
+// offer up. What a simulator does not do, and so what these runs do not hold, is in `AGENTS.md` (§12). It ends 0 only
+// when every proof held.
 
 import 'dart:async';
 import 'dart:io';

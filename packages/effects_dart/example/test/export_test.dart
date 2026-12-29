@@ -343,7 +343,7 @@ void main() {
       await startExport(tester);
       expect(runs.phase.value, ExportOperation.rendering);
       runs.interrupted.value = const Recovery(
-        removed: <String>['half.mp4.part'],
+        removed: <String>['out/.craftbridge-export-abcdefghijklmnop'],
         untouched: <String>[],
         refused: <RecoveryNote>[],
         failed: <RecoveryNote>[],
@@ -636,7 +636,7 @@ void main() {
         },
       );
       engine.life.recovered = const Recovery(
-        removed: <String>['half-written.mp4.part'],
+        removed: <String>['out/.craftbridge-export-abcdefghijklmnop'],
         untouched: <String>[],
         refused: <RecoveryNote>[],
         failed: <RecoveryNote>[],
@@ -679,7 +679,7 @@ void main() {
     (WidgetTester tester) async {
       await open(tester);
       runs.interrupted.value = const Recovery(
-        removed: <String>['half.mp4.part'],
+        removed: <String>['out/.craftbridge-export-abcdefghijklmnop'],
         untouched: <String>[],
         refused: <RecoveryNote>[],
         failed: <RecoveryNote>[],
@@ -860,7 +860,7 @@ void main() {
       // engine, so whatever the engine says now is what the person is shown.
       engine.recoveryFault = null;
       engine.life.recovered = const Recovery(
-        removed: <String>['half-written.mp4.part'],
+        removed: <String>['out/.craftbridge-export-abcdefghijklmnop'],
         untouched: <String>[],
         refused: <RecoveryNote>[],
         failed: <RecoveryNote>[],

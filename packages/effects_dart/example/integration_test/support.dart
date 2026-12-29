@@ -86,6 +86,30 @@ List<String> filesStarting(Directory folder, String prefix) => <String>[
     if (name.startsWith(prefix)) name,
 ];
 
+/// How the name of the hidden folder an export renders in begins, as the docs of
+/// `EffectsEngine.export` give it.
+const String exportFolderStart = '.craftbridge-export-';
+
+/// The names of the files the exports into [folder] are rendering: each lies in the hidden folder
+/// of its export until it is whole.
+List<String> renderingIn(Directory folder) => <String>[
+  for (final String own in filesStarting(folder, exportFolderStart))
+    ..._filesUnder(Directory('${folder.path}/$own')),
+]..sort();
+
+/// The names of the files under [folder], at any depth, and none once it has gone: an export takes
+/// its folder away as it ends, which a test that looks meanwhile may meet.
+List<String> _filesUnder(Directory folder) {
+  try {
+    return <String>[
+      for (final FileSystemEntity entity in folder.listSync(recursive: true))
+        if (entity is File) entity.uri.pathSegments.last,
+    ];
+  } on PathNotFoundException {
+    return const <String>[];
+  }
+}
+
 /// The frames a composition of [seconds] seconds has at the 30 frames a second [makeSolidComposition]
 /// makes it with.
 int framesOf(int seconds) => seconds * 30;
@@ -128,8 +152,7 @@ Future<bool> endsDone(
 }
 
 /// Whether [file] holds exactly [bytes] still: how a test tells a file that stands as it stood
-/// before an export from one the export wrote. A file that is not there does not stand untouched:
-/// a cancelled export that had begun to write over it took it away with what it wrote.
+/// before an export from one the export wrote. A file that is not there does not stand untouched.
 bool standsUntouched(File file, List<int> bytes) {
   if (!file.existsSync()) {
     return false;
@@ -150,21 +173,23 @@ bool standsUntouched(File file, List<int> bytes) {
 /// an export holds the same way. Which of its two endings an ask meets is no moment a report
 /// before the ask could tell: the export answers done, or cancelled, and [endedDone] says which
 /// it was, from the end the test was given and never from a report. What the output then holds is
-/// the contract the docs of EffectsEngine.export say: none of what a cancelled export wrote, and
-/// the whole finished file of one that ended done, with no second file beside it.
+/// the contract the docs of EffectsEngine.export say: nothing of a cancelled export's where nothing
+/// stood, and the whole finished file of one that ended done, with no second file beside it. The
+/// hidden folder an export rendered in is gone after either ending, so no other export may be
+/// rendering into [out] when this is asked.
 ///
 /// How a finished output is told differs by the format a test exports to:
 ///
-/// - a PNG sequence, for which [pngFrames] gives the count, is told by its frames and its last
-///   one: a finished sequence holds [pngFrames] frames beside the name the export was given, with
-///   the file of frame [pngFrames] among them.
+/// - a PNG sequence, for which [pngFrames] gives the count, is told by its frames: a finished
+///   sequence holds each of them, numbered from 0, beside the name the export was given.
 /// - a movie is told by the engine itself: with [movie] — an [EffectsEngine] that sees the folder
 ///   and the figures of the whole file, given as `width`, `height` and `frames` — the file at the
 ///   output is read back by expectFinishedMovie, so a part of a movie, or another file at that
 ///   name, fails by name.
 ///
-/// Where a file stood at the output before the export, [stood] is what it held: an export that
-/// ended before it began to write over that file leaves it as it was, with nothing beside it.
+/// Where a file stood at the output before the export, [stood] is what it held: a cancelled export
+/// leaves that file as it was, or the finished new one where that had taken its place, which only
+/// [movie] can tell.
 Future<void> expectEndedExport({
   required Directory out,
   required String name,
@@ -173,48 +198,53 @@ Future<void> expectEndedExport({
   ({EffectsEngine engine, int width, int height, int frames})? movie,
   List<int>? stood,
 }) async {
+  assert(
+    stood == null || movie != null,
+    'a finished file that replaced another is told by the engine alone',
+  );
+  expect(
+    filesStarting(out, exportFolderStart),
+    isEmpty,
+    reason: 'an export that has ended leaves no folder it rendered in',
+  );
+  // What is shared by every name an export may write: a sequence's frames are named after it.
+  final String base = name.substring(0, name.lastIndexOf('.'));
+  final List<String> written = filesStarting(out, base);
+  if (stood == null && !endedDone) {
+    expect(
+      written,
+      isEmpty,
+      reason: 'a cancelled export leaves nothing where nothing stood',
+    );
+    return;
+  }
   if (stood != null && standsUntouched(File('${out.path}/$name'), stood)) {
     expect(
       endedDone,
       isFalse,
       reason:
-          'the file stands as it was: the export never wrote over it, so it '
+          'the file stands as it was: the export never replaced it, so it '
           'cannot have ended done',
     );
-    expect(
-      filesStarting(out, name.substring(0, name.lastIndexOf('.'))),
-      <String>[name],
-      reason: 'the export left nothing beside the file that stood there',
-    );
-    return;
-  }
-  // What is shared by every name an export may write: a sequence's frames are named after it.
-  final String base = name.substring(0, name.lastIndexOf('.'));
-  final List<String> written = filesStarting(out, base);
-  if (!endedDone) {
-    expect(
-      written,
-      isEmpty,
-      reason: 'a cancelled export leaves none of what it wrote',
-    );
+    expect(written, <String>[
+      name,
+    ], reason: 'the export left nothing beside the file that stood there');
     return;
   }
   if (pngFrames case final int frames) {
-    expect(
-      written,
-      hasLength(frames),
-      reason: 'a sequence that ends done holds every frame',
-    );
-    expect(
-      written,
-      contains('${base}_${frames.toString().padLeft(5, '0')}.png'),
-      reason: 'the whole sequence holds its last frame',
-    );
+    expect(written, <String>[
+      for (int frame = 0; frame < frames; frame++)
+        '${base}_${'$frame'.padLeft(5, '0')}.png',
+    ], reason: 'a sequence that ends done holds every frame, and no more');
     return;
   }
-  expect(written, <String>[
-    name,
-  ], reason: 'an export that ends done holds its finished file at the output');
+  expect(
+    written,
+    <String>[name],
+    reason:
+        'an export that ends done, or that replaced a file before its cancel, '
+        'holds its finished file at the output',
+  );
   if (movie != null) {
     await expectFinishedMovie(
       movie.engine,

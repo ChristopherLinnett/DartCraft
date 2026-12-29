@@ -65,7 +65,12 @@ void main() {
         'asked inside it',
       );
       await answered(export.result, 'the export at its own end');
-      expect(filesStarting(out, 'shot_'), hasLength(framesOf(seconds)));
+      await expectEndedExport(
+        out: out,
+        name: 'shot.png',
+        endedDone: true,
+        pngFrames: framesOf(seconds),
+      );
       expect(reports, isNotEmpty);
     },
     timeout: testLimit,
