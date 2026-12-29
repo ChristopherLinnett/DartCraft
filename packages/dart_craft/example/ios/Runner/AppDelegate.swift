@@ -38,9 +38,24 @@ import dart_craft
                         // let go of, and the context destroyed first unless a test asks for the other way: an app
                         // reaches the detach both ways.
                         let arguments = call.arguments as? [String: Any]
+                        let gate = arguments?["gate"] as? String
+                        let step = arguments?["step"] as? Int
+                        let answers = arguments?["answers"] as? Int
+                        // The Flutter engine ends whatever the gate made of it: a test whose gate failed must not
+                        // leave a second Flutter engine running that nothing can end again.
+                        var refusal: String?
+                        if let gate = gate, let step = step, let answers = answers,
+                            !Self.given(answers, opening: gate, to: step)
+                        {
+                            refusal = "the stand-in engine did not give \(answers) answers in ten seconds"
+                        }
                         if arguments?["destroyContext"] as? Bool ?? true { self?.second?.destroyContext() }
                         self?.second = nil
-                        result(nil)
+                        if let refusal = refusal {
+                            result(FlutterError(code: "second-engine", message: refusal, details: nil))
+                        } else {
+                            result(nil)
+                        }
                     case "destroyContextKept":
                         // An app that destroys the context and keeps the object: Flutter refuses to run it again.
                         self?.second?.destroyContext()
@@ -48,7 +63,10 @@ import dart_craft
                     case "secondAlive":
                         result(self?.secondWeak != nil)
                     case "standIns":
-                        result(["started": StandInEngine.started.value, "ended": StandInEngine.ended.value])
+                        result([
+                            "started": StandInEngine.started.value, "ended": StandInEngine.ended.value,
+                            "largeAnswers": StandInEngine.largeAnswers.value,
+                        ])
                     case "nativeHeap":
                         // What the C library's allocator holds, in every zone of it, and how many blocks the native side
                         // has given back: a test asks before and after Dart isolates end, to see that nothing they
@@ -86,6 +104,20 @@ import dart_craft
                 answered(nil)
             }
         GeneratedPluginRegistrant.register(with: engine)
+    }
+
+    /// Opens `gate` to `step`, at which the second Flutter engine's own engine holds its answers, and waits until
+    /// `answers` of them have been given: false when they have not in ten seconds. The Dart they are for runs on this
+    /// thread, as every Flutter engine's does, so it takes none of them until this thread is let go.
+    private static func given(_ answers: Int, opening gate: String, to step: Int) -> Bool {
+        let expected = StandInEngine.largeAnswers.value + answers
+        StandInEngine.latch(gate).open(to: step)
+        let bound = Date(timeIntervalSinceNow: 10)
+        while StandInEngine.largeAnswers.value < expected {
+            if Date() > bound { return false }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        return true
     }
 
     /// Runs the second Flutter engine's Dart, and answers whether it started.
