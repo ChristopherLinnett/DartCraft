@@ -11,6 +11,7 @@ import 'dart:isolate';
 
 import 'package:effects_dart/command_keys.dart';
 import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart_example/main.dart';
 import 'package:effects_dart_example/tour.dart';
 import 'package:flutter/foundation.dart';
@@ -169,6 +170,57 @@ void main() {
       );
       expect(properties['name'], 'Made by a run');
       await answered(shutDown(engine), 'the shut down');
+    },
+    timeout: testLimit,
+  );
+
+  boundedTest(
+    'a content fill started as a job fills the layer its id names',
+    () async {
+      final Directory scratch = Directory.systemTemp.createTempSync('fill-');
+      addTearDown(() => scratch.deleteSync(recursive: true));
+      final String container = '${scratch.path}/container';
+      final EffectsEngine engine = await made(
+        EffectsEngine.start(folders: foldersIn(container)),
+        'the started engine',
+        end: (EffectsEngine late) => late.shutDown(),
+      );
+      await answered(
+        engine.comp.new_(width: 96, height: 64, frameRate: 10, duration: 0.2),
+        'the made composition',
+      );
+      // Each with a hole for the fill to close. The last one made stands first.
+      final List<int> layers = <int>[
+        for (final String name in <String>['Lower', 'Upper'])
+          valueIn<int>(
+            await answered(
+              engine.layer.newSolid(name: name),
+              'the layer $name, made',
+            ),
+            'layer',
+          ),
+      ];
+      for (final int layer in layers) {
+        await answered(
+          engine.layer.addMask(
+            layer: ItemReference.id(layer),
+            rect: <int>[30, 20, 20, 18],
+            mode: 'subtract',
+          ),
+          'the hole in the layer $layer, made',
+        );
+      }
+      final EngineJob fill = await answered(
+        engine.job(EngineMethods.contentFillGenerate, <String, Object?>{
+          ContentFillGenerateMethodKeys.layer: ItemReference.id(layers.first),
+          ContentFillGenerateMethodKeys.outputDir: '$container/fill',
+        }),
+        'the fill, started',
+      );
+      expect(
+        valueIn<String>(await answered(fill.result, 'the fill'), 'name'),
+        contains('Lower'),
+      );
     },
     timeout: testLimit,
   );

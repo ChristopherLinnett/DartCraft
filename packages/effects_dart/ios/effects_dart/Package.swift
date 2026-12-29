@@ -11,9 +11,9 @@ import PackageDescription
 guard let parents = ProcessInfo.processInfo.environment["CRAFTBRIDGE_PARENTS"], !parents.isEmpty else {
   fatalError("CRAFTBRIDGE_PARENTS is not set: set it to the folder of built CraftBridge parents (dart run craft_gate:parent build makes one there); an IDE sees it only when started from a shell that has it")
 }
-let parent = URL(fileURLWithPath: parents).appendingPathComponent("cf45c114ae79").resolvingSymlinksInPath()
+let parent = URL(fileURLWithPath: parents).appendingPathComponent("deb3f21ae64b").resolvingSymlinksInPath()
 if !FileManager.default.fileExists(atPath: parent.appendingPathComponent("ios/sdk/Package.swift").path) {
-  fatalError("no built CraftBridge parent for the pinned commit cf45c114ae7976ebd11730e99f051787c8a8e4bc in \(parent.path); build that commit with dart run craft_gate:parent build")
+  fatalError("no built CraftBridge parent for the pinned commit deb3f21ae64b7c18b8ec4c531906244f2e8abcc6 in \(parent.path); build that commit with dart run craft_gate:parent build")
 }
 let craftbridge: Package.Dependency = .package(name: "craftbridge", path: parent.appendingPathComponent("ios/sdk").path)
 

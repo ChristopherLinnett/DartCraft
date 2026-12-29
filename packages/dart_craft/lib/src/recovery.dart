@@ -38,11 +38,13 @@ final class Recovery {
     required this.journal,
   });
 
-  /// Listed files the killed exports wrote, now deleted, then the folders they made for them.
+  /// Listed files the killed exports wrote, now deleted, then the exports' own folders, with all they held, then the
+  /// folders made for the files.
   final List<String> removed;
 
-  /// Listed files still as they were because the export never reached them, and folders that hold something the
-  /// export did not write.
+  /// Listed files that stay: one the export never reached, and one at an output where an earlier file stood, whether
+  /// that file is there still or the finished new one. And folders made for the files that hold something the export
+  /// did not write.
   final List<String> untouched;
 
   /// Listed paths the start refused to touch, with why.

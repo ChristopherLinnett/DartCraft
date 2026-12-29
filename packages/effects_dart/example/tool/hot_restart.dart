@@ -37,7 +37,8 @@ import '../integration_test/support.dart'
         filesStarting,
         foldersIn,
         framesOf,
-        makeSolidComposition;
+        makeSolidComposition,
+        renderingIn;
 import 'hot_restart_lines.dart';
 
 /// Which proof this run makes.
@@ -426,9 +427,13 @@ Future<void> runsToItsEnd(
   expect(filesStarting(outputFolder(), '${queuedBase}_'), isNotEmpty);
   say('ENDED the queued export ${second.phase.name}');
   await document.refresh();
-  final HistoryState history = document.history.value!;
-  expect(history.currentStep.label, exportStep);
-  say('STEP ${history.currentStep.label}');
+  // Both exports made their step. The last one is of the queued export too: it took the one before
+  // it off the engine's render queue.
+  final Iterable<HistoryStep> made = document.history.value!.steps.where(
+    (HistoryStep step) => step.label == exportStep,
+  );
+  expect(made, hasLength(2));
+  say('STEP $exportStep, ${made.length} times');
   expect(
     filesStarting(outputFolder(), '${outputBase}_'),
     hasLength(framesOf(exportSeconds)),
@@ -454,9 +459,9 @@ Future<void> disposedUnderTheExport(
   // Asked of the bridge, which answers while the engine renders: the job the document follows.
   final CraftJob job = (await core.jobs()).single;
   expect(
-    filesStarting(outputFolder(), '${outputBase}_'),
+    renderingIn(outputFolder()),
     isNotEmpty,
-    reason: 'the export had written frames when its document ended',
+    reason: 'the export was rendering frames when its document ended',
   );
   // Counted in the turn the document ends in: one that tells its export's end after its own has
   // told more by the job's result.
@@ -464,8 +469,8 @@ Future<void> disposedUnderTheExport(
   await document.dispose();
   final bool done = await endsDone(job.result, within: exportPatience);
   say(done ? 'ANSWERED the job\'s result' : 'CANCELLED the job\'s result');
-  // The helper holds the output to the contract: none of the sequence, or its whole finished
-  // frames — which of the two endings the end met is what the docs of CraftJob.cancel say.
+  // The helper holds the output to the contract: nothing of the export, or its whole finished
+  // sequence — which of the two endings the end met is what the docs of CraftJob.cancel say.
   await expectEndedExport(
     out: outputFolder(),
     name: '$outputBase.png',

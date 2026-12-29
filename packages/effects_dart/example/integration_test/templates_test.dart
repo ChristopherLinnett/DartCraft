@@ -797,10 +797,9 @@ void main() {
           'the cancelled render\'s first report of work',
         );
         await answered(asked.cancel(), 'the cancellation');
-        // The engine writes over a file only once the whole render has finished, so an ask that
-        // meets the render on its way leaves the file before it. What else may stand there is what
-        // the helper holds, by the contract: the render whole, where it ended done, and nothing
-        // where it ended cancelled.
+        // A file stands until the whole render takes its place, so an ask that meets the render on
+        // its way leaves the file before it. The helper holds what else may stand there by the
+        // contract: the finished render, whole, whichever way the job ended.
         await expectEndedExport(
           out: folders.out,
           name: 'standing.mp4',
@@ -1090,7 +1089,7 @@ void main() {
     /// identity it was opened with, caught as the type Dart gives it, and the history to stand as it
     /// stood: a refused call changes nothing. The engine refuses an identity that names no instance
     /// any more (`InstanceGone`), and the parent answers that as `NotFound`, the kind of a missing
-    /// item (`map_engine`, `rust/effects/craftbridge-effects/src/methods.rs`:367-376 at the pin),
+    /// item (`map_engine` in `rust/effects/craftbridge-effects/src/methods.rs` at the pin),
     /// which Dart already types.
     Future<void> expectEveryCallGone(TemplateInstance card) async {
       await refreshed();

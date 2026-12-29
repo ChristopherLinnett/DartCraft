@@ -28,7 +28,7 @@ const String systemTaskHeld = 'held';
 const String offered = '$proofWord OFFERED';
 
 /// The line the app prints just before its process is ended, as the system ends one that low
-/// memory takes: the files the export had written are named in the marker the app left.
+/// memory takes: the frames the export had rendered are named in the marker the app left.
 const String ending = '$proofWord ENDING';
 
 /// The line the Dart that a hot restart starts prints when it finds the engine of the one before, and
@@ -57,7 +57,7 @@ const String cancelFlavor = 'cancel';
 const String killFlavor = 'kill';
 
 /// The second run of the proof of a killed export: it starts the engine again and finds the
-/// partial files gone.
+/// folder the export rendered in gone.
 const String recoverFlavor = 'recover';
 
 /// The flavor whose activity goes away for good while the app is in the background, and its Flutter

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.21.0
+
+- Built against CraftBridge `deb3f21ae64b`, moved from `cf45c114ae79`. The API surface is unchanged.
+- An export, and a template's render, renders in a hidden folder of its own beside its output, whose name begins `.craftbridge-export-`, and moves each file to its output once it is whole, a sequence's pictures once all of them are rendered. A file at an output is always a finished one, where a sequence's pictures came in one by one. The folder is there while the export runs, and after the system ended the app until an engine next starts in the same folders, so an app that lists or shares the output's folder leaves out the names that begin so.
+- A file that stands at an output is as it was until the new one takes its place, with `allowMissing` or `hardware` in `extra` too, which wrote over it from the start. An export that is cancelled or fails before then leaves it. Once the new file has taken its place it stays, however the export ends, where both were gone. An export over earlier files needs room on the disk for both, and the new file has the earlier one's permissions and nothing else that was set on it, such as its exclusion from backups.
+- An output the new file cannot replace, as a file the app may not write, fails the export before it renders, and one that something else changes while the export renders is left as that has it and fails the export.
+- Two engines export into one folder at the same time, which a `CommandFailedException` refused. An export to the very file another export is writing is refused still, as an `IoException` that names it. Where the device lacks the memory for both exports the one started later waits for the other to end: it reports 0 of 0 frames meanwhile, and a cancel stops it.
+- What the engines of an app keep in memory to draw faster has one budget between them that follows the device's memory, where each kind had a fixed one, together more than the system may let an app hold. An export lets go of as much of it as its frames need, and is refused for want of memory, as a `CommandFailedException` that names the bytes needed and those there are, only where that is not enough, which can take a few seconds to find. An app says how many whole gigabytes the budget leaves to the rest of the device by setting the preference `memory.ramReservedGb`.
+- After the system ended the app while it exported, `EffectsEngine.recovery` names the hidden folder as removed, and so tells of an export that had not finished a picture yet.
+- A content fill started as a job, `engine.job('contentFill.generate', …)`, finds its layer by `ItemReference.id`, which it refused in words about a `range`.
+- A movie made with the device's encoder on Android whose sound is asked for at more than 48 kHz has its sound at that rate, where it had 44.1 kHz and said otherwise.
+
 ## 0.20.0
 
 - Built against CraftBridge `cf45c114ae79`, moved from `a0582007d347`. The API surface changed: 5 added, 0 removed, 63 changed, 0 breaking.

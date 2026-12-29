@@ -267,10 +267,10 @@ final class ExportRuns {
     }
   }
 
-  /// Asks the engine's start what it found of an export the app was ended during, once. An export
-  /// that ended before it had written a file is not reported and not offered, and a clean start
-  /// finds nothing. A failed asking is told in [interruptedFault] and asked again at the next
-  /// pane, since an engine that says nothing now may answer next time.
+  /// Asks the engine's start what it found of an export the app was ended during, once: what is
+  /// offered again is [InterruptedExportOffer]'s to say, and a clean start finds nothing. A failed
+  /// asking is told in [interruptedFault] and asked again at the next pane, since an engine that
+  /// says nothing now may answer next time.
   Future<void> showInterrupted() => _recoveryAsked ??= _askRecovery();
 
   Future<void> _askRecovery() async {

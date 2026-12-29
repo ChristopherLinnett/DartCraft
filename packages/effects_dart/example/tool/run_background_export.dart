@@ -121,14 +121,17 @@ final class Device {
           0) >
       0;
 
-  /// The names of the export's files the app has written, read as the app, whose folder no other may
-  /// read.
-  Future<List<String>> exportFiles() async => const LineSplitter()
-      .convert(
-        await shell(<String>['run-as', appPackage, 'ls', 'files/$outputPath']),
-      )
-      .where((String name) => name.startsWith(outputBase))
-      .toList();
+  /// The names of all that stands in the export's folder, a hidden one too, read as the app, whose
+  /// folder no other may read.
+  Future<List<String>> exportFiles() async => const LineSplitter().convert(
+    await shell(<String>[
+      'run-as',
+      appPackage,
+      'ls',
+      '-A',
+      'files/$outputPath',
+    ]),
+  );
 
   /// Whether the example holds its wake lock: the power service lists a lock that is held with its
   /// kind and tag, and every lock it ever saw by the tag alone, in its history.
@@ -353,12 +356,14 @@ Future<bool> _letGo(
   return let;
 }
 
-/// Answers whether the export's output holds its end as the contract gives it: no file of
-/// the export, or the whole finished sequence of [frames] frames, and never part of one.
+/// Answers whether the export's folder holds its end as the contract gives it: nothing, or the
+/// whole finished sequence of [frames] frames, and never part of one or the folder it rendered in.
 Future<bool> _outputLeft(Device device, int frames) async {
   final bool held = await eventually(() async {
-    final int left = (await device.exportFiles()).length;
-    return left == 0 || left == frames;
+    final List<String> left = await device.exportFiles();
+    return left.isEmpty ||
+        (left.length == frames &&
+            left.every((String name) => name.startsWith(outputBase)));
   });
   print(
     '$proofWord after the end the export left no file, or the whole '

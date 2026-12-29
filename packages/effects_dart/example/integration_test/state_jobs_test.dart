@@ -1,9 +1,12 @@
 // An export on a device, through the document: a real engine, a real export of a short
 // composition, the jobs slice from the start of the export through its progress to its end, the
 // history's own step for it afterwards, an export that is cancelled, one that is cancelled before
-// its turn, one that fails part way, two started together, and one whose document ends while it
-// runs; and a background import that lands in the document by the engine's own word, with nothing
-// of the document's read in between. Nothing in this file asks which platform it runs on.
+// its turn, one over an earlier file, one that fails part way, one whose frame has no room in the
+// memory, two started together, two of two engines, and one whose document ends while it runs; and
+// a background import that lands in the document by the engine's own word, with nothing of the
+// document's read in between. Nothing in this file asks which platform it runs on. The frame that
+// has no room is asked for only where the device tells how much memory it has: one that tells
+// nothing may be a simulator, which runs on its computer's and might hold it.
 
 import 'dart:async';
 import 'dart:io';
@@ -16,6 +19,12 @@ import 'package:integration_test/integration_test.dart';
 
 import 'every_slice.dart' show pastTheDoor;
 import 'support.dart';
+
+/// What a file an earlier export finished holds, for a test that exports over one: no movie, and no
+/// picture, so nothing an export writes is taken for it.
+final Uint8List earlierFile = Uint8List.fromList(
+  List<int>.generate(4096, (int at) => at % 251),
+);
 
 /// What a test watches of [document]'s jobs: every state of the one export the document runs.
 final class WatchedExport {
@@ -65,6 +74,44 @@ final class WatchedExport {
   }
 }
 
+/// The longest side of a composition the engine makes.
+const int largestSide = 30000;
+
+/// The bytes one picture of the largest composition takes as the engine renders it, four numbers of
+/// four bytes a pixel. An export holds more than one, so a device with less in all cannot hold it.
+const int largestFrame = largestSide * largestSide * 16;
+
+/// The bytes of memory the device says it has in all, or `null` where it tells an app nothing.
+int? deviceMemory() {
+  final File report = File('/proc/meminfo');
+  if (!report.existsSync()) {
+    return null;
+  }
+  final RegExpMatch? total = RegExp(
+    r'^MemTotal:\s+(\d+) kB$',
+    multiLine: true,
+  ).firstMatch(report.readAsStringSync());
+  return total == null ? null : int.parse(total.group(1)!) * 1024;
+}
+
+/// An engine that renders on the processor, over the folders in [container], which ends with the
+/// test.
+Future<EffectsEngine> engineOver(String container) => made(
+  EffectsEngine.start(folders: foldersIn(container), gpu: GpuChoice.cpuOnly),
+  'the started engine',
+  end: (held) => held.shutDown(),
+);
+
+/// An [engineOver] a container of its own, and the empty folder in there a test exports into. The
+/// container's own folder starts with [prefix], and goes with the test.
+Future<(EffectsEngine, Directory)> engineWithOutput(String prefix) async {
+  final Directory scratch = Directory.systemTemp.createTempSync(prefix);
+  addTearDown(() => scratch.deleteSync(recursive: true));
+  final String container = '${scratch.path}/container';
+  final EffectsEngine engine = await engineOver(container);
+  return (engine, Directory('$container/out')..createSync(recursive: true));
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -81,7 +128,7 @@ void main() {
     // the byte that stood at its place.
     file.writeAsBytesSync(<int>[1, ...bytes.skip(1)]);
     expect(standsUntouched(file, bytes), isFalse);
-    // None at its path, as a cancelled export that had reached it leaves the output.
+    // None at its path.
     file.deleteSync();
     expect(standsUntouched(file, bytes), isFalse);
   });
@@ -493,10 +540,7 @@ void main() {
         120,
       );
       final File standing = File('${out.path}/standing.mp4');
-      final Uint8List bytes = Uint8List.fromList(
-        List<int>.generate(4096, (int i) => i % 251),
-      );
-      standing.writeAsBytesSync(bytes);
+      standing.writeAsBytesSync(earlierFile);
 
       // The engine renders one export at a time, and its public calls hold no wait point: an export
       // tells its job's reports and its answer, which count only frames already written, and every
@@ -560,7 +604,7 @@ void main() {
         );
         expect(
           standing.readAsBytesSync(),
-          equals(bytes),
+          equals(earlierFile),
           reason: 'the export never reached the file, so it stands as it was',
         );
         expect(filesStarting(out, 'standing'), <String>[
@@ -574,7 +618,7 @@ void main() {
           out: out,
           name: 'standing.mp4',
           endedDone: done,
-          stood: bytes,
+          stood: earlierFile,
           movie: (
             engine: document.engine,
             width: 640,
@@ -594,105 +638,183 @@ void main() {
   );
 
   boundedTest(
-    'an export of one engine is refused while another engine\'s writes into '
-    'the same folder: it names the folder and writes nothing, and the folder '
-    'takes it once the other has answered',
+    'an export over an earlier file leaves it as it was until the new one is '
+    'whole, whichever encoder makes it and where footage may be missing: a '
+    'cancel before then leaves it, and an export that ends done takes its '
+    'place',
     () async {
-      final Directory scratch = Directory.systemTemp.createTempSync('shared-');
-      addTearDown(() => scratch.deleteSync(recursive: true));
-      final String container = '${scratch.path}/container';
-      final Folders folders = foldersIn(container);
-      // Two engines over the app's one container, as an app with two documents open has.
-      final EffectsEngine first = await made(
-        EffectsEngine.start(folders: folders, gpu: GpuChoice.cpuOnly),
-        'the first engine, started',
-        end: (held) => held.shutDown(),
+      final (EffectsEngine engine, Directory out) = await engineWithOutput(
+        'over-',
       );
-      final EffectsEngine second = await made(
-        EffectsEngine.start(folders: folders, gpu: GpuChoice.cpuOnly),
-        'the second engine, started',
-        end: (held) => held.shutDown(),
-      );
-      final Directory out = Directory('$container/out')
-        ..createSync(recursive: true);
-      final ItemReference long = await makeSolidComposition(first, 120);
-      final ItemReference short = await makeSolidComposition(second, 1);
-
-      final EngineJob writing = await answered(
-        first.export(
-          comp: long,
-          output: '${out.path}/first.png',
-          format: RenderQueueAddFormat.png,
+      final ItemReference long = await makeSolidComposition(engine, 60);
+      for (final (String name, Map<String, Object?> extra)
+          in <(String, Map<String, Object?>)>[
+            ('plain', <String, Object?>{}),
+            ('allowed', <String, Object?>{'allowMissing': true}),
+            ('hardware', <String, Object?>{'hardware': true}),
+          ]) {
+        final File movie = File('${out.path}/$name.mp4')
+          ..writeAsBytesSync(earlierFile);
+        final EngineJob job = await answered(
+          engine.export(
+            comp: long,
+            output: movie.path,
+            format: RenderQueueAddFormat.h264,
+            extra: extra,
+          ),
+          'the $name export, started',
+        );
+        await answered(
+          job.progress.firstWhere((Progress report) => report.done > 0),
+          'the first frame the $name export counted',
+        );
+        expect(
+          renderingIn(out),
+          isNotEmpty,
+          reason: 'the $name export renders in a folder of its own',
+        );
+        expect(
+          standsUntouched(movie, earlierFile),
+          isTrue,
+          reason: 'the $name export touched the earlier file as it rendered',
+        );
+        await answered(job.cancel(), 'the cancellation of the $name export');
+        await expectEndedExport(
+          out: out,
+          name: '$name.mp4',
+          endedDone: await endsDone(job.result),
+          stood: earlierFile,
+          movie: (
+            engine: engine,
+            width: 640,
+            height: 360,
+            frames: framesOf(60),
+          ),
+        );
+      }
+      final File replaced = File('${out.path}/replaced.mp4')
+        ..writeAsBytesSync(earlierFile);
+      final EngineJob whole = await answered(
+        engine.export(
+          comp: await makeSolidComposition(engine, 1),
+          output: replaced.path,
+          format: RenderQueueAddFormat.h264,
         ),
-        'the first engine\'s export, started',
+        'the export that is let run, started',
       );
-      await answered(
-        writing.progress.firstWhere((Progress report) => report.done > 0),
-        'the first frame the first engine\'s export counted written',
+      await answered(whole.result, 'the export that is let run, at its end');
+      await expectEndedExport(
+        out: out,
+        name: 'replaced.mp4',
+        endedDone: true,
+        stood: earlierFile,
+        movie: (engine: engine, width: 640, height: 360, frames: framesOf(1)),
       );
-      final EngineJob beside = await answered(
-        second.export(
-          comp: short,
-          output: '${out.path}/second.png',
-          format: RenderQueueAddFormat.png,
-        ),
-        'the second engine\'s export, started',
-      );
-      final CommandFailedException refusal =
-          await refusalOf<CommandFailedException>(
-            beside.result,
-            'an export into the folder another engine writes to',
-          );
-      expect(refusal.message, contains('/container/out'));
-      expect(filesStarting(out, 'second'), isEmpty);
-
-      await answered(writing.cancel(), 'the cancellation of the first export');
-      await endsDone(writing.result, what: 'the first engine\'s export, ended');
-      final EngineJob after = await answered(
-        second.export(
-          comp: short,
-          output: '${out.path}/second.png',
-          format: RenderQueueAddFormat.png,
-        ),
-        'the second engine\'s export, started again',
-      );
-      await answered(after.result, 'the second engine\'s export, at its end');
-      expect(filesStarting(out, 'second_'), hasLength(framesOf(1)));
     },
     timeout: testLimit,
   );
 
   boundedTest(
-    'an export that fails part way is the engine\'s typed failure, and '
-    'leaves none of the pictures it wrote',
+    'two engines export into one folder at once, each a file of its own, and '
+    'an export to the file the other is writing is refused by its name',
     () async {
-      final Directory scratch = Directory.systemTemp.createTempSync('failed-');
-      addTearDown(() => scratch.deleteSync(recursive: true));
-      final String container = '${scratch.path}/container';
-      final EffectsEngine engine = await made(
-        EffectsEngine.start(
-          folders: foldersIn(container),
-          gpu: GpuChoice.cpuOnly,
-        ),
-        'the started engine',
-        end: (held) => held.shutDown(),
+      // Two engines over the app's one container, as an app with two documents open has.
+      final (EffectsEngine first, Directory out) = await engineWithOutput(
+        'shared-',
       );
-      final Directory out = Directory('$container/out')
-        ..createSync(recursive: true);
-      List<String> names() => filesStarting(out, '');
-      // Large enough that the render still writes when the engine reports, so its pictures are seen.
+      final EffectsEngine second = await engineOver(out.parent.path);
+      // Ten minutes of frames, which only its cancel ends: it still runs when the exports of the
+      // second engine have answered.
+      final ItemReference long = await makeSolidComposition(first, 600);
+      final ItemReference short = await makeSolidComposition(second, 1);
+      Future<EngineJob> shortTo(String name) => answered(
+        second.export(
+          comp: short,
+          output: '${out.path}/$name',
+          format: RenderQueueAddFormat.h264,
+        ),
+        'the second engine\'s export to $name, started',
+      );
+
+      final EngineJob writing = await answered(
+        first.export(
+          comp: long,
+          output: '${out.path}/first.mp4',
+          format: RenderQueueAddFormat.h264,
+        ),
+        'the first engine\'s export, started',
+      );
+      bool ended = false;
+      writing.result.whenComplete(() => ended = true).ignore();
+      await answered(
+        writing.progress.firstWhere((Progress report) => report.done > 0),
+        'the first frame the first engine\'s export counted',
+      );
+      final IoException refusal = await refusalOf<IoException>(
+        (await shortTo('first.mp4')).result,
+        'an export to the file another engine\'s export is writing',
+      );
+      expect(refusal.message, contains('/container/out/first.mp4'));
+      await answered(
+        (await shortTo('second.mp4')).result,
+        'the second engine\'s export beside the first\'s, at its end',
+      );
+      expect(
+        ended,
+        isFalse,
+        reason:
+            'the first export had ended, so this proves nothing of two at '
+            'once',
+      );
+      expect(
+        filesStarting(out, ''),
+        <Matcher>[startsWith(exportFolderStart), equals('second.mp4')],
+        reason:
+            'the first export still renders in a folder of its own, and the '
+            'second\'s file is whole beside it',
+      );
+
+      await answered(writing.cancel(), 'the cancellation of the first export');
+      await expectEndedExport(
+        out: out,
+        name: 'first.mp4',
+        endedDone: await endsDone(writing.result),
+        movie: (engine: first, width: 640, height: 360, frames: framesOf(600)),
+      );
+      await expectFinishedMovie(
+        second,
+        path: '${out.path}/second.mp4',
+        width: 640,
+        height: 360,
+        frames: framesOf(1),
+      );
+    },
+    timeout: testLimit,
+  );
+
+  boundedTest(
+    'an export that fails as its pictures are whole is the engine\'s typed '
+    'failure, which names the picture something else changed: it shows none of '
+    'its pictures as it renders, and leaves none of them and every earlier '
+    'file as it was',
+    () async {
+      final (EffectsEngine engine, Directory out) = await engineWithOutput(
+        'failed-',
+      );
+      // Large enough that the render still runs when its first frame is reported.
       final ItemReference comp = await makeSolidComposition(
         engine,
         20,
         width: 1280,
         height: 720,
       );
-      // The engine lists every file the export may write before it renders the first, and refuses
-      // the export there, with nothing written, when a folder stands at one of their names. It
-      // reports before it lists, so only a report that counts frames written comes after the
-      // listing. The folder is put then, at a picture halfway through what is left: writing that
-      // picture fails after the render wrote the pictures before it.
-      String? blocked;
+      // Two pictures of an earlier export. Something else writes over the second while the new
+      // ones render, which the engine finds as it looks at every output before it moves the first.
+      final File kept = File('${out.path}/frame_00010.png')
+        ..writeAsBytesSync(earlierFile);
+      final File changed = File('${out.path}/frame_00020.png')
+        ..writeAsBytesSync(earlierFile);
+      final List<int> others = <int>[7, 7, 7];
       final EngineJob job = await answered(
         engine.export(
           comp: comp,
@@ -701,36 +823,32 @@ void main() {
         ),
         'the started export',
       );
-      final Set<String> seen = <String>{};
+      List<String>? shown;
       job.progress.listen((Progress progress) {
-        if (blocked == null && progress.done > 0) {
-          final int at = progress.done + (progress.total - progress.done) ~/ 2;
-          blocked = 'frame_${'$at'.padLeft(5, '0')}.png';
-          Directory('${out.path}/$blocked').createSync();
+        if (shown == null && renderingIn(out).isNotEmpty) {
+          changed.writeAsBytesSync(others);
+          shown = filesStarting(out, 'frame_');
         }
-        // The pictures alone: while it renders, the engine's exporter keeps a folder of its own
-        // beside them, which says nothing of what the render wrote.
-        seen.addAll(filesStarting(out, 'frame_'));
       });
-      await expectLater(
-        answered(job.result, 'the export the engine failed'),
-        throwsA(isA<CommandFailedException>()),
-      );
+      final CommandFailedException failure =
+          await refusalOf<CommandFailedException>(
+            job.result,
+            'an export whose output something else changed',
+          );
+      expect(failure.message, contains('/container/out/frame_00020.png'));
       expect(
-        blocked,
-        isNotNull,
-        reason: 'the export ended before it reported a frame written',
-      );
-      expect(
-        seen.difference(<String>{blocked!}),
-        isNotEmpty,
+        shown,
+        <String>['frame_00010.png', 'frame_00020.png'],
         reason:
-            'the render had written nothing before it failed, so this proves '
-            'nothing about what a failure leaves',
+            'the export was seen rendering, with none of its pictures at '
+            'their outputs',
       );
-      expect(names(), <String>[
-        blocked!,
-      ], reason: 'the failed export left a picture of its own');
+      expect(namesIn(out), <String>[
+        'frame_00010.png',
+        'frame_00020.png',
+      ], reason: 'the failed export left a file or a folder of its own');
+      expect(standsUntouched(kept, earlierFile), isTrue);
+      expect(standsUntouched(changed, others), isTrue);
       expect(
         (await answered(
           engine.frameBytes(comp: comp, maxSide: 16),
@@ -742,6 +860,48 @@ void main() {
     },
     timeout: testLimit,
   );
+
+  boundedTest('an export whose frame has no room in the device\'s memory fails in the '
+      'engine\'s words, which name the bytes it needs and those there are, and '
+      'writes nothing', () async {
+    final int? memory = deviceMemory();
+    if (memory == null || memory > largestFrame) {
+      markTestSkipped('nothing says the device cannot hold the frame');
+      return;
+    }
+    final (EffectsEngine engine, Directory out) = await engineWithOutput(
+      'memory-',
+    );
+    final ItemReference comp = await makeSolidComposition(
+      engine,
+      1,
+      width: largestSide,
+      height: largestSide,
+    );
+    final EngineJob job = await answered(
+      engine.export(
+        comp: comp,
+        output: '${out.path}/largest.png',
+        format: RenderQueueAddFormat.png,
+      ),
+      'the export of the largest composition, started',
+    );
+    final CommandFailedException refusal =
+        await refusalOf<CommandFailedException>(
+          job.result,
+          'an export of a frame the memory cannot hold',
+        );
+    expect(
+      refusal.message,
+      matches(
+        RegExp(
+          'a frame of ${largestSide}x$largestSide needs '
+          r'\d+ bytes to render .* and the device reports \d+ bytes available',
+        ),
+      ),
+    );
+    expect(namesIn(out), isEmpty);
+  }, timeout: testLimit);
 
   for (final (String how, Future<void> Function(EffectsDocument) end)
       in <(String, Future<void> Function(EffectsDocument))>[
