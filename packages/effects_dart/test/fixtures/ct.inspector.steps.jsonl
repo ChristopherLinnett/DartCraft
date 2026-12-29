@@ -512,7 +512,7 @@
 {"jsonrpc":"2.0","id":512,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
 {"jsonrpc":"2.0","id":513,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
 {"jsonrpc":"2.0","id":514,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
-{"jsonrpc":"2.0","id":515,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":3}],"timeBase":"layer"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"}}}}
+{"jsonrpc":"2.0","id":515,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}},{"command":"keys.delete","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":3}],"timeBase":"layer","comp":1}},{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}}],"label":"Delete Keyframes"}}}}
 {"jsonrpc":"2.0","id":516,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":517,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":518,"method":"tools/call","params":{"name":"history","arguments":{}}}
@@ -584,7 +584,7 @@
 {"jsonrpc":"2.0","id":584,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
 {"jsonrpc":"2.0","id":585,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
 {"jsonrpc":"2.0","id":586,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
-{"jsonrpc":"2.0","id":587,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/rotation","time":1}],"timeBase":"layer"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"}}}}
+{"jsonrpc":"2.0","id":587,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"prop.get","params":{"layer":"@4","path":"transform/rotation","comp":1}},{"command":"keys.delete","params":{"keys":[{"layer":"@4","path":"transform/rotation","time":1}],"timeBase":"layer","comp":1}},{"command":"prop.get","params":{"layer":"@4","path":"transform/rotation","comp":1}}],"label":"Delete Keyframes"}}}}
 {"jsonrpc":"2.0","id":588,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
 {"jsonrpc":"2.0","id":589,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
 {"jsonrpc":"2.0","id":590,"method":"tools/call","params":{"name":"history","arguments":{}}}
@@ -922,69 +922,143 @@
 {"jsonrpc":"2.0","id":922,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
 {"jsonrpc":"2.0","id":923,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
 {"jsonrpc":"2.0","id":924,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
-{"jsonrpc":"2.0","id":"setup: open Other","method":"ping"}
+{"jsonrpc":"2.0","id":"setup: open Other, with its playhead at 1 s and a keyframe of it selected","method":"ping"}
 {"jsonrpc":"2.0","id":926,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.open","params":{"comp":27}}}}
+{"jsonrpc":"2.0","id":927,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"time.set","params":{"time":1}}}}
+{"jsonrpc":"2.0","id":928,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.addKey","params":{"layer":"@29","path":"transform/opacity","time":2,"timeBase":"layer","value":40,"comp":27}}}}
+{"jsonrpc":"2.0","id":929,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"keys.select","params":{"keys":[{"layer":"@29","path":"transform/opacity","time":2}],"timeBase":"layer"}}}}
 {"jsonrpc":"2.0","id":"case: remove a keyframe in a composition that is not active","method":"ping"}
-{"jsonrpc":"2.0","id":928,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
-{"jsonrpc":"2.0","id":929,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
-{"jsonrpc":"2.0","id":930,"method":"tools/call","params":{"name":"history","arguments":{}}}
-{"jsonrpc":"2.0","id":931,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
-{"jsonrpc":"2.0","id":932,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":933,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
-{"jsonrpc":"2.0","id":934,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
-{"jsonrpc":"2.0","id":935,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"comp.open","params":{"comp":1}},{"command":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":1}],"timeBase":"layer"}},{"command":"keys.delete","params":{}}],"label":"Delete Keyframes"}}}}
-{"jsonrpc":"2.0","id":936,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
-{"jsonrpc":"2.0","id":937,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
-{"jsonrpc":"2.0","id":938,"method":"tools/call","params":{"name":"history","arguments":{}}}
-{"jsonrpc":"2.0","id":939,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
-{"jsonrpc":"2.0","id":940,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":941,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
-{"jsonrpc":"2.0","id":942,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
-{"jsonrpc":"2.0","id":943,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.undo","params":{}}}}
-{"jsonrpc":"2.0","id":944,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
-{"jsonrpc":"2.0","id":945,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
-{"jsonrpc":"2.0","id":946,"method":"tools/call","params":{"name":"history","arguments":{}}}
-{"jsonrpc":"2.0","id":947,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
-{"jsonrpc":"2.0","id":948,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":949,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
-{"jsonrpc":"2.0","id":950,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":931,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":932,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":933,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":934,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":935,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":936,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":937,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":938,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}},{"command":"keys.delete","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":1}],"timeBase":"layer","comp":1}},{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}}],"label":"Delete Keyframes"}}}}
+{"jsonrpc":"2.0","id":939,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":940,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":941,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":942,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":943,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":944,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":945,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":946,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.undo","params":{}}}}
+{"jsonrpc":"2.0","id":947,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":948,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":949,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":950,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":951,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":952,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":953,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
 {"jsonrpc":"2.0","id":"case: cancel a drag of a value that changed nothing","method":"ping"}
-{"jsonrpc":"2.0","id":952,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
-{"jsonrpc":"2.0","id":953,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
-{"jsonrpc":"2.0","id":954,"method":"tools/call","params":{"name":"history","arguments":{}}}
-{"jsonrpc":"2.0","id":955,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
-{"jsonrpc":"2.0","id":956,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":957,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
-{"jsonrpc":"2.0","id":958,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
-{"jsonrpc":"2.0","id":959,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":90,"merge":"cancel a drag of a value that changed nothing","comp":1}}}}
-{"jsonrpc":"2.0","id":960,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
-{"jsonrpc":"2.0","id":961,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
-{"jsonrpc":"2.0","id":962,"method":"tools/call","params":{"name":"history","arguments":{}}}
-{"jsonrpc":"2.0","id":963,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
-{"jsonrpc":"2.0","id":964,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":965,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
-{"jsonrpc":"2.0","id":966,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":955,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":956,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":957,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":958,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":959,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":960,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":961,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":962,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":90,"merge":"cancel a drag of a value that changed nothing","comp":1}}}}
+{"jsonrpc":"2.0","id":963,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":964,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":965,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":966,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":967,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":968,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":969,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
 {"jsonrpc":"2.0","id":"case: cancel a drag of a value beside another change","method":"ping"}
-{"jsonrpc":"2.0","id":968,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
-{"jsonrpc":"2.0","id":969,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
-{"jsonrpc":"2.0","id":970,"method":"tools/call","params":{"name":"history","arguments":{}}}
-{"jsonrpc":"2.0","id":971,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
-{"jsonrpc":"2.0","id":972,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":973,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
-{"jsonrpc":"2.0","id":974,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
-{"jsonrpc":"2.0","id":975,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":80,"merge":"cancel a drag of a value beside another change","comp":1}}}}
-{"jsonrpc":"2.0","id":976,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
-{"jsonrpc":"2.0","id":977,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
-{"jsonrpc":"2.0","id":978,"method":"tools/call","params":{"name":"history","arguments":{}}}
-{"jsonrpc":"2.0","id":979,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
-{"jsonrpc":"2.0","id":980,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":981,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
-{"jsonrpc":"2.0","id":982,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
-{"jsonrpc":"2.0","id":983,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.set","params":{"layer":"@4","path":"transform/scale","value":50,"comp":1}}}}
-{"jsonrpc":"2.0","id":984,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
-{"jsonrpc":"2.0","id":985,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
-{"jsonrpc":"2.0","id":986,"method":"tools/call","params":{"name":"history","arguments":{}}}
-{"jsonrpc":"2.0","id":987,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
-{"jsonrpc":"2.0","id":988,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
-{"jsonrpc":"2.0","id":989,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
-{"jsonrpc":"2.0","id":990,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":971,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":972,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":973,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":974,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":975,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":976,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":977,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":978,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.set","params":{"layer":"@4","path":"transform/opacity","value":80,"merge":"cancel a drag of a value beside another change","comp":1}}}}
+{"jsonrpc":"2.0","id":979,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":980,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":981,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":982,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":983,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":984,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":985,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":986,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"prop.set","params":{"layer":"@4","path":"transform/scale","value":50,"comp":1}}}}
+{"jsonrpc":"2.0","id":987,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":988,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":989,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":990,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":991,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":992,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":993,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":"setup: open Main, with both keyframes selected","method":"ping"}
+{"jsonrpc":"2.0","id":995,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"comp.open","params":{"comp":1}}}}
+{"jsonrpc":"2.0","id":996,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"keys.select","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":1},{"layer":"@4","path":"transform/opacity","time":3}],"timeBase":"layer"}}}}
+{"jsonrpc":"2.0","id":"case: remove one of two selected keyframes","method":"ping"}
+{"jsonrpc":"2.0","id":998,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":999,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":1000,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":1001,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":1002,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":1003,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":1004,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":1005,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}},{"command":"keys.delete","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":3}],"timeBase":"layer","comp":1}},{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}}],"label":"Delete Keyframes"}}}}
+{"jsonrpc":"2.0","id":1006,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":1007,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":1008,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":1009,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":1010,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":1011,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":1012,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":1013,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.undo","params":{}}}}
+{"jsonrpc":"2.0","id":1014,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":1015,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":1016,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":1017,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":1018,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":1019,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":1020,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":"setup: the layer starts at 1 s","method":"ping"}
+{"jsonrpc":"2.0","id":1022,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.timing","params":{"layers":["@4"],"start":1,"comp":1}}}}
+{"jsonrpc":"2.0","id":"case: remove the keyframe nearest to a time on the composition's clock","method":"ping"}
+{"jsonrpc":"2.0","id":1024,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":1025,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":1026,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":1027,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":1028,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":1029,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":1030,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":1031,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}},{"command":"keys.delete","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":2.75}],"timeBase":"comp","comp":1}},{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}}],"label":"Delete Keyframes"}}}}
+{"jsonrpc":"2.0","id":1032,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":1033,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":1034,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":1035,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":1036,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":1037,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":1038,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":1039,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"edit.undo","params":{}}}}
+{"jsonrpc":"2.0","id":1040,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":1041,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":1042,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":1043,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":1044,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":1045,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":1046,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":"setup: the layer is locked","method":"ping"}
+{"jsonrpc":"2.0","id":1048,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"layer.setSwitch","params":{"layers":["@4"],"switch":"locked","value":true,"comp":1}}}}
+{"jsonrpc":"2.0","id":"case: remove a keyframe of a locked layer","method":"ping"}
+{"jsonrpc":"2.0","id":1050,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":1051,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":1052,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":1053,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":1054,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":1055,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":1056,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}
+{"jsonrpc":"2.0","id":1057,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"engine.batch","params":{"steps":[{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}},{"command":"keys.delete","params":{"keys":[{"layer":"@4","path":"transform/opacity","time":1}],"timeBase":"layer","comp":1}},{"command":"prop.get","params":{"layer":"@4","path":"transform/opacity","comp":1}}],"label":"Delete Keyframes"}}}}
+{"jsonrpc":"2.0","id":1058,"method":"tools/call","params":{"name":"command_run","arguments":{"id":"jobs.list","params":{}}}}
+{"jsonrpc":"2.0","id":1059,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+{"jsonrpc":"2.0","id":1060,"method":"tools/call","params":{"name":"history","arguments":{}}}
+{"jsonrpc":"2.0","id":1061,"method":"tools/call","params":{"name":"get_project","arguments":{}}}
+{"jsonrpc":"2.0","id":1062,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/opacity"}}}
+{"jsonrpc":"2.0","id":1063,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/rotation"}}}
+{"jsonrpc":"2.0","id":1064,"method":"tools/call","params":{"name":"get_property","arguments":{"comp":1,"layer":"@4","path":"transform/scale"}}}

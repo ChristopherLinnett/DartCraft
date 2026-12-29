@@ -127,7 +127,7 @@ void main() {
     final WarnedRig rig = WarnedRig(<String, Object?>{
       EngineCommandIds.engineBatch: answerWithWarning(
         'remove a keyframe',
-        <Object>['results', 1, 'keys', 0, 'warning'],
+        <Object>['results', 0, 'keys', 1, 'warning'],
         shape,
       ),
     });

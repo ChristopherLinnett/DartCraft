@@ -747,32 +747,7 @@ void main() {
         batches.single[EngineBatchKeys.label],
         InspectorController.removeKeyframeStepName,
       );
-      // The engine selects and deletes in the composition it has active.
-      expect(batches.single[EngineBatchKeys.steps], <Object?>[
-        <String, Object?>{
-          'command': EngineCommandIds.compOpen,
-          'params': <String, Object?>{CompOpenKeys.comp: sceneComposition},
-        },
-        <String, Object?>{
-          'command': EngineCommandIds.keysSelect,
-          'params': <String, Object?>{
-            // The model types the keyframes a selection names as JSON, so their fields are written
-            // as the engine's description of the key spells them.
-            KeysSelectKeys.keys: <Object?>[
-              <String, Object?>{
-                'layer': ItemReference.id(sceneLayer).toJson(),
-                'path': opacityPath,
-                'time': 1,
-              },
-            ],
-            KeysSelectKeys.timeBase: KeysSelectTimeBase.comp.word,
-          },
-        },
-        <String, Object?>{
-          'command': EngineCommandIds.keysDelete,
-          'params': const <String, Object?>{},
-        },
-      ]);
+      expect(batches.single[EngineBatchKeys.steps], removalOf(opacityPath, 1));
       expect(find.text('1 s: 100'), findsNothing);
       expect(find.text('2 s: 20'), findsOneWidget);
     });
