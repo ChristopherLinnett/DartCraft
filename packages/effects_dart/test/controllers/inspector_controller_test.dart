@@ -50,6 +50,38 @@ List<(String, String?, int)> effects(LayerPropertiesState? tree) =>
             (effect.path, effect.effect, effect.uid),
     ];
 
+/// What the controller says of a keyframe the engine passed over.
+const String lockedWords =
+    'the engine removed no keyframe: it leaves those of a locked layer as '
+    'they are';
+
+/// What an editor shows of [Editing]'s document that is no step of its history: the active
+/// composition, what is selected, and where the playheads are.
+typedef EditorState = ({
+  ActiveCompositionState active,
+  SelectionState selection,
+  PlayheadState playhead,
+});
+
+/// The slices of [EditorState] of a document, listened to from its first round on.
+final class Editing {
+  Editing(EffectsDocument document)
+    : _active = document.activeComposition..addListener(() {}),
+      _selection = document.selection..addListener(() {}),
+      _playhead = document.playhead..addListener(() {});
+
+  final DocumentSlice<ActiveCompositionState> _active;
+  final DocumentSlice<SelectionState> _selection;
+  final DocumentSlice<PlayheadState> _playhead;
+
+  /// What the slices hold now.
+  EditorState get now => (
+    active: _active.value!,
+    selection: _selection.value!,
+    playhead: _playhead.value!,
+  );
+}
+
 /// An inspector's controller over one case of the recorded session, which listens to one slice.
 final class Rig<V extends Object> {
   Rig._(
@@ -794,7 +826,8 @@ void main() {
       await rig.undoRestores(before);
     });
 
-    test('removed is the one the engine answers it selected', () async {
+    test('removed is the one the engine no longer holds, by one batch that '
+        'names it and its composition', () async {
       final Rig<PropertyState> rig = Rig.property(
         'remove a keyframe',
         opacityPath,
@@ -807,6 +840,18 @@ void main() {
         time: 3,
       );
       await rig.read();
+      await expectMadeBy(rig.sent, (EffectsEngine engine, _) async {
+        await engine.engine.batch(
+          steps: keyframeRemoval(
+            composition: main_,
+            layer: a,
+            path: opacityPath,
+            time: 3,
+            timeBase: KeysDeleteTimeBase.layer,
+          ),
+          label: InspectorController.removeKeyframeStepName,
+        );
+      });
       expect(removed, const KeyframeTime(layer: 3, composition: 3));
       expect(keys(rig.slice.value), <(double, Object?)>[(1.0, 10.0)]);
       await rig.undoRestores(before);
@@ -816,34 +861,82 @@ void main() {
       });
     });
 
-    test('removed in a composition that is not the active one makes it the '
-        'active one, an undo too', () async {
+    test(
+      'removed in a composition that is not active leaves the active one, '
+      'what is selected and the playheads as they were, an undo too',
+      () async {
+        final Rig<PropertyState> rig = Rig.property(
+          'remove a keyframe in a composition that is not active',
+          opacityPath,
+        );
+        final Editing editing = Editing(rig.document);
+        final PropertyState before = await rig.before();
+        final EditorState stood = editing.now;
+        expect(stood.active.active, other);
+        expect(stood.playhead.secondsOf(other), 1.0);
+        expect(stood.selection.active.keys, hasLength(1));
+        final KeyframeTime removed = await rig.inspector.removeKeyframe(
+          composition: main_,
+          layer: a,
+          path: opacityPath,
+          time: 1,
+        );
+        await rig.read();
+        expect(removed, const KeyframeTime(layer: 1, composition: 1));
+        expect(keys(rig.slice.value), <(double, Object?)>[(3.0, 90.0)]);
+        expect(editing.now, stood, reason: 'the removal');
+        await rig.undoRestores(before);
+        expect(editing.now, stood, reason: 'its undo');
+      },
+    );
+
+    test(
+      'removed while it is selected leaves the rest of the selection, and an '
+      'undo does not select it again',
+      () async {
+        final Rig<PropertyState> rig = Rig.property(
+          'remove one of two selected keyframes',
+          opacityPath,
+        );
+        final Editing editing = Editing(rig.document);
+        final PropertyState before = await rig.before();
+        List<double> selected() => <double>[
+          for (final KeyReference key in editing.now.selection.active.keys)
+            EngineTicks.toSeconds(key.ticks),
+        ];
+        expect(selected(), <double>[1, 3]);
+        await rig.inspector.removeKeyframe(
+          composition: main_,
+          layer: a,
+          path: opacityPath,
+          time: 3,
+        );
+        await rig.read();
+        expect(selected(), <double>[1], reason: 'the other is selected still');
+        await rig.undoRestores(before);
+        expect(selected(), <double>[1], reason: 'an undo selects nothing');
+      },
+    );
+
+    test('removed is the one nearest to the time on the clock that was named, '
+        'answered on both', () async {
       final Rig<PropertyState> rig = Rig.property(
-        'remove a keyframe in a composition that is not active',
+        'remove the keyframe nearest to a time on the composition\'s clock',
         opacityPath,
       );
-      final DocumentSlice<ActiveCompositionState> active =
-          rig.document.activeComposition..addListener(() {});
       final PropertyState before = await rig.before();
-      expect(active.value!.active, other);
+      expect(keys(before), <(double, Object?)>[(2.0, 10.0), (4.0, 80.0)]);
       final KeyframeTime removed = await rig.inspector.removeKeyframe(
         composition: main_,
         layer: a,
         path: opacityPath,
-        time: 1,
+        time: 2.75,
+        clock: KeyClock.composition,
       );
       await rig.read();
-      expect(removed, const KeyframeTime(layer: 1, composition: 1));
-      expect(keys(rig.slice.value), <(double, Object?)>[(3.0, 90.0)]);
-      expect(active.value!.active, main_);
+      expect(removed, const KeyframeTime(layer: 1, composition: 2));
+      expect(keys(rig.slice.value), <(double, Object?)>[(4.0, 80.0)]);
       await rig.undoRestores(before);
-      expect(
-        active.value!.active,
-        main_,
-        reason:
-            'an undo takes back the removal, and leaves the composition '
-            'active',
-      );
     });
 
     test('the name of the step a removal makes is the one the engine gives its '
@@ -1383,6 +1476,45 @@ void main() {
       );
     });
 
+    test('a removal of a keyframe of a layer that is locked, which the engine '
+        'passes over: nothing is changed', () async {
+      final Rig<PropertyState> rig = Rig.property(
+        'remove a keyframe of a locked layer',
+        opacityPath,
+      );
+      final Editing editing = Editing(rig.document);
+      final PropertyState before = await rig.before();
+      final EditorState stood = editing.now;
+      await expectLater(
+        rig.inspector.removeKeyframe(
+          composition: main_,
+          layer: a,
+          path: opacityPath,
+          time: 1,
+        ),
+        throwsA(
+          isA<CommandFailedException>()
+              .having(
+                (CommandFailedException e) => e.command,
+                'command',
+                EngineCommandIds.keysDelete,
+              )
+              .having(
+                (CommandFailedException e) => e.detail,
+                'detail',
+                lockedWords,
+              )
+              .having(
+                (CommandFailedException e) => e.message,
+                'message',
+                '${EngineCommandIds.keysDelete}: $lockedWords',
+              ),
+        ),
+      );
+      await rig.unchanged(before);
+      expect(editing.now, stood);
+    });
+
     test('an effect the engine does not know', () async {
       final Rig<LayerPropertiesState> rig = Rig.tree(
         'refused: an effect the engine does not know',
@@ -1600,28 +1732,35 @@ void main() {
       }
     });
 
-    test('to a keyframe removed, with none selected, with two, and with no '
-        'results', () async {
+    test('to a keyframe removed, with none gone, with two, with no count, and '
+        'with no results', () async {
       final String answer = recordedAnswer(session, 'remove a keyframe');
-      const List<Object> selected = <Object>['results', 1, 'keys'];
-      final Object? key = at(jsonOf(answer), <Object>[...selected, 0]);
+      const List<Object> held = <Object>['results', 0, 'keys'];
+      const List<Object> left = <Object>['results', 2, 'keys'];
       Future<Object?> remove() => inspector.removeKeyframe(
         composition: main_,
         layer: a,
         path: opacityPath,
         time: 3,
       );
-      for (final List<Object?> keys in <List<Object?>>[
+      for (final Object? keys in <Object?>[
+        at(jsonOf(answer), held),
         <Object?>[],
-        <Object?>[key, key],
       ]) {
         await misread(
           remove,
-          withField(answer, selected, keys),
+          withField(answer, left, keys),
           '`engine.batch`: the engine replied with a list for '
-          '`results[1].keys` where one keyframe was expected',
+          '`results[0].keys` where one keyframe gone from '
+          '`results[2].keys` was expected',
         );
       }
+      await misread(
+        remove,
+        withField(answer, <Object>['results', 1], null),
+        '`engine.batch`: the engine replied with null for `results[1]` where '
+        'a whole number was expected',
+      );
       await misread(
         remove,
         renamed(answer, <Object>['results']),
@@ -1630,9 +1769,9 @@ void main() {
       );
       await misread(
         remove,
-        renamed(answer, <Object>[...selected, 0, 'layerTime']),
+        renamed(answer, <Object>[...held, 1, 'layerTime']),
         '`engine.batch`: the engine replied with nothing for '
-        '`results[1].keys[0].layerTime` where a number was expected',
+        '`results[0].keys[1].layerTime` where a number was expected',
       );
     });
 

@@ -12,7 +12,9 @@
 // that followed its step read it, and a slice left stale fails the step that staled it, by the
 // step's name. After the undo of a timeline step the engine answers what it answered before the
 // step, and after its redo what it answered after it, as `expectSameDocument` holds the two: one
-// undo took the whole step back. Nothing in this file asks which platform it runs on.
+// undo took the whole step back. A keyframe removed in a composition that is not active leaves the
+// active one, what is selected and the playheads as they were. Nothing in this file asks which
+// platform it runs on.
 
 import 'dart:async';
 import 'dart:io';
@@ -276,7 +278,7 @@ void main() {
         'the made composition',
       ),
     );
-    await session.make(
+    final int fill = await session.make(
       'a solid made in Inner',
       'layer',
       () => answered(
@@ -677,6 +679,112 @@ void main() {
           clock: KeyClock.composition,
         ),
         'the keyframe added',
+      ),
+    );
+
+    // A keyframe of Main removed while Inner is active, with a keyframe of its own selected: an
+    // editor that shows Inner goes on showing it as it was.
+    await session.step(
+      'Inner opened',
+      () => answered(
+        engine.comp.open(comp: ItemReference.number(inner)),
+        'the opened composition',
+      ),
+    );
+    await session.step(
+      'a keyframe of the opacity of Inner\'s solid',
+      () => answered(
+        inspector.addKeyframe(
+          composition: inner,
+          layer: fill,
+          path: opacity,
+          time: 2,
+        ),
+        'the keyframe added',
+      ),
+    );
+    await session.step(
+      'that keyframe selected',
+      () => answered(
+        engine.keys.select(
+          keys: <Object?>[
+            <String, Object?>{
+              'layer': ItemReference.id(fill),
+              'path': opacity,
+              'time': 2,
+            },
+          ],
+          timeBase: KeysSelectTimeBase.layer,
+        ),
+        'the selection',
+      ),
+    );
+    List<double> titleKeys() => <double>[
+      for (final PropertyKeyframe key
+          in session
+              .slices
+              .properties[(comp: main, layer: title, path: scale)]!
+              .value!
+              .keys)
+        key.layerTime,
+    ];
+    (ActiveCompositionState?, SelectionState?, PlayheadState?) shownNow() => (
+      document.activeComposition.value,
+      document.selection.value,
+      document.playhead.value,
+    );
+    final (
+      ActiveCompositionState? active,
+      SelectionState? selection,
+      PlayheadState? playhead,
+    ) = shownNow();
+    expect(active!.active, inner);
+    expect(selection!.active.keys, hasLength(1));
+    expect(
+      playhead!.secondsOf(inner),
+      2,
+      reason:
+          'the engine moved it with the playhead of Main, which holds Inner',
+    );
+    final List<double> titleKeysBefore = titleKeys();
+    expect(titleKeysBefore, hasLength(2));
+    expect(titleKeysBefore.first, 0.5);
+    void expectInnerStillShown(String moment, {required List<double> keys}) {
+      expect(titleKeys(), keys, reason: moment);
+      expect(shownNow(), (active, selection, playhead), reason: moment);
+    }
+
+    final KeyframeTime removed = await session.step(
+      'the first keyframe of the scale of the title removed while Inner is '
+      'active',
+      () => answered(
+        inspector.removeKeyframe(
+          composition: main,
+          layer: title,
+          path: scale,
+          time: 0.5,
+        ),
+        'the removal',
+      ),
+    );
+    expect(removed.layer, 0.5);
+    final List<double> titleKeysLeft = titleKeysBefore.sublist(1);
+    expectInnerStillShown('the removal', keys: titleKeysLeft);
+    await session.step(
+      'one undo of the removal while Inner is active',
+      () => answered(document.undo(), 'the undo'),
+    );
+    expectInnerStillShown('its undo', keys: titleKeysBefore);
+    await session.step(
+      'the redo of the removal while Inner is active',
+      () => answered(document.redo(), 'the redo'),
+    );
+    expectInnerStillShown('its redo', keys: titleKeysLeft);
+    await session.step(
+      'Main opened again',
+      () => answered(
+        engine.comp.open(comp: ItemReference.number(main)),
+        'the opened composition',
       ),
     );
 
