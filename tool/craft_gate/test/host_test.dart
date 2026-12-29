@@ -11,7 +11,9 @@ void main() {
       'http://name:word@example.com/a',
       'http://127.0.0.1:8080/a%20b',
       'http://[::1]:8080/a',
-      'http://[fe80::1%25en0]/a',
+      // An interface no machine has: an address is judged by its text, never
+      // by what the machine that reads it has.
+      'http://[fe80::1%25no-such0]/a',
     ]) {
       expect('${askableAddress(address)}', address);
     }
@@ -29,6 +31,10 @@ void main() {
     'an IPv6 host that does not end': 'http://[::1/a',
     'an IPv6 host of nothing': 'http://[]/a',
     'an interface no such address has': 'http://[::1%25lo0]/a',
+    'an interface of no name': 'http://[fe80::1%25]/a',
+    'two interfaces': 'http://[fe80::1%25a%25b]/a',
+    'an interface beside an address that takes none':
+        'http://169.254.0.1%25en0/a',
     'a space in its host': 'http://a b/a',
     'an escape in its host': 'http://a%zz/a',
     'another scheme': 'ftp://example.com:21/a',
@@ -41,6 +47,21 @@ void main() {
         isNull,
       );
     });
+  });
+
+  test('an address at an interface the machine lacks is a host that cannot be '
+      'reached', () async {
+    final url = askableAddress('http://[fe80::1%25no-such0]/a')!;
+    await expectLater(
+      askJson(url, what: 'list', accept: 'application/json'),
+      throwsA(
+        isA<HostUnanswered>().having(
+          (error) => '$error',
+          'its words',
+          startsWith('$url could not be reached: '),
+        ),
+      ),
+    );
   });
 
   test('a text that is no whole address is read from the address it came '

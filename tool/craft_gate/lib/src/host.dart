@@ -46,13 +46,27 @@ Uri? askableAddress(String text, {Uri? from}) {
   }
 }
 
-/// Whether [host] is one that can be connected to. A character no host's name
-/// holds stands in an address as an escape, a `%` first, and the one host that
-/// has a `%` of its own is a link-local address that names its interface.
-bool _isHost(String host) =>
-    host.isNotEmpty &&
-    (!host.contains('%') ||
-        (InternetAddress.tryParse(host)?.isLinkLocal ?? false));
+/// Whether [host], as [Uri.host] gives it, is one a connection can be asked of.
+/// A character no host's name holds stands in it as an escape, a `%` first. The
+/// one host with a `%` of its own is a link-local address that names its
+/// interface, after a `%25`.
+///
+/// It is judged by its text alone. Read whole, such an address is looked for
+/// among the interfaces of the machine, so one machine would take what another
+/// refuses.
+bool _isHost(String host) {
+  if (!host.contains('%')) return host.isNotEmpty;
+  final address = InternetAddress.tryParse(
+    _beforeAnInterface.stringMatch(host) ?? '',
+  );
+  return address != null &&
+      address.type == InternetAddressType.IPv6 &&
+      address.isLinkLocal;
+}
+
+/// The address before the one interface a host names, in a host with no other
+/// escape.
+final _beforeAnInterface = RegExp(r'^[^%]+(?=%25[^%]+$)');
 
 /// Asks [url], an address [askableAddress] gives, for [what], a JSON document
 /// of the media type [accept], and answers it decoded; or null where the host
