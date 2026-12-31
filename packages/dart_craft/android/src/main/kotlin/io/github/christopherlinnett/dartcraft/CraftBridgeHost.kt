@@ -195,6 +195,7 @@ class CraftBridgeHost(
         job: Long,
         method: String,
         params: ByteArray,
+        systemHeld: Boolean,
     ): ReplyMessage =
         carryingBlock(session, REPLY_DETACHED, REPLY_ENDED) { block ->
             replyOf(jobs.run(handle, job, method, String(params, Charsets.UTF_8)), block)
@@ -203,6 +204,13 @@ class CraftBridgeHost(
     override suspend fun cancelJob(job: Long) {
         onIo { jobs.cancel(job) }
     }
+
+    // The parent's Kotlin SDK takes no word of a hold, here or as `runJob` starts a job, so there is nobody to tell:
+    // Dart's `CraftJob.systemHeld` says why.
+    override suspend fun sayJobSystemHeld(
+        job: Long,
+        held: Boolean,
+    ) = onIo {}
 
     override suspend fun listJobs(): List<HeldJobMessage> = onIo { jobs.held() }
 

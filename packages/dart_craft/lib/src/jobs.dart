@@ -23,12 +23,20 @@ import 'replies.dart';
 /// - [result] is its answer: what the engine replied, or the [CraftException] it failed with.
 /// - [cancel] asks the engine to stop it, from anywhere; a job it stops has no answer, and its [result] fails
 ///   with a [CancelledException].
+/// - [systemHeld] and [systemHeldNoLonger] say whether a task of the system holds the app for it, which lets it go
+///   on once an iOS app has left the foreground.
 ///
 /// The native side runs the job, not this object, so a job outlives the Dart code that started it: after a hot
 /// restart `CraftEngine.jobs` finds the jobs still running, each with its [progress], its [result] and its
 /// [cancel] as before, and the jobs that ended while the code restarted, each with its [result].
 final class CraftJob {
-  CraftJob._(this.id, this.method, this._stop, this._onHeard);
+  CraftJob._(
+    this.id,
+    this.method,
+    this._stop,
+    this._saySystemHeld,
+    this._onHeard,
+  );
 
   /// The number the native side holds this job under. It names the job for as long as it runs, even across a
   /// restart of the Dart code, and is not used again afterwards.
@@ -38,6 +46,11 @@ final class CraftJob {
   final String method;
 
   final Future<void> Function(int id) _stop;
+  final Future<void> Function(int id, {required bool held}) _saySystemHeld;
+
+  /// Completes once the last word of the job's hold has crossed, or failed to. The next one waits for it: the native
+  /// side runs each call on its own, so of two on their way together either could be told last and stand.
+  Future<void> _said = Future.value();
 
   /// What is told, by this job's id, that its answer has reached a listener: only a job a listing found has one. The
   /// answer of a job this code started is heard as it arrives, whoever listens.
@@ -106,6 +119,61 @@ final class CraftJob {
   /// Throws a [CraftException] when the native side could not be told.
   Future<void> cancel() => _stop(id);
 
+  /// Says that a task of the system holds the app for this job from here on, until [systemHeldNoLonger].
+  ///
+  /// It is the word that lets a long job, such as an export of minutes, go on once an iOS app has left the
+  /// foreground. The engine asks the system for time of its own for every job, which is seconds, and stops the job
+  /// when that time runs out in the background, since the app would be suspended in the middle of its work. From iOS
+  /// 26 on an app can ask for a continued processing task, which keeps it running for minutes. While a job is said to
+  /// be held by such a task, the end of the engine's own time stops nothing.
+  ///
+  /// What the word means is said once, here, for a job of any kind and for `CraftEngine.startJob`'s `systemHeld`:
+  ///
+  /// - **It asks the system for nothing.** The app asks for the task, tells it how far the job has got from
+  ///   [progress], since the system takes back one that stands still, and ends it with the job. This package takes
+  ///   the app's word and keeps no record of it. A job that nothing holds, whatever the app says, is suspended with
+  ///   the app, and the system may end the app for it.
+  /// - **A job started under the task is started held,** with `systemHeld: true`. This word holds only from where it
+  ///   is said, and the app can leave the foreground between the start and that line.
+  /// - **When the system takes its task back** the app calls [cancel], and then [systemHeldNoLonger] once that has
+  ///   answered, so the job winds down in the time the engine asks for. An app that only says the second lets the job
+  ///   go on for that time, and the job is cancelled when the time runs out, or at once where the system grants none.
+  ///   The system can take the task back at any moment, so what hears of it is in place before the job is started.
+  /// - **The words of one job are told in the order they are said,** each once, whether or not the app waits for them.
+  /// - **A word outlives the Dart code that said it,** as the job does: a job that `CraftEngine.jobs` found after a
+  ///   hot restart stands as it was said to, and takes both words. An app whose task ended with the earlier code
+  ///   says [systemHeldNoLonger] of the jobs it finds.
+  /// - **Where there is nothing to say it to, the call answers and changes nothing:** for a job that has ended, for
+  ///   an engine whose plugin hands no such word on, and on Android, where no engine stops a job as the app leaves
+  ///   the foreground and an app keeps its process running with a foreground service of its own. So an app says the
+  ///   words on both platforms alike.
+  ///
+  /// The future completes when the native side has been told.
+  ///
+  /// Throws a [CraftException] when the native side could not be told.
+  Future<void> systemHeld() => _say(held: true);
+
+  /// Takes back the word that a task of the system holds the app for this job, which [systemHeld] or the job's start
+  /// gave: the job is again the engine's to stop when its own time runs out. [systemHeld] says what it changes, and
+  /// what an app does when the system takes its task back.
+  ///
+  /// The future completes when the native side has been told.
+  ///
+  /// Throws a [CraftException] when the native side could not be told.
+  Future<void> systemHeldNoLonger() => _say(held: false);
+
+  Future<void> _say({required bool held}) async {
+    final before = _said;
+    final said = Completer<void>();
+    _said = said.future;
+    await before;
+    try {
+      await _saySystemHeld(id, held: held);
+    } finally {
+      said.complete();
+    }
+  }
+
   @override
   String toString() => 'CraftJob($method, id: $id)';
 }
@@ -153,14 +221,23 @@ final class Jobs {
   /// One set for each listing under way, gathering the jobs whose answer arrives while it is.
   final Set<Set<int>> _listings = Set.identity();
 
-  /// Starts [method] on the engine under [handle] with [params], which are UTF-8 JSON, and answers its job.
-  Future<CraftJob> start(int handle, String method, Uint8List params) async {
+  /// Starts [method] on the engine under [handle] with [params], which are UTF-8 JSON, and answers its job, which is
+  /// held by a task of the system from its start where [systemHeld] says so.
+  Future<CraftJob> start(
+    int handle,
+    String method,
+    Uint8List params, {
+    required bool systemHeld,
+  }) async {
     // A platform with no `free` refuses before anything is started that its answer could not be given back from.
     _replies.ready();
     // The id comes first, so the job is known here before the native side can report anything about it.
     final id = await _crossing(_api.reserveJob);
     final job = _open(id, method);
-    _follow(job, () => _api.runJob(_session(), handle, id, method, params));
+    _follow(
+      job,
+      () => _api.runJob(_session(), handle, id, method, params, systemHeld),
+    );
     return job;
   }
 
@@ -218,10 +295,19 @@ final class Jobs {
       // depends on a report.
       onError: (Object error) {},
     );
-    return _running[id] = CraftJob._(id, method, _cancel, onHeard);
+    return _running[id] = CraftJob._(
+      id,
+      method,
+      _cancel,
+      _saySystemHeld,
+      onHeard,
+    );
   }
 
   Future<void> _cancel(int id) => _crossing(() => _api.cancelJob(id));
+
+  Future<void> _saySystemHeld(int id, {required bool held}) =>
+      _crossing(() => _api.sayJobSystemHeld(id, held));
 
   /// Tells the native side that the answer of the job [id] has been heard here, so that it keeps it no longer.
   void _heard(int id) {

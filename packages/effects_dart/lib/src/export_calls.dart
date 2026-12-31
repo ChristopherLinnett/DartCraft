@@ -113,6 +113,12 @@ extension ExportCalls on EffectsEngine {
   /// export is still writing fails with an [IoException] that names the file. Engines started in
   /// other folders know nothing of it, so an app never has two of those write one file.
   ///
+  /// An iOS app that leaves the foreground has the seconds the system grants it: the engine asks for
+  /// them, and cancels an export that has not ended when they run out. An export of minutes runs
+  /// under a continued processing task, which the app asks iOS 26 or later for before it starts the
+  /// export, and is started with [systemHeld] `true`, as [EffectsEngine.job] says. "An export that
+  /// outlives the foreground", in this package's README, has the app's steps on both platforms.
+  ///
   /// An engine of a document's holds the export in the document's `jobs` slice from now to its
   /// end, and the document reads again when it ends.
   ///
@@ -124,6 +130,7 @@ extension ExportCalls on EffectsEngine {
     required String output,
     RenderQueueAddFormat? format,
     Map<String, Object?> extra = const <String, Object?>{},
+    bool systemHeld = false,
   }) async => job(
     EngineMethods.export_,
     requestFields(<String, Object?>{
@@ -131,5 +138,6 @@ extension ExportCalls on EffectsEngine {
       ExportMethodKeys.output: output,
       ExportMethodKeys.format: format,
     }, over: extra),
+    systemHeld: systemHeld,
   );
 }

@@ -28,6 +28,15 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.Timeout
 
+/** Runs a job as Dart starts one that no task of the system holds. */
+suspend fun CraftBridgeHost.runJob(
+    session: Long,
+    handle: Long,
+    job: Long,
+    method: String,
+    params: ByteArray,
+): ReplyMessage = runJob(session, handle, job, method, params, false)
+
 /**
  * What every test of the bridge's native side starts from: a host with the stand-in engine, called as Pigeon calls
  * it. Pigeon's handler runs on `Dispatchers.Unconfined`, which is what lets the code after an engine call run on

@@ -60,10 +60,21 @@ final class ExportController extends DocumentController {
   /// until the first [start], and the last export's end after it, until the next [start].
   ValueListenable<ExportStatus> get status => _status;
 
+  /// The engine's job of the export that is starting or running, once the engine has answered it, and
+  /// `null` while there is none. It fails with what the engine refused the start with, which [start]'s
+  /// answer tells too.
+  ///
+  /// It is for what an app has to say of this one export, whichever the controller shows by then:
+  /// that the task of the system it was started under is gone ([EngineJob.systemHeldNoLonger]), and
+  /// the cancel before it. Such an app takes the job as it has called [start] and keeps it, since
+  /// the export may have ended, and another be running, by the time the system takes its task back.
+  Future<EngineJob>? get job => _run?.job;
+
   /// Starts an export of [comp], the active composition when left out, to the file [output] as
   /// [format], and answers its end: the status once it is [ExportStage.done],
   /// [ExportStage.failed] or [ExportStage.cancelled]. [status] shows it on the way. [extra] is
-  /// the request's other keys, as `EffectsEngine.export` takes them.
+  /// the request's other keys, as `EffectsEngine.export` takes them, and [systemHeld] says that the
+  /// app already runs under a task of the system that holds it for the export, as it does there.
   ///
   /// An export the engine refuses, one asked of an engine that has ended, and one whose request
   /// holds something that is not JSON, which is refused before anything is started, end as
@@ -79,6 +90,7 @@ final class ExportController extends DocumentController {
     required String output,
     RenderQueueAddFormat? format,
     Map<String, Object?> extra = const <String, Object?>{},
+    bool systemHeld = false,
   }) async {
     if (isDisposed) {
       throw argumentRefusal('ExportController.start was called after dispose');
@@ -91,7 +103,13 @@ final class ExportController extends DocumentController {
     }
     // The run holds its job before anyone is told of it, since a listener may cancel it at once.
     final _Run run = _Run(
-      engine.export(comp: comp, output: output, format: format, extra: extra),
+      engine.export(
+        comp: comp,
+        output: output,
+        format: format,
+        extra: extra,
+        systemHeld: systemHeld,
+      ),
     );
     _run = run;
     unawaited(_follow(run));

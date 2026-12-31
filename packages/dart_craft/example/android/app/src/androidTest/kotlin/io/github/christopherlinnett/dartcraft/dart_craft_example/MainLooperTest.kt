@@ -79,7 +79,7 @@ class MainLooperTest {
                 val job = host.reserveJob()
                 // The job holds a moment after its last report, so that report is sent before the job ends.
                 val params = """{"beats":3,"ms":30,"hold":300}""".toByteArray()
-                host.runJob(host.beginSession().session, handle, job, "count", params).also { host.shutDown(handle) }
+                host.runJob(host.beginSession().session, handle, job, "count", params, false).also { host.shutDown(handle) }
             }
         assertEquals("""{"counted":3}""", String(reply.bytes!!))
         assertTrue("the events did not arrive", heard.all.await(10, TimeUnit.SECONDS))

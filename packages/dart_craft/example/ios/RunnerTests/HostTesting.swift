@@ -46,6 +46,16 @@ extension HostTesting {
     }
 }
 
+extension CraftBridgeHost {
+    /// Runs a job as Dart starts one that no task of the system holds.
+    func runJob(session: Int64, handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData)
+        async throws -> ReplyMessage
+    {
+        try await runJob(
+            session: session, handle: handle, job: job, method: method, params: params, systemHeld: false)
+    }
+}
+
 /// An engine as a plugin wrote it before the bridge had jobs or frames: the protocol's first four members, and
 /// nothing since.
 final class FirstFourOnly: BridgeEngine {

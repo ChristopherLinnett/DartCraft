@@ -61,6 +61,7 @@ const hostMethods = [
   'reserveJob',
   'runJob',
   'cancelJob',
+  'sayJobSystemHeld',
   'listJobs',
   'awaitJob',
   'forgetJob',
@@ -96,9 +97,19 @@ typedef RequestCall = ({int handle, String method, String params});
 /// [CraftEngine.mcp] was given, or the message [CraftEngine.mcpJson] wrote.
 typedef McpCall = ({int handle, String line});
 
-/// A job started on the engine `handle`: the `id` the stand-in gave it, its `method`, and its `params` as the JSON
-/// text that crossed.
-typedef JobCall = ({int handle, int id, String method, String params});
+/// A job started on the engine `handle`: the `id` the stand-in gave it, its `method`, its `params` as the JSON text
+/// that crossed, and whether it was started held by a task of the system (`systemHeld`).
+typedef JobCall = ({
+  int handle,
+  int id,
+  String method,
+  String params,
+  bool systemHeld,
+});
+
+/// A word said of the job `id` while it runs: that a task of the system holds the app for it from there on, or, where
+/// `held` is `false`, that none does any longer.
+typedef SystemHeldCall = ({int id, bool held});
 
 /// A frame asked of the engine `handle`: its `params` as the JSON text that crossed, and the `layout` it was asked for
 /// in ([CraftEngine.frameBytes] asks for premultiplied pixels, [CraftEngine.frameRgba] for straight ones,
@@ -473,9 +484,9 @@ final class _HeldPreview {
 /// kind that was never scripted answers nothing, as an app with no native side does: the call fails with an
 /// [InternalErrorException] whose message begins `channel-error`.
 ///
-/// **Reading what was called.** [starts], [requests], [mcpLines], [jobs], [frames], [cancels], [recoveries] and
-/// [shutDowns] hold every call of their kind in the order it was made, scripted or not, and so, for the calls of a
-/// preview, do [previewCreates], [previewShows], [previewPlays], [previewStops], [previewPlayStops],
+/// **Reading what was called.** [starts], [requests], [mcpLines], [jobs], [frames], [cancels], [systemHeldWords],
+/// [recoveries] and [shutDowns] hold every call of their kind in the order it was made, scripted or not, and so, for
+/// the calls of a preview, do [previewCreates], [previewShows], [previewPlays], [previewStops], [previewPlayStops],
 /// [previewShownCalls], [previewSizes] and [previewEnds].
 ///
 /// **What a real host does that this does not.** Of an engine it refuses nothing of its own: the script is all there is.
@@ -783,6 +794,14 @@ final class StandInHost {
   /// the job does, by throwing a [CancelledException] for a job it stops.
   void onCancel(FutureOr<void> Function(int id) answer) =>
       _on('cancelJob', (arguments) => answer(_cancelled(arguments)));
+
+  /// Says how [CraftJob.systemHeld] and [CraftJob.systemHeldNoLonger] answer: when the closure's future completes, or
+  /// with the refusal it throws.
+  ///
+  /// A real host tells the word to the job's engine where that takes one, and answers either way; here the word changes
+  /// nothing of how the job ends.
+  void onSystemHeld(FutureOr<void> Function(SystemHeldCall word) answer) =>
+      _on('sayJobSystemHeld', (arguments) => answer(_systemHeld(arguments)));
 
   /// Says which jobs the native side holds, of every engine: [CraftEngine.jobs] answers those of its own engine, and
   /// asks for the answer of each this Dart does not hold already, which [onHeldJob] gives.
@@ -1159,6 +1178,11 @@ final class StandInHost {
   /// The jobs cancelled so far, by their ids, once for each cancel.
   List<int> get cancels => [...callsOf('cancelJob').map(_cancelled)];
 
+  /// The words said of the jobs' holds so far. What a job was started with is in [jobs].
+  List<SystemHeldCall> get systemHeldWords => [
+    ...callsOf('sayJobSystemHeld').map(_systemHeld),
+  ];
+
   /// The engines whose recovery was asked for so far, by their handles, once for each time.
   List<int> get recoveries => [...callsOf('recovery').map(_recovery)];
 
@@ -1266,9 +1290,13 @@ JobCall _job(List<Object?> arguments) => (
   id: arguments[2]! as int,
   method: arguments[3]! as String,
   params: _text(arguments[4]),
+  systemHeld: arguments[5]! as bool,
 );
 
 int _cancelled(List<Object?> arguments) => arguments[0]! as int;
+
+SystemHeldCall _systemHeld(List<Object?> arguments) =>
+    (id: arguments[0]! as int, held: arguments[1]! as bool);
 
 int _held(List<Object?> arguments) => arguments[1]! as int;
 

@@ -421,14 +421,22 @@ final class EffectsEngine {
   /// checks every key, and what it refuses the method with is the failure of the job's
   /// [EngineJob.result].
   ///
+  /// [systemHeld] says that the app already runs under a task of the system that holds it for the
+  /// job, such as iOS's continued processing task, so that the job goes on once the app has left the
+  /// foreground. Every call that starts a job takes it, and the docs of `CraftJob.systemHeld` say
+  /// what it changes, and that it changes nothing on Android. The two words an app may say later,
+  /// that such a task holds the job from there on and that none does any longer, are the job's own:
+  /// [EngineJob.systemHeld] and [EngineJob.systemHeldNoLonger].
+  ///
   /// Throws an [InvalidParamsException] that names where [params] holds something that is not
   /// JSON, before anything is started.
   Future<EngineJob> job(
-    String method, [
-    Map<String, Object?> params = const <String, Object?>{},
-  ]) async {
+    String method,
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  }) async {
     checkJson(params, path: 'params');
-    return _transport.startJob(method, params);
+    return _transport.startJob(method, params, systemHeld: systemHeld);
   }
 
   /// Passes one [line] of the MCP transport to the engine, and returns the line it answers with,

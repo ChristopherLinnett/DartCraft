@@ -14,6 +14,8 @@ private final class Calls: @unchecked Sendable {
         var mcps: [String] = []
         var frames: [(params: String, format: PixelFormat)] = []
         var jobs: [Pair] = []
+        var jobsHeld: [Pair] = []
+        var systemHeld: [Bool] = []
         var recoveries = 0
         var shutDowns = 0
         var cancels = 0
@@ -29,6 +31,10 @@ private final class Calls: @unchecked Sendable {
     var mcps: [String] { lock.withLock { held.mcps } }
     var frames: [(params: String, format: PixelFormat)] { lock.withLock { held.frames } }
     var jobs: [Pair] { lock.withLock { held.jobs } }
+    /// The jobs started held by a task of the system.
+    var jobsHeld: [Pair] { lock.withLock { held.jobsHeld } }
+    /// What the parent was told of the system's hold on its jobs, after their starts.
+    var systemHeld: [Bool] { lock.withLock { held.systemHeld } }
     var recoveries: Int { lock.withLock { held.recoveries } }
     var shutDowns: Int { lock.withLock { held.shutDowns } }
     var cancels: Int { lock.withLock { held.cancels } }
@@ -44,6 +50,9 @@ private final class Calls: @unchecked Sendable {
 
     /// Notes a cancel, which is no call of the door's six.
     func cancelled() { lock.withLock { held.cancels += 1 } }
+
+    /// Notes a word of the system's hold, which is none either.
+    func told(systemHeld: Bool) { lock.withLock { held.systemHeld.append(systemHeld) } }
 }
 
 /// What a call of a door nobody gave an answer for is answered with.
@@ -57,10 +66,18 @@ private func door(
     mcp: @escaping ParentEngineDoor.McpCall = { _ in throw unexpected },
     frame: @escaping ParentEngineDoor.FrameCall = { _, _ in throw unexpected },
     job: @escaping ParentEngineDoor.ParentJobCall = { _, _, _ in throw unexpected },
+    jobHeld: ParentEngineDoor.ParentJobCall? = nil,
     recovery: @escaping ParentEngineDoor.RecoveryCall = { throw unexpected },
     shutDown: @escaping ParentEngineDoor.ShutDownCall = { throw unexpected }
 ) -> ParentEngineDoor {
-    ParentEngineDoor(
+    var held: ParentEngineDoor.ParentJobCall?
+    if let jobHeld {
+        held = { method, params, progress in
+            calls.note { $0.jobsHeld.append(.init(method: method, params: params)) }
+            return try await jobHeld(method, params, progress)
+        }
+    }
+    return ParentEngineDoor(
         request: { method, params in
             calls.note { $0.requests.append(.init(method: method, params: params)) }
             return try await request(method, params)
@@ -84,12 +101,13 @@ private func door(
         shutDown: {
             calls.note { $0.shutDowns += 1 }
             try await shutDown()
-        })
+        },
+        parentJobHeld: held)
 }
 
 /// A job that answers `answer` at once.
 private func answering(_ answer: String, calls: Calls) -> ParentJob {
-    ParentJob(cancel: { calls.cancelled() }, result: { answer })
+    ParentJob(cancel: { calls.cancelled() }, result: { answer }, systemHeld: { calls.told(systemHeld: $0) })
 }
 
 /// Waits, for at most five seconds, until `done` says so.
@@ -284,7 +302,8 @@ private let notJSON = ["", "{", "not json", #"{"a":}"#, "{'a':1}", "NaN", "[1,]"
                         await waitUntil { stopped.isRaised }
                         if stopped.isRaised { throw CraftError.Cancelled }
                         throw CraftError.Internal(detail: "the job was never cancelled")
-                    })
+                    },
+                    systemHeld: { _ in })
             }
         ).asBridgeEngine()
         let task = Task { try await engine.job("export", params: "{}", progress: { _, _, _ in }) }
@@ -314,6 +333,86 @@ private let notJSON = ["", "{", "not json", #"{"a":}"#, "{'a':1}", "NaN", "[1,]"
         }
         #expect(calls.jobs == [.init(method: "export", params: #"{"output":"/tmp/a.mp4"}"#)])
         #expect(heard.all == [Report(1, 2, nil)])
+    }
+
+    // MARK: jobs a task of the system holds
+
+    @Test func aJobStartedHeldIsStartedThroughTheHeldCallAndAnyOtherThroughThePlainOne() async throws {
+        let heard = Heard()
+        let started: ParentEngineDoor.ParentJobCall = { [calls] method, _, progress in
+            progress(1, 1, nil)
+            return answering(#""\#(method)""#, calls: calls)
+        }
+        let engine = door(calls, job: started, jobHeld: started).asBridgeEngine()
+        for (method, held) in [("export", true), ("template.render", false)] {
+            let text = try await engine.job(
+                method, params: #"{"output":"\#(method)"}"#, hold: SystemHold(fromTheStart: held),
+                progress: { heard.add($0, $1, $2) })
+            #expect(text == #""\#(method)""#)
+        }
+        _ = try await engine.job("contentFill.generate", params: "{}", progress: { heard.add($0, $1, $2) })
+        #expect(calls.jobsHeld == [.init(method: "export", params: #"{"output":"export"}"#)])
+        #expect(
+            calls.jobs == [
+                .init(method: "template.render", params: #"{"output":"template.render"}"#),
+                .init(method: "contentFill.generate", params: "{}"),
+            ])
+        #expect(heard.all == Array(repeating: Report(1, 1, nil), count: 3))
+        // How a job was started is the start's to say, and no word after it.
+        #expect(calls.systemHeld.isEmpty)
+    }
+
+    @Test func eachWordOfAJobsHoldReachesTheParentOnceInTheOrderItWasSaidWhetherTheJobHasStartedOrNot() async throws {
+        let (asked, start, end) = (Word(), Word(), Word())
+        let engine = door(
+            calls,
+            job: { [calls] _, _, _ in
+                asked.say()
+                await start.heard()
+                return ParentJob(
+                    cancel: {},
+                    result: {
+                        await end.heard()
+                        return "{}"
+                    },
+                    systemHeld: { calls.told(systemHeld: $0) })
+            }
+        ).asBridgeEngine()
+        let hold = SystemHold(fromTheStart: false, waiting: [true])
+        async let answer = engine.job("export", params: "{}", hold: hold, progress: { _, _, _ in })
+        // The parent has been asked for the job and has not answered it: there is no job to say a word of yet.
+        await asked.heard()
+        await hold.say(held: false)
+        #expect(calls.systemHeld.isEmpty)
+        start.say()
+        await waitUntil { calls.systemHeld.count == 2 }
+        await hold.say(held: true)
+        #expect(calls.systemHeld == [true, false, true])
+        end.say()
+        #expect(try await answer == "{}")
+        #expect(calls.systemHeld == [true, false, true])
+    }
+
+    @Test func aJobStartedHeldOnADoorWithoutTheHeldCallIsAJobLikeAnyOther() async throws {
+        let engine = door(calls, job: { [calls] _, _, _ in answering("{}", calls: calls) }).asBridgeEngine()
+        let hold = SystemHold(fromTheStart: true)
+        #expect(try await engine.job("export", params: "{}", hold: hold, progress: { _, _, _ in }) == "{}")
+        #expect(calls.jobs == [.init(method: "export", params: "{}")])
+    }
+
+    /// A held start with no controller to take the hold back again is half of an offer, so it is not used. The parent's
+    /// controller cannot be made here: `effects_dart`'s `SystemHoldTests` hold both halves, over a real engine.
+    @Test func aPluginThatHandsOverTheHeldStartWithoutTheControllerHasItsJobsStartedPlain() async throws {
+        let engine = ParentEngineDoor(
+            request: { _, _ in throw unexpected }, mcp: { _ in throw unexpected },
+            frame: { _, _ in throw unexpected }, job: { _, _, _ in throw CraftError.Unsupported(detail: "plain") },
+            recovery: { throw unexpected }, shutDown: { throw unexpected },
+            jobHeld: { _, _, _ in throw CraftError.Unsupported(detail: "held") }
+        ).asBridgeEngine()
+        await #expect(throws: CraftError.Unsupported(detail: "plain")) {
+            try await engine.job(
+                "export", params: "{}", hold: SystemHold(fromTheStart: true), progress: { _, _, _ in })
+        }
     }
 
     // MARK: recovery and shut down
@@ -414,7 +513,7 @@ private let notJSON = ["", "{", "not json", #"{"a":}"#, "{'a':1}", "NaN", "[1,]"
             frame: { _, _ in throw failure },
             job: { method, _, _ in
                 if method == "fails-to-start" { throw failure }
-                return ParentJob(cancel: {}, result: { throw failure })
+                return ParentJob(cancel: {}, result: { throw failure }, systemHeld: { _ in })
             },
             recovery: { throw failure },
             shutDown: { throw failure }

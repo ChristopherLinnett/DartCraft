@@ -292,7 +292,11 @@ final class Recording implements EngineTransport {
 
   // A command of the facade is a request: nothing here asks for a job, a frame or an end.
   @override
-  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+  Future<EngineJob> startJob(
+    String method,
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  }) =>
       throw UnimplementedError();
 
   @override

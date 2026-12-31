@@ -80,6 +80,7 @@ void main() {
   const String androidSetup = 'What an Android app must set';
   const String appBuildFile = 'example/android/app/build.gradle.kts';
   const String iosSetup = 'What an iOS app must set';
+  const String outliving = 'An export that outlives the foreground';
   const String iosProject = 'example/ios/Runner.xcodeproj/project.pbxproj';
   const List<String> iosConfigs = <String>[
     'example/ios/Flutter/Debug.xcconfig',
@@ -185,6 +186,19 @@ void main() {
     }
   });
 
+  test('the calls the README shows of an export a task of the system holds are '
+      'the example\'s own lines', () {
+    expectBlockIn(
+      'example/integration_test/background_export_test.dart',
+      (block) =>
+          block.heading == outliving && block.lines.first.contains('export('),
+    );
+    expectBlockIn(
+      'example/lib/editor/export/background_export.dart',
+      (block) => block.heading == outliving && block.lines.first == 'try {',
+    );
+  });
+
   test('the comparison tells a block that is the file\'s lines from one with '
       'a line the file lacks, or out of its order', () {
     const List<String> file = <String>[
@@ -217,6 +231,8 @@ void main() {
         ('Using it', 'dart'),
         ('Using it', 'dart'),
         ('Using it', 'dart'),
+        (outliving, 'dart'),
+        (outliving, 'dart'),
       ],
     );
   });

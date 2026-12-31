@@ -2,12 +2,12 @@
 // and the library only reports its progress and takes its cancel, so what keeps the process alive
 // is the example's own native code, reached through this one channel: on Android a foreground
 // service with a partial wake lock and a notification that shows the progress and cancels, on iOS
-// 26 and later a continued processing task that the system shows the progress of and can end. Before
-// iOS 26 the engine itself keeps an export going for the time the system grants, and nothing here
-// asks for more. On Android the service holds the export to its end even with the app waiting in
-// the background. On iOS, whichever task holds it, an export that outlives the engine's own
-// background task is cancelled while the app is in the background — the task's expiry takes it —
-// and it then ends as any other cancel ends, leaving nothing at the temporary path.
+// 26 and later a continued processing task that the system shows the progress of and can end. Either
+// holds the export to its end with the app waiting in the background. The engine is told that a task
+// holds it, since it otherwise cancels an iOS export once the seconds the system grants every app are
+// over, as it does where no task holds one: before iOS 26, and where the system refuses the task.
+// When the system takes its task back the export is cancelled, and ends as any other cancel ends,
+// leaving nothing at the temporary path.
 
 import 'dart:async';
 
@@ -62,7 +62,8 @@ final class BackgroundExport {
   static int _tokens = 0;
 
   /// Starts the export [start] makes under the service of the app's native code, and answers once
-  /// it is under way.
+  /// it is under way. [start] is told whether a task of the system holds the app for the export, and
+  /// hands that on as the `systemHeld` of the call that starts it, on every platform alike.
   ///
   /// The service is asked for first, which must happen while the app is in the foreground, since
   /// Android refuses one started from the background and iOS refuses a task for an app that is not
@@ -73,10 +74,10 @@ final class BackgroundExport {
   /// [StateError], and starts nothing. Where the platform has no such service, the export runs without
   /// one.
   static Future<BackgroundExport> start(
-    Future<EngineJob> Function() start,
+    Future<EngineJob> Function(bool systemHeld) start,
   ) async {
     if (!_platformHasService) {
-      final EngineJob job = await start();
+      final EngineJob job = await start(false);
       return BackgroundExport._(job, job.result, noSystemTask: platformHasNone);
     }
     if (_serving != null) {
@@ -99,14 +100,24 @@ final class BackgroundExport {
       if (call.arguments is! Map || (call.arguments as Map)['token'] != token) {
         return;
       }
-      await (await begun.future)?.cancel();
+      final EngineJob? job = await begun.future;
+      if (job == null) {
+        return;
+      }
+      // The cancel comes first: a job whose hold is gone runs on in the time the engine asks for, and
+      // this one has only to wind down in it. A cancel that could not be told leaves it to that time.
+      try {
+        await job.cancel();
+      } finally {
+        await job.systemHeldNoLonger();
+      }
     });
     bool serviceStarted = false;
     try {
       final String? noSystemTask = await exportServiceChannel
           .invokeMethod<String>('start', <String, int>{'token': token});
       serviceStarted = true;
-      final EngineJob job = await start();
+      final EngineJob job = await start(noSystemTask == null);
       begun.complete(job);
       return BackgroundExport._(
         job,

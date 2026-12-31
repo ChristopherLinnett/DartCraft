@@ -180,8 +180,17 @@ base class RecordingTransport implements EngineTransport, TaskTellingTransport {
   }
 
   @override
-  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
-      answerStartJob(life, method, params, failure: failure);
+  Future<EngineJob> startJob(
+    String method,
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  }) => answerStartJob(
+    life,
+    method,
+    params,
+    systemHeld: systemHeld,
+    failure: failure,
+  );
 
   @override
   Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>

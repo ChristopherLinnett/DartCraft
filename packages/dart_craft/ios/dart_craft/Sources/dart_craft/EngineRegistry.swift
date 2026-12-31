@@ -10,8 +10,9 @@ import os
 ///
 /// A member this protocol gains after its first four has an implementation of its own, in the extension below,
 /// which refuses the call as the `unsupported` kind. So a plugin written before the member existed still builds
-/// against a newer core, and Dart is told, by a typed error, what that plugin's engine does not do. `listenForTasks`
-/// is no call of Dart's but the bridge's own as an engine starts, so its own listens to nothing and refuses nothing.
+/// against a newer core, and Dart is told, by a typed error, what that plugin's engine does not do. Two refuse nothing:
+/// `listenForTasks`, which is no call of Dart's but the bridge's own as an engine starts, listens to nothing, and the
+/// job with a `SystemHold` runs the job without it.
 public protocol BridgeEngine: Sendable {
     /// Runs `method` with `params`, both the engine's JSON text, and answers its JSON text.
     func request(_ method: String, params: String) async throws -> String
@@ -36,6 +37,13 @@ public protocol BridgeEngine: Sendable {
     /// away by the call itself, or is the job's.
     func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String
 
+    /// Runs `method` as `job(_:params:progress:)` does, with what the app says of the system's hold on it in `hold`:
+    /// whether a task of the system holds the app for the job from its start, and each later word. It is the call the
+    /// bridge makes, and an engine whose jobs the system can hold, as the parent's `BackgroundController` knows them,
+    /// answers it.
+    func job(_ method: String, params: String, hold: SystemHold, progress: @escaping ProgressHandler) async throws
+        -> String
+
     /// Renders one frame as `format`; `params` is the frame's request as the engine's JSON text. The bridge asks for
     /// premultiplied BGRA, for straight RGBA or for a PNG, and refuses an answer that is anything else.
     func frame(params: String, format: EngineFrameFormat) async throws -> EngineFrame
@@ -50,6 +58,13 @@ extension BridgeEngine {
     /// What an engine whose plugin gave it no jobs answers: the `unsupported` kind.
     public func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String {
         throw notOffered("jobs")
+    }
+
+    /// What an engine whose plugin takes no word of the system's hold does: it runs the job, and nothing is told.
+    public func job(
+        _ method: String, params: String, hold: SystemHold, progress: @escaping ProgressHandler
+    ) async throws -> String {
+        try await job(method, params: params, progress: progress)
     }
 
     /// What an engine whose plugin gave it no frames answers: the `unsupported` kind.

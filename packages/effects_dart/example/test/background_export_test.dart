@@ -7,11 +7,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'export_service.dart';
+
 /// An engine job the test drives: its reports, its answer and what was asked of it.
 final class FakeJob implements EngineJob {
   final StreamController<Progress> reports = StreamController<Progress>();
   final Completer<Object?> answer = Completer<Object?>();
   final List<String> asked = <String>[];
+
+  /// What a cancel fails with, when set: the engine could not be told, so the job goes on.
+  CraftException? cancelFailure;
 
   @override
   int get id => 1;
@@ -28,10 +33,19 @@ final class FakeJob implements EngineJob {
   @override
   Future<void> cancel() async {
     asked.add('cancel');
+    if (cancelFailure case final CraftException failure) {
+      throw failure;
+    }
     if (!answer.isCompleted) {
       await end(const CancelledException(message: 'cancelled'));
     }
   }
+
+  @override
+  Future<void> systemHeld() async => asked.add('held');
+
+  @override
+  Future<void> systemHeldNoLonger() async => asked.add('held no longer');
 
   /// The end of the job, as [failure] when it is given: its answer, and the end of its reports.
   Future<void> end([CraftException? failure]) async {
@@ -84,26 +98,11 @@ void main() {
     messenger.setMockMethodCallHandler(exportServiceChannel, null);
   });
 
-  /// What the notification's Cancel is to Dart: a call from the service, naming the export it
-  /// stands under when it names [token].
-  Future<void> serviceCalls(String method, {int? token}) async {
-    await messenger.handlePlatformMessage(
-      exportServiceChannel.name,
-      exportServiceChannel.codec.encodeMethodCall(
-        MethodCall(
-          method,
-          token == null ? null : <String, int>{'token': token},
-        ),
-      ),
-      (ByteData? _) {},
-    );
-  }
-
   test('the service is asked for before the export starts, its progress is '
       'shown as it comes, and the service ends once the export has '
       'answered', () async {
     final FakeJob job = FakeJob();
-    final BackgroundExport export = await BackgroundExport.start(() async {
+    final BackgroundExport export = await BackgroundExport.start((_) async {
       calls.add('export');
       return job;
     });
@@ -131,7 +130,7 @@ void main() {
       'ends with the cancelled export', () async {
     final FakeJob job = FakeJob();
     final BackgroundExport export = await BackgroundExport.start(
-      () async => job,
+      (_) async => job,
     );
     final Future<void> cancelled = expectLater(
       export.result,
@@ -139,15 +138,27 @@ void main() {
     );
     await serviceCalls('cancel', token: names.last);
     await cancelled;
-    expect(job.asked, <String>['cancel']);
+    expect(job.asked, <String>['cancel', 'held no longer']);
     expect(calls.last, endedNotWhole);
+  });
+
+  test('a cancel the engine could not be told of leaves the export to the time '
+      'the engine asks for: it is told that the hold is gone', () async {
+    final FakeJob job = FakeJob()..cancelFailure = refusal;
+    final BackgroundExport export = await BackgroundExport.start(
+      (_) async => job,
+    );
+    await serviceCalls('cancel', token: names.last);
+    expect(job.asked, <String>['cancel', 'held no longer']);
+    await job.end();
+    expect(await export.result, 'done');
   });
 
   test('an export that fails ends the service and fails with the engine\'s '
       'words', () async {
     final FakeJob job = FakeJob();
     final BackgroundExport export = await BackgroundExport.start(
-      () async => job,
+      (_) async => job,
     );
     final Future<void> failed = expectLater(
       export.result,
@@ -160,7 +171,7 @@ void main() {
 
   test('an export that cannot start ends the service the app began', () async {
     await expectLater(
-      BackgroundExport.start(() async => throw refusal),
+      BackgroundExport.start((_) async => throw refusal),
       throwsA(isA<InvalidParamsException>()),
     );
     expect(calls, <String>['start', endedNotWhole]);
@@ -171,7 +182,7 @@ void main() {
         throw PlatformException(code: 'service-refused', message: 'later');
     bool started = false;
     await expectLater(
-      BackgroundExport.start(() async {
+      BackgroundExport.start((_) async {
         started = true;
         return FakeJob();
       }),
@@ -190,7 +201,7 @@ void main() {
   test('a call of the service that is not a cancel is refused', () async {
     final FakeJob job = FakeJob();
     final BackgroundExport export = await BackgroundExport.start(
-      () async => job,
+      (_) async => job,
     );
     await serviceCalls('rewind');
     expect(job.asked, isEmpty);
@@ -201,9 +212,12 @@ void main() {
   test('where the platform has no service the export runs alone', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     final FakeJob job = FakeJob();
-    final BackgroundExport export = await BackgroundExport.start(
-      () async => job,
-    );
+    final BackgroundExport export = await BackgroundExport.start((
+      bool systemHeld,
+    ) async {
+      expect(systemHeld, isFalse);
+      return job;
+    });
     job.reports.add(const Progress(done: 1, total: 2));
     unawaited(job.end());
     expect(await export.result, 'done');
@@ -215,7 +229,8 @@ void main() {
     setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
 
     test('its answer says why the system holds no task for the export, and '
-        'nothing where it holds one, as Android\'s does', () async {
+        'nothing where it holds one, as Android\'s does, and the export is '
+        'started held where one holds it', () async {
       for (final (TargetPlatform platform, String? answer)
           in <(TargetPlatform, String?)>[
             (TargetPlatform.iOS, null),
@@ -225,10 +240,15 @@ void main() {
         debugDefaultTargetPlatformOverride = platform;
         onCall = (MethodCall call) => call.method == 'start' ? answer : null;
         final FakeJob job = FakeJob();
-        final BackgroundExport export = await BackgroundExport.start(
-          () async => job,
-        );
+        final List<bool> held = <bool>[];
+        final BackgroundExport export = await BackgroundExport.start((
+          bool systemHeld,
+        ) async {
+          held.add(systemHeld);
+          return job;
+        });
         expect(export.noSystemTask, answer, reason: '$platform');
+        expect(held, <bool>[answer == null], reason: '$platform');
         await job.end();
         await export.result;
       }
@@ -238,7 +258,7 @@ void main() {
         'ended with the export, and the system taking its time back cancels '
         'the job', () async {
       final FakeJob job = FakeJob();
-      final BackgroundExport export = await BackgroundExport.start(() async {
+      final BackgroundExport export = await BackgroundExport.start((_) async {
         calls.add('export');
         return job;
       });
@@ -252,7 +272,7 @@ void main() {
       );
       await serviceCalls('cancel', token: names.last);
       await cancelled;
-      expect(job.asked, <String>['cancel']);
+      expect(job.asked, <String>['cancel', 'held no longer']);
       expect(calls.last, endedNotWhole);
     });
   });
@@ -268,7 +288,7 @@ void main() {
       return null;
     };
     final Future<BackgroundExport> export = BackgroundExport.start(
-      () => starting.future,
+      (_) => starting.future,
     );
     await pumpEventQueue();
     starting.complete(job);
@@ -276,14 +296,15 @@ void main() {
       (await export).result,
       throwsA(isA<CancelledException>()),
     );
-    expect(job.asked, <String>['cancel']);
+    await pumpEventQueue();
+    expect(job.asked, <String>['cancel', 'held no longer']);
   });
 
   test('a cancel the service asks for while an export fails to start is '
       'answered, and cancels nothing', () async {
     final Completer<EngineJob> starting = Completer<EngineJob>();
     final Future<void> failed = expectLater(
-      BackgroundExport.start(() => starting.future),
+      BackgroundExport.start((_) => starting.future),
       throwsA(refusal),
     );
     final Future<void> answered = serviceCalls('cancel', token: names.last);
@@ -310,16 +331,17 @@ void main() {
       return null;
     };
     final BackgroundExport export = await BackgroundExport.start(
-      () async => first,
+      (_) async => first,
     );
     await first.end();
     expect(await export.result, 'done');
-    expect(first.asked, <String>['cancel']);
+    await pumpEventQueue();
+    expect(first.asked, <String>['cancel', 'held no longer']);
 
     onCall = (MethodCall call) => null;
     final FakeJob second = FakeJob();
     final BackgroundExport next = await BackgroundExport.start(
-      () async => second,
+      (_) async => second,
     );
     await pumpEventQueue();
     expect(second.asked, isEmpty);
@@ -331,11 +353,11 @@ void main() {
       'once its result has answered', () async {
     final FakeJob first = FakeJob();
     final BackgroundExport export = await BackgroundExport.start(
-      () async => first,
+      (_) async => first,
     );
     calls.clear();
     await expectLater(
-      BackgroundExport.start(() async => fail('a second export started')),
+      BackgroundExport.start((_) async => fail('a second export started')),
       throwsA(
         isA<StateError>().having(
           (StateError error) => error.message,
@@ -347,13 +369,13 @@ void main() {
     expect(calls, isEmpty);
     // The first still has its Cancel and its end.
     await serviceCalls('cancel', token: names.last);
-    expect(first.asked, <String>['cancel']);
+    expect(first.asked, <String>['cancel', 'held no longer']);
     await expectLater(export.result, throwsA(isA<CancelledException>()));
     expect(calls, <String>[endedNotWhole]);
 
     final FakeJob second = FakeJob();
     final BackgroundExport next = await BackgroundExport.start(
-      () async => second,
+      (_) async => second,
     );
     await second.end();
     expect(await next.result, 'done');
@@ -364,17 +386,17 @@ void main() {
     onCall = (MethodCall call) =>
         throw PlatformException(code: 'service-refused', message: 'later');
     await expectLater(
-      BackgroundExport.start(() async => FakeJob()),
+      BackgroundExport.start((_) async => FakeJob()),
       throwsA(isA<PlatformException>()),
     );
     onCall = (MethodCall call) => null;
     await expectLater(
-      BackgroundExport.start(() async => throw refusal),
+      BackgroundExport.start((_) async => throw refusal),
       throwsA(refusal),
     );
     final FakeJob job = FakeJob();
     final BackgroundExport export = await BackgroundExport.start(
-      () async => job,
+      (_) async => job,
     );
     await job.end();
     expect(await export.result, 'done');
@@ -394,7 +416,7 @@ void main() {
       reported.clear();
       final FakeJob job = FakeJob();
       final BackgroundExport export = await BackgroundExport.start(
-        () async => job,
+        (_) async => job,
       );
       job.reports.add(const Progress(done: 1, total: 2));
       job.reports.add(const Progress(done: 2, total: 2));
@@ -414,7 +436,7 @@ void main() {
   test('a failure nobody listens for is not reported anywhere else, as the '
       'job\'s own is not', () async {
     final FakeJob job = FakeJob();
-    await BackgroundExport.start(() async => job);
+    await BackgroundExport.start((_) async => job);
     await job.end(refusal);
     await pumpEventQueue();
     expect(calls.last, endedNotWhole);
@@ -424,7 +446,7 @@ void main() {
       'name, so the next export can let it pass', () async {
     final FakeJob job = FakeJob();
     final BackgroundExport export = await BackgroundExport.start(
-      () async => job,
+      (_) async => job,
     );
     final int named = names.last;
     job.reports.add(const Progress(done: 1, total: 2));
@@ -436,7 +458,7 @@ void main() {
 
     final FakeJob next = FakeJob();
     final BackgroundExport following = await BackgroundExport.start(
-      () async => next,
+      (_) async => next,
     );
     expect(names.last, isNot(named));
     final int nextNamed = names.last;
@@ -454,7 +476,7 @@ void main() {
     };
     final FakeJob first = FakeJob();
     final BackgroundExport export = await BackgroundExport.start(
-      () async => first,
+      (_) async => first,
     );
     final int named = names.last;
     first.reports.add(const Progress(done: 1, total: 2));
@@ -465,7 +487,7 @@ void main() {
     await pumpEventQueue(); // the place frees as the export answers, reply owed or not
     final FakeJob second = FakeJob();
     final BackgroundExport next = await BackgroundExport.start(
-      () async => second,
+      (_) async => second,
     );
     final int nextNamed = names.last;
     // The last export's progress is answered, and its end arrives after the next one started.
@@ -486,6 +508,6 @@ void main() {
     expect(second.asked, isEmpty);
     await serviceCalls('cancel', token: nextNamed);
     await cancelled;
-    expect(second.asked, <String>['cancel']);
+    expect(second.asked, <String>['cancel', 'held no longer']);
   });
 }

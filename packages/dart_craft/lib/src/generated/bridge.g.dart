@@ -1824,13 +1824,15 @@ class CraftBridgeApi {
 
   /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
   /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
-  /// the job events meanwhile.
+  /// the job events meanwhile. [systemHeld] says that a task of the system holds the app for the job already, as
+  /// [sayJobSystemHeld] says it of one that runs.
   Future<ReplyMessage> runJob(
     int session,
     int handle,
     int job,
     String method,
     Uint8List params,
+    bool systemHeld,
   ) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.dart_craft.CraftBridgeApi.runJob$pigeonVar_messageChannelSuffix';
@@ -1840,7 +1842,7 @@ class CraftBridgeApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[session, handle, job, method, params],
+      <Object?>[session, handle, job, method, params, systemHeld],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1863,6 +1865,28 @@ class CraftBridgeApi {
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
       <Object?>[job],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Tells the engine of the job [job] that a task of the system holds the app for it from here on, or, where [held]
+  /// is `false`, that none does any longer. A word that overtakes the job's own [runJob] is told once the job runs,
+  /// and one for a job that has ended is told to nobody.
+  Future<void> sayJobSystemHeld(int job, bool held) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.dart_craft.CraftBridgeApi.sayJobSystemHeld$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[job, held],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(

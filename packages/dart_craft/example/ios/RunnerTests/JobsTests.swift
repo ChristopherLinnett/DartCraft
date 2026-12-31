@@ -756,6 +756,85 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         #expect(never?.code == "unknown-job")
     }
 
+    // MARK: a task of the system that holds a job
+
+    /// A host whose engine takes the words of a hold, the handle it runs under and the engine.
+    private func holding() async throws -> (host: CraftBridgeHost, handle: Int64, engine: TakesAHold) {
+        let engine = TakesAHold()
+        // The registry keeps the first starter of a noun, so each test registers one of its own.
+        let noun = "takes-a-hold-\(UUID())"
+        EngineRegistry.register(noun) { _, _ in engine }
+        let host = host(events: sender)
+        return (host, try await host.startEngine(noun: noun, options: options), engine)
+    }
+
+    @Test func aJobStartedHeldReachesItsEngineAsHeldAndEachLaterWordOnceUntilTheJobHasEnded() async throws {
+        let (host, handle, engine) = try await holding()
+        for held in [true, false] {
+            let (reached, word) = engine.jobs.next()
+            let job = try await host.reserveJob()
+            let call = Task {
+                try await host.runJob(
+                    session: theSession, handle: handle, job: job, method: OnAWord.answers, params: json("{}"),
+                    systemHeld: held)
+            }
+            try await heardWord(reached)
+            #expect(engine.starts.values.last == held)
+            let said = engine.words.values
+            try await host.sayJobSystemHeld(job: job, held: false)
+            try await host.sayJobSystemHeld(job: job, held: true)
+            #expect(engine.words.values == said + [false, true])
+            word.say()
+            _ = try await call.value
+            // The job has ended, and is held for its answer: there is nobody to tell.
+            try await host.sayJobSystemHeld(job: job, held: false)
+            #expect(engine.words.values == said + [false, true])
+        }
+        #expect(engine.starts.values == [true, false])
+    }
+
+    @Test func aWordThatOvertakesItsJobIsToldOnceTheJobRunsAndOneOfNoJobIsToldToNobody() async throws {
+        let (host, handle, engine) = try await holding()
+        let job = try await host.reserveJob()
+        try await host.sayJobSystemHeld(job: job, held: false)
+        try await host.sayJobSystemHeld(job: job, held: true)
+        try await host.sayJobSystemHeld(job: 646_464_646, held: false)
+        let (reached, word) = engine.jobs.next()
+        async let answer = host.runJob(
+            session: theSession, handle: handle, job: job, method: OnAWord.answers, params: json("{}"))
+        try await heardWord(reached)
+        #expect(engine.words.values == [false, true])
+        word.say()
+        _ = try await answer
+        let never = await failure { _ = try await joinedAnswer(host, 646_464_646) }
+        #expect(never?.code == "unknown-job")
+    }
+
+    @Test func aJobCancelledBeforeItRunsIsRefusedAndNothingIsToldOfItsHold() async throws {
+        let (host, handle, engine) = try await holding()
+        let job = try await host.reserveJob()
+        try await host.sayJobSystemHeld(job: job, held: true)
+        try await host.cancelJob(job: job)
+        try await host.sayJobSystemHeld(job: job, held: false)
+        let error = await failure {
+            _ = try await host.runJob(
+                session: theSession, handle: handle, job: job, method: OnAWord.answers, params: json("{}"))
+        }
+        #expect(error?.code == "cancelled")
+        #expect(engine.starts.values.isEmpty)
+        #expect(engine.words.values.isEmpty)
+    }
+
+    @Test func aJobStartedHeldOnAnEngineWhosePluginTakesNoHoldRunsAsAnyOther() async throws {
+        let host = host(events: sender)
+        let handle = try await host.startEngine(noun: standInNoun, options: options)
+        let job = try await host.reserveJob()
+        let reply = try await host.runJob(
+            session: theSession, handle: handle, job: job, method: "count", params: json(#"{"beats":1}"#),
+            systemHeld: true)
+        #expect(text(reply) == #"{"counted":1}"#)
+    }
+
     // MARK: the sender's window, through a job
 
     @Test func anEngineThatReportsAfterItsJobHasAnsweredSendsNothingAndTheNextJobsFirstReportGoesAtOnce()
@@ -832,6 +911,30 @@ private final class Once<Value: Sendable>: @unchecked Sendable {
         #expect(error?.code == "unsupported")
         #expect(error?.message == "this engine's plugin offers no jobs")
         #expect(error?.details as? [String: String] == ["detail": "this engine's plugin offers no jobs"])
+    }
+}
+
+/// An engine that takes the words of the system's hold on its jobs and notes them. Its jobs are `OnAWord`'s, and so is
+/// every other call.
+private final class TakesAHold: BridgeEngine {
+    let jobs = OnAWord()
+    /// Whether each job was started held.
+    let starts = Recorded()
+    /// Each word said of a job after its start.
+    let words = Recorded()
+
+    func request(_ method: String, params: String) async throws -> String {
+        try await jobs.request(method, params: params)
+    }
+    func mcp(_ line: String) async throws -> String? { try await jobs.mcp(line) }
+    func recovery() throws -> EngineRecovery { try jobs.recovery() }
+    func shutDown() async throws { try await jobs.shutDown() }
+    func job(_ method: String, params: String, hold: SystemHold, progress: @escaping ProgressHandler) async throws
+        -> String
+    {
+        starts.add(hold.fromTheStart)
+        await hold.listen { [words] held in words.add(held) }
+        return try await jobs.job(method, params: params, progress: progress)
     }
 }
 

@@ -34,7 +34,7 @@ import Testing
         return String(bare[..<cut])
     }
 
-    @Test func theCompiledPluginCallsTheCoreForItsRegistryAndItsAdapterAndTheParentForItsStartAndItsNineCalls() throws {
+    @Test func theCompiledPluginCallsTheCoreForItsRegistryAndItsAdapterAndTheParentForItsStartAndItsTenCalls() throws {
         #expect(
             try referencesOfThePlugin() == [
                 // The core: where an engine is registered, how a started one is handed to the bridge.
@@ -42,8 +42,10 @@ import Testing
                 "dart_craft.EngineGpu.parentChoice.getter",
                 "dart_craft.ParentEngineDoor.init",
                 "dart_craft.ParentEngineDoor.asPreviewingBridgeEngine",
-                // The parent: its start, the six calls of its generic door, the two of its preview into a buffer and
-                // the one that hands a listener the words of its background tasks.
+                // The parent: its start, the six calls of its generic door, the two of its preview into a buffer, the
+                // one that hands a listener the words of its background tasks and the one that starts a job a task of
+                // the system holds. The controller handed over beside that one is a stored property of the engine's,
+                // which Swift reads without a symbol.
                 "CraftBridgeEffects.EffectsEngine.start",
                 "CraftBridgeEffects.EffectsEngine.requestJSON",
                 "CraftBridgeEffects.EffectsEngine.mcp",
@@ -54,6 +56,7 @@ import Testing
                 "CraftBridgeEffects.EffectsEngine.previewShownJSON",
                 "CraftBridgeEffects.EffectsEngine.endPreview",
                 "CraftBridgeEffects.EffectsEngine.listenForTasks",
+                "CraftBridgeEffects.EffectsEngine.jobJSONHeld",
                 // What the start's own default arguments and the engine's type need.
                 "CraftBridge.BackgroundPolicy.default.unsafeMutableAddressor",
                 "type metadata accessor for CraftBridgeEffects.EffectsEngine",

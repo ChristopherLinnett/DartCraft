@@ -58,6 +58,13 @@ so an app whose listing of another engine failed finds the end of every export o
 closes when its result arrives. A cancel is handed to the call that runs the job: `CraftJob.cancel` says how the job
 then ends, moment by moment.
 
+An iOS engine cancels a job when the seconds the system grants an app that has left the foreground are over. An app that
+has more of the system, such as a continued processing task of iOS 26, says so: `engine.startJob(…, systemHeld: true)`
+starts a job that such a task holds, and `job.systemHeldNoLonger()` and `job.systemHeld()` say of a running one, a job
+found after a hot restart too, that none holds it any longer and that one does again. The words are the engine's to
+act on, and this package asks the system for nothing and keeps none of them. On Android they change nothing.
+`CraftJob.systemHeld` has the whole of it.
+
 A background task an engine runs with no call of the app's, such as an import, lands by itself: the engine applies it
 to its document and says so. `engine.tasks` hears each word from the moment it is listened to, a `TaskLanded` with the
 engine's record of the task, or `TasksMissed` where some may have gone untold. One rule holds wherever words wait for a
@@ -221,7 +228,9 @@ starts the parent's own engine and answers it through the core's adapter, which 
 `Engine.asBridgeEngine()`; in Swift the plugin hands the engine's six generic calls (`requestJSON`, `mcp`, `frameJSON`,
 `jobJSON`, `recovery`, `shutDown`) and the two of its preview into a pixel buffer
 (`previewShownJSON(params:into:turn:)`, `endPreview(turn:)`, which the core asks in order, behind a long job) to a
-`ParentEngineDoor`, whose `asBridgeEngine()` answers the engine, and
+`ParentEngineDoor`, whose `asBridgeEngine()` answers the engine. The engine's `listenForTasks`, and its `jobJSONHeld`
+with its `background` controller, are optional: without the first the engine's background tasks are told to nobody, and
+without the other two a job runs as one no task of the system holds, whatever its app says.
 `EngineGpu.parentChoice` is the parent's own name for the GPU choice. So a plugin holds no conversion, no error mapping,
 no JSON and no engine logic.
 
@@ -276,14 +285,16 @@ void main() {
   `onJobs`, `onHeldJob` and `onFrame` each take a closure that is handed the call and answers it, at once or from a
   future. A reply is the engine's own JSON text. A `CraftException` the closure throws is the refusal the call fails
   with, such as `throw const NotFoundException('layer 3', message: 'not found: layer 3')`. `reportProgress` reports how
-  far a job has got, and `reportTask` tells a word of an engine's background tasks. A call with no script answers
+  far a job has got, and `reportTask` tells a word of an engine's background tasks. `onSystemHeld` answers what is said
+  of the system's hold on a job. A call with no script answers
   nothing, as in an app with no native side. The calls of a preview are scripted the same way: `onPreviewCreate` answers
   the texture made, `onPreviewShow` the frame a show draws, `onPreviewPlay` when a play started, `onPreviewSize` the
   size in use, and `onPreviewStop`, `onPreviewShown` and `onPreviewEnd` when their call is answered. `reportPreview`
   tells what the native side tells unasked: where the preview stands, a later frame of a play, the counts, the size in
   use.
 - **Reading.** `starts`, `requests`, `mcpLines`, `jobs`, `frames`, `cancels`, `recoveries` and `shutDowns` hold every call
-  of their kind, in order: its parameters as the JSON text that crossed, its handle, its job. `previewCreates`,
+  of their kind, in order: its parameters as the JSON text that crossed, its handle, its job, and of a job whether it
+  was started held by a task of the system. `systemHeldWords` holds what was said of that since. `previewCreates`,
   `previewShows`, `previewPlays`, `previewStops`, `previewShownCalls`, `previewSizes` and `previewEnds` hold those of
   previews.
 - **What a real host does that it does not** is told by `StandInHost` and by each of its members: above all, it refuses

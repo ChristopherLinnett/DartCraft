@@ -458,7 +458,8 @@ abstract class CraftBridgeApi {
 
   /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
   /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
-  /// the job events meanwhile.
+  /// the job events meanwhile. [systemHeld] says that a task of the system holds the app for the job already, as
+  /// [sayJobSystemHeld] says it of one that runs.
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   ReplyMessage runJob(
@@ -467,6 +468,7 @@ abstract class CraftBridgeApi {
     int job,
     String method,
     Uint8List params,
+    bool systemHeld,
   );
 
   /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
@@ -474,6 +476,13 @@ abstract class CraftBridgeApi {
   @async
   @TaskQueue(type: TaskQueueType.serialBackgroundThread)
   void cancelJob(int job);
+
+  /// Tells the engine of the job [job] that a task of the system holds the app for it from here on, or, where [held]
+  /// is `false`, that none does any longer. A word that overtakes the job's own [runJob] is told once the job runs,
+  /// and one for a job that has ended is told to nobody.
+  @async
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  void sayJobSystemHeld(int job, bool held);
 
   /// The jobs this Flutter engine started that are held: those still running, and those that ended and whose
   /// answer Dart has not said it heard with [forgetJob]. So a Dart that restarted finds them again.

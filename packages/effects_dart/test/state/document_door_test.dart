@@ -238,9 +238,14 @@ void main() {
       if (EngineMethods.reportingProgress.contains(method)) {
         test('`$method`, marked as $marked, through a job', () async {
           // A job's start answers once it is under way; its end is the document's to follow.
-          await h.document.engine.job(method);
+          await h.document.engine.job(
+            method,
+            const <String, Object?>{},
+            systemHeld: true,
+          );
           await settle();
           expect(h.transport.life.jobs.single.method, method);
+          expect(h.transport.life.jobs.single.startedHeld, isTrue);
           expect(
             h.transport.lines,
             methodChanges(method) ? <String>[eagerLine] : isEmpty,

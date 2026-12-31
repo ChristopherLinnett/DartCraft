@@ -33,4 +33,21 @@ abstract interface class EngineJob {
   ///
   /// Throws a `CraftException` when the engine could not be told.
   Future<void> cancel();
+
+  /// Says that a task of the system holds the app for the job from here on, until
+  /// [systemHeldNoLonger]: what lets an export of minutes go on once an iOS app has left the
+  /// foreground, under a continued processing task the app asked iOS 26 or later for. A job started
+  /// under such a task is started with `systemHeld: true` instead.
+  ///
+  /// The docs of `CraftJob.systemHeld` say what the word changes, what stays the app's to do, and
+  /// where it changes nothing, Android and a job that has ended among it.
+  ///
+  /// Throws a `CraftException` when the engine could not be told.
+  Future<void> systemHeld();
+
+  /// Takes back the word that a task of the system holds the app for the job. An app whose task the
+  /// system takes back calls [cancel] first, and this once that has answered.
+  ///
+  /// Throws a `CraftException` when the engine could not be told.
+  Future<void> systemHeldNoLonger();
 }

@@ -298,6 +298,7 @@ void main() {
       final EngineJob job = await transport.startJob(
         'export',
         <String, Object?>{'out': 'a.mp4'},
+        systemHeld: true,
       );
       expect(job.method, 'export');
       final Future<List<Progress>> heard = job.progress.toList();
@@ -307,7 +308,31 @@ void main() {
       expect(await job.result, <String, Object?>{'file': 'a.mp4'});
       expect(await heard, <Progress>[half]);
       expect(host.jobs, <JobCall>[
-        (handle: 7, id: job.id, method: 'export', params: '{"out":"a.mp4"}'),
+        (
+          handle: 7,
+          id: job.id,
+          method: 'export',
+          params: '{"out":"a.mp4"}',
+          systemHeld: true,
+        ),
+      ]);
+    });
+
+    test('takes the words of the system\'s hold by its own id', () async {
+      host
+        ..onJob((_) => Completer<String>().future)
+        ..onSystemHeld((_) {});
+      final CoreTransport transport = await CoreTransport.start();
+      final EngineJob job = await transport.startJob(
+        'export',
+        <String, Object?>{},
+      );
+      expect(host.jobs.single.systemHeld, isFalse);
+      await job.systemHeld();
+      await job.systemHeldNoLonger();
+      expect(host.systemHeldWords, <SystemHeldCall>[
+        (id: job.id, held: true),
+        (id: job.id, held: false),
       ]);
     });
 

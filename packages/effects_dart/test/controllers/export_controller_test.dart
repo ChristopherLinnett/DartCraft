@@ -30,11 +30,13 @@ final class Rig {
   Future<ExportStatus> start({
     String output = 'out.mp4',
     Map<String, Object?> extra = const <String, Object?>{},
+    bool systemHeld = false,
   }) => controller.start(
     comp: const ItemReference.number(1),
     output: output,
     format: RenderQueueAddFormat.h264,
     extra: extra,
+    systemHeld: systemHeld,
   );
 
   /// Holds the answer to every start from now on until what it answers is completed.
@@ -315,6 +317,74 @@ void main() {
     await rig.controller.cancel();
     expect(rig.job.cancels, 0);
     expect(rig.seen, hasLength(shown));
+  });
+
+  test('an export is started held by a task of the system where it is said to '
+      'be', () async {
+    for (final bool held in <bool>[true, false]) {
+      final Future<ExportStatus> ended = rig.start(systemHeld: held);
+      await settle();
+      expect(rig.job.startedHeld, held);
+      rig.job.finish(<String, Object?>{});
+      await ended;
+    }
+  });
+
+  test('the job taken as an export starts is that export\'s for good: what is '
+      'said of it once the next one runs is told to the first alone', () async {
+    final Completer<void> starts = rig.holdStarts();
+    final Future<ExportStatus> ended = rig.start(systemHeld: true);
+    final Future<EngineJob> taken = rig.controller.job!;
+    starts.complete();
+    final EngineJob job = await taken;
+    final StandInJob first = rig.job;
+    final Completer<void> answer = Completer<void>();
+    first.cancelAnswersWhen = answer.future;
+    final Future<void> said = job.cancel().then(
+      (_) => job.systemHeldNoLonger(),
+    );
+    expect((await ended).stage, ExportStage.cancelled);
+
+    final Future<ExportStatus> next = rig.start(systemHeld: true);
+    await settle();
+    final StandInJob second = rig.job;
+    expect(second, isNot(same(first)));
+    // Nothing of the first is told while its cancel waits: the word comes with
+    // the answer, which is what keeps it behind the second's start.
+    expect(first.heldWords, isEmpty);
+    answer.complete();
+    await said;
+    expect(first.heldWords, <bool>[false]);
+    expect(second.heldWords, isEmpty);
+    second.finish(<String, Object?>{});
+    await next;
+  });
+
+  test('there is a job while an export starts or runs and at no other time, '
+      'and one the engine refused fails as the start did', () async {
+    expect(rig.controller.job, isNull);
+    final Future<ExportStatus> ended = rig.start();
+    expect(rig.controller.job, isNotNull);
+    await settle();
+    expect((await rig.controller.job!).id, rig.job.id);
+    rig.job.finish(<String, Object?>{});
+    await ended;
+    expect(rig.controller.job, isNull);
+
+    final Future<ExportStatus> refused = rig.start(
+      extra: <String, Object?>{'bad': Object()},
+    );
+    final Object? failure = await rig.controller.job!.then<Object?>(
+      (_) => null,
+      onError: (Object failure) => failure,
+    );
+    expect(failure, isNotNull);
+    expect((await refused).failure, failure);
+
+    unawaited(rig.start());
+    await settle();
+    rig.controller.dispose();
+    expect(rig.controller.job, isNull);
   });
 
   test('a second start while one starts or runs is refused by name, and '

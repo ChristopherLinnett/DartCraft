@@ -85,7 +85,14 @@ Future<void> leaveJob(int handle) async {
   final session = BlockSession.begin(await api.beginSession());
   final job = await api.reserveJob();
   _checkLeft(
-    await api.runJob(session.number, handle, job, 'big', _leftReplyParams()),
+    await api.runJob(
+      session.number,
+      handle,
+      job,
+      'big',
+      _leftReplyParams(),
+      false,
+    ),
   );
 }
 

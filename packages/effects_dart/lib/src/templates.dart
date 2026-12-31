@@ -105,7 +105,8 @@ extension TemplateCalls on TemplatesCommands {
   /// output: an app that wants to keep a file renders to a new name. The engine renders one
   /// export at a time, as `export` does: of a render and another job started together it takes
   /// either first. An engine of a document's holds the render in the document's `jobs` slice,
-  /// from now to its end, as an export is held.
+  /// from now to its end, as an export is held. A render that is to outlive an iOS app's foreground
+  /// is started with [systemHeld] `true` under the app's task, as an export is.
   ///
   /// Throws an [InvalidParamsException] that names where [values] or [output] holds something
   /// that is not JSON, before anything is started. What the engine refuses the render with is the
@@ -114,6 +115,7 @@ extension TemplateCalls on TemplatesCommands {
     String template, {
     required Map<String, Object?> output,
     Map<String, Object?> values = const <String, Object?>{},
+    bool systemHeld = false,
   }) async {
     return engine.job(EngineMethods.templateRender, <String, Object?>{
       ..._fields(
@@ -123,7 +125,7 @@ extension TemplateCalls on TemplatesCommands {
         valuesKey: TemplateRenderMethodKeys.values,
       ),
       TemplateRenderMethodKeys.output: output,
-    });
+    }, systemHeld: systemHeld);
   }
 }
 

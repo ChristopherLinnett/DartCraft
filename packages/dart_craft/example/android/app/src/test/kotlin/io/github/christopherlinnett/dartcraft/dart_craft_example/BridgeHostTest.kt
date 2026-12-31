@@ -309,6 +309,7 @@ class BridgeHostTest : HostTesting() {
             watched("listJobs") { host.listJobs() }
             watched("awaitJob") { host.awaitJob(SESSION, job) }
             watched("cancelJob") { host.cancelJob(job) }
+            watched("sayJobSystemHeld") { host.sayJobSystemHeld(job, true) }
             watched("forgetJob") { host.forgetJob(job) }
             watched("frame") { host.frame(SESSION, handle, json("""{"width":2,"height":2}"""), FrameFormatMessage.BGRA8PREMULTIPLIED) }
             // A preview draws from an engine of its own, so that the calls above are counted exactly.

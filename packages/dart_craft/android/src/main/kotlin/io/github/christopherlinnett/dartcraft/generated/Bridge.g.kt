@@ -1841,14 +1841,21 @@ interface CraftBridgeApi {
   /**
    * Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
    * the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
-   * the job events meanwhile.
+   * the job events meanwhile. [systemHeld] says that a task of the system holds the app for the job already, as
+   * [sayJobSystemHeld] says it of one that runs.
    */
-  suspend fun runJob(session: Long, handle: Long, job: Long, method: String, params: ByteArray): ReplyMessage
+  suspend fun runJob(session: Long, handle: Long, job: Long, method: String, params: ByteArray, systemHeld: Boolean): ReplyMessage
   /**
    * Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
    * cancelled, or with what its engine failed it with. A job that has ended is left alone.
    */
   suspend fun cancelJob(job: Long)
+  /**
+   * Tells the engine of the job [job] that a task of the system holds the app for it from here on, or, where [held]
+   * is `false`, that none does any longer. A word that overtakes the job's own [runJob] is told once the job runs,
+   * and one for a job that has ended is told to nobody.
+   */
+  suspend fun sayJobSystemHeld(job: Long, held: Boolean)
   /**
    * The jobs this Flutter engine started that are held: those still running, and those that ended and whose
    * answer Dart has not said it heard with [forgetJob]. So a Dart that restarted finds them again.
@@ -2127,9 +2134,10 @@ interface CraftBridgeApi {
             val jobArg = args[2] as Long
             val methodArg = args[3] as String
             val paramsArg = args[4] as ByteArray
+            val systemHeldArg = args[5] as Boolean
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.runJob(sessionArg, handleArg, jobArg, methodArg, paramsArg))
+                listOf(api.runJob(sessionArg, handleArg, jobArg, methodArg, paramsArg, systemHeldArg))
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)
               }
@@ -2149,6 +2157,27 @@ interface CraftBridgeApi {
             CoroutineScope(Dispatchers.Unconfined).launch {
               val wrapped: List<Any?> = try {
                 api.cancelJob(jobArg)
+                listOf(null)
+              } catch (exception: Throwable) {
+                BridgePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.dart_craft.CraftBridgeApi.sayJobSystemHeld$separatedMessageChannelSuffix", codec, taskQueue)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val jobArg = args[0] as Long
+            val heldArg = args[1] as Boolean
+            CoroutineScope(Dispatchers.Unconfined).launch {
+              val wrapped: List<Any?> = try {
+                api.sayJobSystemHeld(jobArg, heldArg)
                 listOf(null)
               } catch (exception: Throwable) {
                 BridgePigeonUtils.wrapError(exception)

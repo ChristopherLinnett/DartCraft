@@ -13,8 +13,9 @@ import os
 final class HostJobs: Sendable {
     private enum Held: Sendable {
         /// `cancelled` says whether a cancel came before the job began: refusing that reservation is the bridge's own.
-        case reserved(cancelled: Bool)
-        case running(handle: Int64, method: String, work: Task<String, any Error>)
+        /// `said` is what was said of the system's hold on the job by then, each a word that one holds it or does not.
+        case reserved(cancelled: Bool, said: [Bool])
+        case running(handle: Int64, method: String, work: Task<String, any Error>, hold: SystemHold)
         /// Held only for its answer, which is what `work` ended with.
         case ended(handle: Int64, method: String, work: Task<String, any Error>)
     }
@@ -43,14 +44,15 @@ final class HostJobs: Sendable {
             next += 1
             return next
         }
-        jobs.withLock { $0[job] = .reserved(cancelled: false) }
+        jobs.withLock { $0[job] = .reserved(cancelled: false, said: []) }
         return job
     }
 
-    /// Runs `method` on the engine under `handle` as the job `job`, and answers what the job ends with.
-    func run(handle: Int64, job: Int64, method: String, params: String) async throws -> String {
+    /// Runs `method` on the engine under `handle` as the job `job`, held by a task of the system from its start where
+    /// `systemHeld` says so, and answers what the job ends with.
+    func run(handle: Int64, job: Int64, method: String, params: String, systemHeld: Bool) async throws -> String {
         let work = try jobs.withLock { held -> Task<String, any Error> in
-            guard case .reserved(let cancelled) = held[job] else {
+            guard case .reserved(let cancelled, let said) = held[job] else {
                 throw PigeonError(code: "unknown-job", message: "no job is reserved under id \(job)", details: nil)
             }
             // The reservation is used up whatever comes next: an id is one job's, once.
@@ -58,11 +60,12 @@ final class HostJobs: Sendable {
             if cancelled { throw cancelledByTheBridge() }
             let engine = try engineOf(handle)
             events.follow(job)
+            let hold = SystemHold(fromTheStart: systemHeld, waiting: said)
             let work = Task {
                 let answered: Result<String, any Error>
                 do {
                     answered = .success(
-                        try await engine.job(method, params: params) { done, total, secondsLeft in
+                        try await engine.job(method, params: params, hold: hold) { done, total, secondsLeft in
                             self.events.post(
                                 JobEventMessage(
                                     job: job, done: Int64(truncatingIfNeeded: done),
@@ -74,7 +77,7 @@ final class HostJobs: Sendable {
                 }
                 return try self.end(job, answered).get()
             }
-            held[job] = .running(handle: handle, method: method, work: work)
+            held[job] = .running(handle: handle, method: method, work: work, hold: hold)
             return work
         }
         return try await work.value
@@ -95,7 +98,7 @@ final class HostJobs: Sendable {
     /// unheard: nothing asks for a job through an engine that is gone.
     private func end(_ job: Int64, _ answered: Result<String, any Error>) -> Result<String, any Error> {
         jobs.withLock { held in
-            guard case .running(let handle, let method, let work) = held[job] else { return }
+            guard case .running(let handle, let method, let work, _) = held[job] else { return }
             if (try? engineOf(handle)) != nil {
                 held[job] = .ended(handle: handle, method: method, work: work)
                 for old in Self.unheard(held).dropLast(Self.keptAnswers) { held[old] = nil }
@@ -120,13 +123,29 @@ final class HostJobs: Sendable {
         jobs.withLock { held in
             switch held[job] {
             // A job that has not begun is refused by the bridge itself when it begins: no engine has heard of it.
-            case .reserved: held[job] = .reserved(cancelled: true)
+            case .reserved(_, let said): held[job] = .reserved(cancelled: true, said: said)
             // The cancel goes to the engine's call, which answers it; too late for a job that has ended, whose
             // answer was settled when it did.
-            case .running(_, _, let work): work.cancel()
+            case .running(_, _, let work, _): work.cancel()
             case .ended, nil: break
             }
         }
+    }
+
+    /// Says of `job` that a task of the system holds the app for it from here on, or that none does any longer, to the
+    /// call of the engine that runs it. A job that has not begun keeps the word for when it does, and one that has
+    /// ended, or was never reserved, has nobody to tell.
+    func say(systemHeld: Bool, of job: Int64) async {
+        let hold = jobs.withLock { held -> SystemHold? in
+            switch held[job] {
+            case .reserved(let cancelled, let said):
+                held[job] = .reserved(cancelled: cancelled, said: said + [systemHeld])
+                return nil
+            case .running(_, _, _, let hold): return hold
+            case .ended, nil: return nil
+            }
+        }
+        await hold?.say(held: systemHeld)
     }
 
     /// The jobs held, in the order they were reserved: those running, and those that ended unheard.
@@ -134,7 +153,7 @@ final class HostJobs: Sendable {
         jobs.withLock { held in
             held.keys.sorted().compactMap { job in
                 switch held[job] {
-                case .running(let handle, let method, _), .ended(let handle, let method, _):
+                case .running(let handle, let method, _, _), .ended(let handle, let method, _):
                     return HeldJobMessage(job: job, handle: handle, method: method)
                 case .reserved, nil: return nil
                 }
@@ -146,7 +165,7 @@ final class HostJobs: Sendable {
     func join(_ job: Int64) async throws -> String {
         let work = jobs.withLock { held -> Task<String, any Error>? in
             switch held[job] {
-            case .running(_, _, let work), .ended(_, _, let work): return work
+            case .running(_, _, let work, _), .ended(_, _, let work): return work
             case .reserved, nil: return nil
             }
         }

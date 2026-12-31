@@ -407,6 +407,7 @@ final class E implements EngineTransport {}
         life,
         'export',
         <String, Object?>{},
+        systemHeld: false,
       );
       await expectLater(refused.result, throwsA(same(shutDownAlready)));
     });
@@ -452,17 +453,36 @@ final class E implements EngineTransport {}
         life,
         'export',
         <String, Object?>{'a': 1},
+        systemHeld: false,
       );
       final EngineJob second = await answerStartJob(
         life,
         'export',
         <String, Object?>{},
+        systemHeld: false,
       );
       expect(life.jobs, <EngineJob>[first, second]);
       expect(<int>[first.id, second.id], <int>[1, 2]);
       expect(first.method, 'export');
       expect(life.jobs.first.params, <String, Object?>{'a': 1});
       expect(life.jobs.first.hasEnded, isFalse);
+    });
+
+    test('it keeps whether it was started held by a task of the system, and '
+        'each later word of the hold', () async {
+      final EngineLife life = EngineLife();
+      for (final bool systemHeld in <bool>[true, false]) {
+        final EngineJob job = await answerStartJob(
+          life,
+          'export',
+          <String, Object?>{},
+          systemHeld: systemHeld,
+        );
+        expect(life.jobs.last.startedHeld, systemHeld);
+        await job.systemHeldNoLonger();
+        await job.systemHeld();
+        expect(life.jobs.last.heldWords, <bool>[false, true]);
+      }
     });
 
     test('its progress is heard until its answer, which closes the stream '
@@ -530,6 +550,7 @@ final class E implements EngineTransport {}
         life,
         'export',
         <String, Object?>{},
+        systemHeld: false,
       );
       await pumpEventQueue();
       expect(life.jobs, isEmpty);
@@ -554,6 +575,7 @@ final class E implements EngineTransport {}
         life,
         'export',
         <String, Object?>{},
+        systemHeld: false,
         failure: failure,
       );
       await expectLater(failed.result, throwsA(same(failure)));
@@ -562,6 +584,7 @@ final class E implements EngineTransport {}
         life,
         'export',
         <String, Object?>{},
+        systemHeld: false,
       );
       await expectLater(refused.result, throwsA(same(shutDownAlready)));
     });
