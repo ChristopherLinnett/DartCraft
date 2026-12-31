@@ -354,13 +354,41 @@ void main() {
         'ends with the text of the script', () async {
       final engine = await started();
       host.onJob((job) => '{"job":${job.id}}');
-      final first = await engine.startJob('export', {'out': 'a.mp4'});
+      final first = await engine.startJob('export', {
+        'out': 'a.mp4',
+      }, systemHeld: true);
       final second = await engine.startJob('render', {});
       expect(await first.result, {'job': 1});
       expect(await second.result, {'job': 2});
       expect(host.jobs, [
-        (handle: 7, id: 1, method: 'export', params: '{"out":"a.mp4"}'),
-        (handle: 7, id: 2, method: 'render', params: '{}'),
+        (
+          handle: 7,
+          id: 1,
+          method: 'export',
+          params: '{"out":"a.mp4"}',
+          systemHeld: true,
+        ),
+        (handle: 7, id: 2, method: 'render', params: '{}', systemHeld: false),
+      ]);
+    });
+
+    test('is told each word of its hold, and answers as the script '
+        'says', () async {
+      host.onJob((_) => Completer<String>().future);
+      final job = await (await started()).startJob('export', {});
+      await expectLater(
+        job.systemHeld(),
+        throwsA(isA<InternalErrorException>()),
+      );
+      host.onSystemHeld((word) {
+        if (word.held) throw CancelledException(message: 'job ${word.id}');
+      });
+      await job.systemHeldNoLonger();
+      await expectLater(job.systemHeld(), throwsA(isA<CancelledException>()));
+      expect(host.systemHeldWords, [
+        (id: 1, held: true),
+        (id: 1, held: false),
+        (id: 1, held: true),
       ]);
     });
 
@@ -1587,6 +1615,7 @@ void main() {
         'SetMockMessageHandler',
         'StandInHost',
         'StartCall',
+        'SystemHeldCall',
       });
       final host =
           testing.exportNamespace.definedNames2['StandInHost']! as ClassElement;
@@ -1609,6 +1638,7 @@ void main() {
           'onShutDown',
           'onJob',
           'onCancel',
+          'onSystemHeld',
           'onJobs',
           'onHeldJob',
           'onFrame',
@@ -1628,6 +1658,7 @@ void main() {
           'jobs',
           'frames',
           'cancels',
+          'systemHeldWords',
           'recoveries',
           'shutDowns',
           'previewCreates',

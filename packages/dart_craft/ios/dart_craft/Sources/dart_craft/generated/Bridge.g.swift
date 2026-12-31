@@ -1681,11 +1681,16 @@ protocol CraftBridgeApi {
   func reserveJob() async throws -> Int64
   /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
   /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
-  /// the job events meanwhile.
-  func runJob(session: Int64, handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData) async throws -> ReplyMessage
+  /// the job events meanwhile. [systemHeld] says that a task of the system holds the app for the job already, as
+  /// [sayJobSystemHeld] says it of one that runs.
+  func runJob(session: Int64, handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData, systemHeld: Bool) async throws -> ReplyMessage
   /// Asks the engine to stop the job [job]. A job the cancel reaches while it runs ends without an answer: as
   /// cancelled, or with what its engine failed it with. A job that has ended is left alone.
   func cancelJob(job: Int64) async throws
+  /// Tells the engine of the job [job] that a task of the system holds the app for it from here on, or, where [held]
+  /// is `false`, that none does any longer. A word that overtakes the job's own [runJob] is told once the job runs,
+  /// and one for a job that has ended is told to nobody.
+  func sayJobSystemHeld(job: Int64, held: Bool) async throws
   /// The jobs this Flutter engine started that are held: those still running, and those that ended and whose
   /// answer Dart has not said it heard with [forgetJob]. So a Dart that restarted finds them again.
   func listJobs() async throws -> [HeldJobMessage]
@@ -1951,7 +1956,8 @@ class CraftBridgeApiSetup {
     }
     /// Runs [method] on the engine under [handle] as the job [job], an id [reserveJob] answered, and answers what
     /// the engine answers it with when it ends; [params] and the answer are UTF-8 JSON. Its progress is told through
-    /// the job events meanwhile.
+    /// the job events meanwhile. [systemHeld] says that a task of the system holds the app for the job already, as
+    /// [sayJobSystemHeld] says it of one that runs.
     let runJobChannel = taskQueue == nil
       ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.runJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
       : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.runJob\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
@@ -1963,9 +1969,10 @@ class CraftBridgeApiSetup {
         let jobArg = args[2] as! Int64
         let methodArg = args[3] as! String
         let paramsArg = args[4] as! FlutterStandardTypedData
+        let systemHeldArg = args[5] as! Bool
         Task {
           do {
-            let result = try await api.runJob(session: sessionArg, handle: handleArg, job: jobArg, method: methodArg, params: paramsArg)
+            let result = try await api.runJob(session: sessionArg, handle: handleArg, job: jobArg, method: methodArg, params: paramsArg, systemHeld: systemHeldArg)
             reply(wrapResult(result))
           } catch {
             reply(wrapError(error))
@@ -1995,6 +2002,29 @@ class CraftBridgeApiSetup {
       }
     } else {
       cancelJobChannel.setMessageHandler(nil)
+    }
+    /// Tells the engine of the job [job] that a task of the system holds the app for it from here on, or, where [held]
+    /// is `false`, that none does any longer. A word that overtakes the job's own [runJob] is told once the job runs,
+    /// and one for a job that has ended is told to nobody.
+    let sayJobSystemHeldChannel = taskQueue == nil
+      ? FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.sayJobSystemHeld\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+      : FlutterBasicMessageChannel(name: "dev.flutter.pigeon.dart_craft.CraftBridgeApi.sayJobSystemHeld\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec, taskQueue: taskQueue)
+    if let api = api {
+      sayJobSystemHeldChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let jobArg = args[0] as! Int64
+        let heldArg = args[1] as! Bool
+        Task {
+          do {
+            try await api.sayJobSystemHeld(job: jobArg, held: heldArg)
+            reply(wrapResult(nil))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      sayJobSystemHeldChannel.setMessageHandler(nil)
     }
     /// The jobs this Flutter engine started that are held: those still running, and those that ended and whose
     /// answer Dart has not said it heard with [forgetJob]. So a Dart that restarted finds them again.

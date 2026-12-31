@@ -19,6 +19,13 @@
 // engine again, finds the engine's journal has removed the folder they were rendered in, and taps
 // the offer to export again that is then on its screen (`InterruptedExportOffer`). Nothing the
 // library does is asked to compensate for any of it.
+//
+// On an iPhone the system gives the task that no simulator gives, and no program drives it: the app is
+// built for release with `--dart-define=background_export_flavor=<flavor>`, installed, started and
+// covered by another app by hand. `finish` with `background_export_seconds` of a minute or so runs on in
+// the background for minutes, far past the engine's own seconds, and says for how long the app had been
+// away as it ended. `taken-back` tells the system nothing of the export's progress, so the system takes
+// its task back within a minute, and the export has to end cancelled, with none of its files left.
 
 // The lines are this program's output.
 // ignore_for_file: avoid_print
@@ -98,6 +105,10 @@ List<String> renderedFrames() => <String>[
 class _Foreground with WidgetsBindingObserver {
   AppLifecycleState? state = WidgetsBinding.instance.lifecycleState;
   final Completer<void> _left = Completer<void>();
+  final Stopwatch _gone = Stopwatch();
+
+  /// For how long the app has been in the background, since it last went there.
+  Duration get awayFor => _gone.elapsed;
 
   /// Whether the app was in the background at the last time it was told. An app that another window
   /// covers, as the question for a permission does, is not away: it is only inactive.
@@ -110,7 +121,14 @@ class _Foreground with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState next) {
     state = next;
-    if (away && !_left.isCompleted) {
+    if (!away) {
+      _gone
+        ..stop()
+        ..reset();
+      return;
+    }
+    _gone.start();
+    if (!_left.isCompleted) {
       _left.complete();
     }
   }
@@ -195,31 +213,38 @@ Future<void> start() async {
     say(endedEarly);
     await Future<void>.delayed(beforeExport);
   }
-  final BackgroundExport export = await BackgroundExport.start(() async {
+  final Completer<EngineJob> begun = Completer<EngineJob>();
+  final BackgroundExport export = await BackgroundExport.start((
+    bool systemHeld,
+  ) async {
     if (flavor == finishFlavor) {
       say(serviceUp);
       await Future<void>.delayed(beforeExport);
     }
-    return document.engine.export(
+    final EngineJob job = await document.engine.export(
       comp: comp,
       output: '${outputFolder().path}/$outputBase.png',
       format: RenderQueueAddFormat.png,
+      systemHeld: systemHeld,
     );
+    begun.complete(job);
+    return flavor == takenBackFlavor ? _Unreported(job) : job;
   });
+  final EngineJob job = await begun.future;
   // An export that ends with no frame rendered closes its reports, and how it ended is weighed below.
   // The first report that counts a frame rendered is what this waits for: it says the render had
   // begun, and nothing of where the end asked below — by the driver, or by this Dart — lands
   // against the export's own answer. A composition of [exportSeconds] blurred seconds outlasts
   // whatever the driver does between this line and the end it asks, and the proof below weighs
   // either ending the same way the contract gives it.
-  await export.job.progress
+  await job.progress
       .firstWhere(
         (Progress report) => report.done > 0,
         orElse: () => const Progress(done: 0, total: 0),
       )
       .timeout(exportPatience);
   say(
-    '$underWay ${export.job.id} frames ${framesOf(exportSeconds)} '
+    '$underWay ${job.id} frames ${framesOf(exportSeconds)} '
     '$systemTask${export.noSystemTask ?? systemTaskHeld}',
   );
   if (flavor == closedFlavor || flavor == killFlavor) {
@@ -238,6 +263,7 @@ Future<void> start() async {
     failure = refusal;
   }
   final bool away = foreground.away;
+  final int awaySeconds = foreground.awayFor.inSeconds;
   final List<String> files = namesIn(outputFolder());
   WidgetsBinding.instance.removeObserver(foreground);
   // The output's folder holds the whole sequence of an export that finished and nothing of one that
@@ -247,15 +273,52 @@ Future<void> start() async {
   final bool whole =
       files.length == framesOf(exportSeconds) &&
       files.every((String name) => name.startsWith(outputBase));
+  final bool cancelled = failure is CancelledException && files.isEmpty;
   final bool held = flavor == finishFlavor
       ? finished && away && whole
-      : (finished && whole) || (failure is CancelledException && files.isEmpty);
+      : flavor == takenBackFlavor
+      ? cancelled && away
+      : (finished && whole) || cancelled;
   say(
-    '$proofWord RESULT ${failure ?? 'finished'}, app away at its end: $away, '
+    '$proofWord RESULT ${failure ?? 'finished'}, app away at its end: $away, for $awaySeconds s, '
     'files left: ${files.length}',
   );
   say(held ? proofHeld(flavor) : '$proofFailed $flavor did not hold');
   await document.dispose();
+}
+
+/// [_job] as it is, but for its progress, which it never tells: the export of an app that lets its system's task stand
+/// still.
+final class _Unreported implements EngineJob {
+  _Unreported(this._job);
+
+  final EngineJob _job;
+
+  @override
+  int get id => _job.id;
+
+  @override
+  String get method => _job.method;
+
+  @override
+  Stream<Progress> get progress => const Stream<Progress>.empty();
+
+  @override
+  Future<Object?> get result => _job.result;
+
+  @override
+  Future<void> cancel() => _job.cancel();
+
+  @override
+  Future<void> systemHeld() => _job.systemHeld();
+
+  @override
+  Future<void> systemHeldNoLonger() {
+    say(
+      '$proofWord TAKEN-BACK the export was cancelled, and is told that the hold is gone',
+    );
+    return _job.systemHeldNoLonger();
+  }
 }
 
 /// Says that the Dart before this one left [document]'s engine and its export running.
@@ -400,10 +463,11 @@ const int againSeconds = 2;
 /// Exports [comp] under the service once more, and answers whether every frame was written.
 Future<bool> exportAgain(EffectsDocument document, ItemReference comp) async {
   final BackgroundExport export = await BackgroundExport.start(
-    () => document.engine.export(
+    (bool systemHeld) => document.engine.export(
       comp: comp,
       output: '${outputFolder().path}/$againBase.png',
       format: RenderQueueAddFormat.png,
+      systemHeld: systemHeld,
     ),
   );
   await export.result;

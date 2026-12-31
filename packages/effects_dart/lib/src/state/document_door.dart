@@ -145,9 +145,17 @@ final class DocumentDoor implements EngineTransport, PreviewingTransport {
   // the moment it is under way: its progress is the one thing the engine pushes. The document is told
   // of the job before the call is answered, so no round of that call is read without it.
   @override
-  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
+  Future<EngineJob> startJob(
+    String method,
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  }) =>
       _made(changes: !EngineMethods.changingNothing.contains(method), () async {
-        final EngineJob job = await _transport.startJob(method, params);
+        final EngineJob job = await _transport.startJob(
+          method,
+          params,
+          systemHeld: systemHeld,
+        );
         _onJob(job);
         return job;
       });

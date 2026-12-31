@@ -23,4 +23,5 @@ export 'src/testing/stand_in_host.dart'
         RequestCall,
         SetMockMessageHandler,
         StandInHost,
-        StartCall;
+        StartCall,
+        SystemHeldCall;

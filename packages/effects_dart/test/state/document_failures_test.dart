@@ -35,8 +35,11 @@ final class BrokenTransport implements EngineTransport {
   }) => answerMcpJson(mcp, message, thenParse: thenParse);
 
   @override
-  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
-      answerStartJob(_life, method, params);
+  Future<EngineJob> startJob(
+    String method,
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  }) => answerStartJob(_life, method, params, systemHeld: systemHeld);
 
   @override
   Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>

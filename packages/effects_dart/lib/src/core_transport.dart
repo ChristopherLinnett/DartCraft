@@ -85,8 +85,10 @@ final class CoreTransport
   @override
   Future<EngineJob> startJob(
     String method,
-    Map<String, Object?> params,
-  ) async => _CoreJob(await _engine.startJob(method, params));
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  }) async =>
+      _CoreJob(await _engine.startJob(method, params, systemHeld: systemHeld));
 
   @override
   Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>
@@ -130,4 +132,10 @@ final class _CoreJob implements EngineJob {
 
   @override
   Future<void> cancel() => _job.cancel();
+
+  @override
+  Future<void> systemHeld() => _job.systemHeld();
+
+  @override
+  Future<void> systemHeldNoLonger() => _job.systemHeldNoLonger();
 }

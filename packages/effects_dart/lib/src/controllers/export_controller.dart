@@ -18,7 +18,7 @@ import 'document_controller.dart';
 import 'export_values.dart';
 
 /// What an export screen does: start an export of a composition in a format, show how far it has
-/// got, stop it, and say how it ended.
+/// got, stop it, say whether a task of the system holds the app for it, and say how it ended.
 ///
 /// ```dart
 /// final ExportController exporter = ExportController(document);
@@ -63,7 +63,8 @@ final class ExportController extends DocumentController {
   /// Starts an export of [comp], the active composition when left out, to the file [output] as
   /// [format], and answers its end: the status once it is [ExportStage.done],
   /// [ExportStage.failed] or [ExportStage.cancelled]. [status] shows it on the way. [extra] is
-  /// the request's other keys, as `EffectsEngine.export` takes them.
+  /// the request's other keys, as `EffectsEngine.export` takes them, and [systemHeld] says that the
+  /// app already runs under a task of the system that holds it for the export, as it does there.
   ///
   /// An export the engine refuses, one asked of an engine that has ended, and one whose request
   /// holds something that is not JSON, which is refused before anything is started, end as
@@ -79,6 +80,7 @@ final class ExportController extends DocumentController {
     required String output,
     RenderQueueAddFormat? format,
     Map<String, Object?> extra = const <String, Object?>{},
+    bool systemHeld = false,
   }) async {
     if (isDisposed) {
       throw argumentRefusal('ExportController.start was called after dispose');
@@ -91,7 +93,13 @@ final class ExportController extends DocumentController {
     }
     // The run holds its job before anyone is told of it, since a listener may cancel it at once.
     final _Run run = _Run(
-      engine.export(comp: comp, output: output, format: format, extra: extra),
+      engine.export(
+        comp: comp,
+        output: output,
+        format: format,
+        extra: extra,
+        systemHeld: systemHeld,
+      ),
     );
     _run = run;
     unawaited(_follow(run));
@@ -108,7 +116,27 @@ final class ExportController extends DocumentController {
   ///
   /// Throws a `CraftException` when the engine could not be told. A start the engine refused is
   /// told by [start]'s answer: this answers quietly then.
-  Future<void> cancel() async {
+  Future<void> cancel() => _tell((EngineJob job) => job.cancel());
+
+  /// Says that a task of the system holds the app for the export from here on, as
+  /// [EngineJob.systemHeld] says it of a job. For an export still starting it waits for the
+  /// engine's job, and it does nothing where [cancel] does nothing.
+  ///
+  /// Throws a `CraftException` when the engine could not be told.
+  Future<void> systemHeld() => _tell((EngineJob job) => job.systemHeld());
+
+  /// Takes back the word that a task of the system holds the app for the export, as
+  /// [EngineJob.systemHeldNoLonger] does of a job: an app whose task the system takes back calls
+  /// [cancel] first, and this once that has answered. It waits and does nothing as [systemHeld]
+  /// does.
+  ///
+  /// Throws a `CraftException` when the engine could not be told.
+  Future<void> systemHeldNoLonger() =>
+      _tell((EngineJob job) => job.systemHeldNoLonger());
+
+  /// Tells the job of the export being followed [word], once the engine has answered the job:
+  /// nothing where there is no such export or its start was refused.
+  Future<void> _tell(Future<void> Function(EngineJob job) word) async {
     final _Run? run = _run;
     if (run == null) {
       return;
@@ -117,7 +145,9 @@ final class ExportController extends DocumentController {
       (EngineJob started) => started,
       onError: (Object _) => null,
     );
-    await job?.cancel();
+    if (job != null) {
+      await word(job);
+    }
   }
 
   /// Shows [run] from the engine's answer of its job to its end, unless the controller lets go of

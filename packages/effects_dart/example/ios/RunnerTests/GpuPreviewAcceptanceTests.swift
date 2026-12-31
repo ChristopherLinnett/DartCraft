@@ -19,19 +19,8 @@ import os
 /// Beside it, the same engine refuses a preview's frame because no surface is attached, and what the call and the lost
 /// preview's status carry names the reason the parent reads in that refusal.
 @Suite(.timeLimit(.minutes(2))) struct GpuPreviewAcceptanceTests {
-    /// The noun the plugin registers its engine's starter under, which Dart's `EffectsEngine.start` names.
-    private static let noun = "effects"
-
     @Test func aPreviewOfAnEngineWithItsGpuPreferredStartsOnTheGpuFeedAndItsTextureHoldsTheScene() async throws {
         let scene = try SceneFigures.read()
-        // The registration Dart's calls rely on is the app's own, which Flutter runs as it makes the app's Flutter
-        // engine, so the case waits for it, makes no Flutter engine of its own, and fails where the app registers
-        // nothing. On a device that takes a profile build (the package's `AGENTS.md`, §6).
-        for _ in 0..<300 where EngineRegistry.starter(for: Self.noun) == nil {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        try #require(
-            EngineRegistry.starter(for: Self.noun) != nil, "the app's own Flutter engine registered the plugin")
         let textures = KeptTextures()
         let plugin = DartCraftPlugin(textures: textures)
         let told = Told()
@@ -39,14 +28,14 @@ import os
             withArguments: nil, sink: PigeonEventSink<PreviewEventMessage>({ told.hear($0 as? PreviewEventMessage) }))
         let host = plugin.host
         let session = try await host.beginSession().session
-        let engine = try await host.startEngine(noun: Self.noun, options: StartMessage(folders: nil, gpu: .preferred))
+        let engine = try await host.startEffects(gpu: .preferred)
 
-        let made = try await exec(
-            "comp.new", ["width": scene.width, "height": scene.height], on: engine, of: host, session: session)
+        let made = try await host.exec(
+            "comp.new", ["width": scene.width, "height": scene.height], on: engine, session: session)
         let comp = try #require(made["comp"] as? Int, "the made composition: \(made)")
-        _ = try await exec(
+        try await host.exec(
             "layer.newSolid", ["color": scene.solid.color, "width": scene.solid.width, "height": scene.solid.height],
-            on: engine, of: host, session: session)
+            on: engine, session: session)
         let preview = try await host.createPreview(
             session: session, handle: engine,
             size: PreviewSizeMessage(width: Int64(scene.width), height: Int64(scene.height)))
@@ -99,7 +88,7 @@ import os
         let host = plugin.host
         let session = try await host.beginSession().session
         let engine = try await host.startEngine(noun: noun, options: StartMessage(folders: nil, gpu: .preferred))
-        _ = try await exec("comp.new", ["width": 64, "height": 64], on: engine, of: host, session: session)
+        try await host.exec("comp.new", ["width": 64, "height": 64], on: engine, session: session)
         let preview = try await host.createPreview(
             session: session, handle: engine, size: PreviewSizeMessage(width: 64, height: 64))
         let source = FlutterStandardTypedData(bytes: Data("{}".utf8))
@@ -113,18 +102,6 @@ import os
         #expect(told.statuses.last?.state == .lost && told.statuses.last?.failure?.reason == "noSurface")
         try await host.endPreview(preview: preview.preview)
         try await host.shutDown(handle: engine)
-    }
-
-    /// Runs the engine's command `command` with `params` through the engine's `exec`, as the Dart facade sends it, and
-    /// answers the reply's object.
-    private func exec(
-        _ command: String, _ params: [String: Any], on engine: Int64, of host: CraftBridgeHost, session: Int64
-    ) async throws -> [String: Any] {
-        let step = try JSONSerialization.data(withJSONObject: ["command": command, "params": params])
-        let reply = try await host.request(
-            session: session, handle: engine, method: "exec", params: FlutterStandardTypedData(bytes: step))
-        let bytes = try #require(reply.bytes?.data, "the reply to \(command) crossed in the message")
-        return try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any], "the reply to \(command)")
     }
 
     /// The pixel at `x`, `y` of a 32-bit BGRA `buffer`.

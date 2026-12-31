@@ -156,8 +156,11 @@ final class StandInEngine implements EngineTransport {
   // The start of a job, a frame, the engine's start report and its end are answered through the
   // one helpers every stand-in transport answers them through, which the package's tests hold.
   @override
-  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
-      answerStartJob(life, method, params);
+  Future<EngineJob> startJob(
+    String method,
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  }) => answerStartJob(life, method, params, systemHeld: systemHeld);
 
   @override
   Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>

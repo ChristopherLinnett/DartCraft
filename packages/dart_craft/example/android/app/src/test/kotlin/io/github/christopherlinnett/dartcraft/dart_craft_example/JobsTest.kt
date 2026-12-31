@@ -306,6 +306,28 @@ class JobsTest : HostTesting() {
         assertEquals("unknown-job", failure { host.runJob(SESSION, handle, 424_242, "count", json("{}")) }.code)
     }
 
+    @Test fun `a word that a task of the system holds a job is answered, and changes nothing`() {
+        val host = host(sender)
+        val handle = pigeon { host.startEngine(STAND_IN_NOUN, options) }
+        val job = pigeon { host.reserveJob() }
+
+        fun say() {
+            pigeon { host.sayJobSystemHeld(job, true) }
+            pigeon { host.sayJobSystemHeld(job, false) }
+        }
+        say()
+        val params = json("""{"beats":2,"latch":"systemheld"}""")
+        val call = onTheHostsDispatcher { host.runJob(SESSION, handle, job, "count", params, true) }
+        say()
+        assertEquals(listOf(job), pigeon { host.listJobs() }.map { it.job })
+        StandInEngine.latch("systemheld").open(3)
+        assertEquals("""{"counted":2}""", text(runBlocking { call.await() }))
+        say()
+        assertEquals("""{"counted":2}""", text(pigeon { host.awaitJob(SESSION, job) }))
+        pigeon { host.sayJobSystemHeld(424_242, true) }
+        assertEquals("unknown-job", failure { host.awaitJob(SESSION, 424_242) }.code)
+    }
+
     // ---- after a restart of Dart
 
     @Test fun `a running job is listed, and a call that joins it gets its answer too`() {

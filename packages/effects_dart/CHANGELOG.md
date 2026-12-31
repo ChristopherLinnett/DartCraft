@@ -7,6 +7,9 @@
 - An export counts what its frames take in memory, blurs, nested compositions and motion blur among it, where it took every frame of a size for a plain one, so the system no longer ends the app in the middle of an export of a heavy composition. It draws as many frames at once as fit. One whose heaviest frame does not fit is refused before anything is written, as a `CommandFailedException`, where it began and could take the app with it, and two engines' exports run side by side only where the device has the memory for all that both draw at once. The count comes before the first frame and takes seconds for an hour of heavy ones: the export reports 0 of 0 frames until then, and a cancel stops it.
 - `PlaybackController.play`'s docs say that an iOS preview's own first frame, where the GPU refuses it, is drawn by the `frame` feed and fails nothing.
 - The 0.23.0 of `dart_craft` says what changes for a preview whose engine's GPU cannot start.
+- An export, a template's render and a content fill can go on for minutes after an iOS app has left the foreground, where the engine cancelled each after the seconds the system grants an app. `EffectsEngine.export`, `templates.render`, `EffectsEngine.job` and `ExportController.start` take `systemHeld`, which says that a task of the system holds the app for the job, as a continued processing task of iOS 26 does, and `systemHeld()` and `systemHeldNoLonger()` of the `EngineJob` and of the `ExportController` say it of a running one. The app asks the system for the task: the README's "An export that outlives the foreground" has its steps. On Android the words change nothing.
+- `EffectsEngine.job` always takes the job's parameters, where they could be left out: a call without them passes `const {}`.
+- An `EngineTransport` or an `EngineJob` of an app's own, as a test's stand-in is, answers the new words too: `startJob` takes `systemHeld`, and a job has `systemHeld()` and `systemHeldNoLonger()`.
 
 ## 0.22.0
 

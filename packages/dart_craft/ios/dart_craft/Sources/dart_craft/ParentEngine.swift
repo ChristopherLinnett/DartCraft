@@ -2,31 +2,43 @@ import CoreVideo
 import CraftBridge
 import Foundation
 
-/// One job the parent started: the way to stop it, and its answer. A value of its own because no test can make the
-/// parent's `ExportJob`, whose initialiser is the parent's package's.
+/// One job the parent started: the way to stop it, its answer, and who hears of the system's hold on it. A value of its
+/// own because no test can make the parent's `ExportJob`, whose initialiser is the parent's package's.
 struct ParentJob: Sendable {
     /// Asks the parent's job to stop. Safe at any time, and from any thread.
     let cancel: @Sendable () -> Void
     /// The job's answer as the engine wrote it, or the parent's `CraftError` it failed with.
     let result: @Sendable () async throws -> String
+    /// Tells the parent's controller that a task of the system holds the app for the job from here on, or that none does
+    /// any longer.
+    let systemHeld: @MainActor @Sendable (_ held: Bool) -> Void
 
-    /// A job stopped by `cancel` and answering `result`.
-    init(cancel: @escaping @Sendable () -> Void, result: @escaping @Sendable () async throws -> String) {
+    /// A job stopped by `cancel`, answering `result` and told of the system's hold on it through `systemHeld`.
+    init(
+        cancel: @escaping @Sendable () -> Void, result: @escaping @Sendable () async throws -> String,
+        systemHeld: @escaping @MainActor @Sendable (_ held: Bool) -> Void
+    ) {
         self.cancel = cancel
         self.result = result
+        self.systemHeld = systemHeld
     }
 
-    /// The parent's own job.
-    init(_ job: ExportJob) {
-        self.init(cancel: { job.cancel() }, result: { try await job.resultJSON })
+    /// The parent's own job, whose engine's `background` is the controller that sees to it, where the door has it.
+    init(_ job: ExportJob, background: BackgroundController?) {
+        self.init(
+            cancel: { job.cancel() }, result: { try await job.resultJSON },
+            systemHeld: { held in
+                if held { background?.systemHeld(job) } else { background?.systemHeldNoLonger(job) }
+            })
     }
 }
 
 /// The parent's generic engine door: the six calls of a CraftBridge engine that carry any of its methods, and the two
 /// of its preview into a pixel buffer, each over the types of the parent's core module and over nothing of a Craft
 /// app's, and the four that carry JSON carry it as text, and the one that hands a listener the words of the engine's
-/// background tasks. A Craft plugin hands its engine's methods over here as they are, and `asBridgeEngine()` answers
-/// the engine the bridge calls.
+/// background tasks, and the one that starts a job a task of the system holds, with the controller that takes the later
+/// words of such a hold. A Craft plugin hands its engine's methods over here as they are, and `asBridgeEngine()`
+/// answers the engine the bridge calls.
 ///
 /// This is a value, not a protocol the plugin's engine conforms to: a conformance of a type of the parent's to a
 /// protocol of this package is a retroactive one, which the parent's own swift-format refuses.
@@ -67,6 +79,8 @@ public struct ParentEngineDoor: Sendable {
     let mcp: McpCall
     let frame: FrameCall
     let job: ParentJobCall
+    /// Starts a job a task of the system holds from its first moment, when the plugin handed over what such a job needs.
+    let jobHeld: ParentJobCall?
     let recovery: RecoveryCall
     let shutDown: ShutDownCall
     /// The engine's preview into a pixel buffer, when the plugin handed over both of its calls.
@@ -79,27 +93,41 @@ public struct ParentEngineDoor: Sendable {
     /// and moves it to frames (`GpuFeed`); one started on the CPU, or whose door lacks either, draws the engine's
     /// frames. One made with no `listenForTasks`, as a plugin written before the door had it makes one, is of an engine
     /// that tells of no task.
+    ///
+    /// `jobHeld` starts a job as `job` does, held by a task of the system from its first moment (the parent's
+    /// `jobJSONHeld(_:params:progress:)`), and `background` is the engine's controller, which every later word of a hold
+    /// is told. The two are one offer: a door that lacks either is of an engine that takes no word of a hold, and
+    /// starts every job with `job`.
     public init(
         request: @escaping RequestCall, mcp: @escaping McpCall, frame: @escaping FrameCall, job: @escaping JobCall,
         recovery: @escaping RecoveryCall, shutDown: @escaping ShutDownCall, previewInto: BufferPreviewCall? = nil,
-        endPreview: EndPreviewCall? = nil, listenForTasks: ListenCall? = nil
+        endPreview: EndPreviewCall? = nil, listenForTasks: ListenCall? = nil, jobHeld: JobCall? = nil,
+        background: BackgroundController? = nil
     ) {
+        let told = jobHeld == nil ? nil : background
+        var held: ParentJobCall?
+        if let jobHeld, let told {
+            held = { try await ParentJob(jobHeld($0, $1, $2), background: told) }
+        }
         self.init(
-            request: request, mcp: mcp, frame: frame, parentJob: { try await ParentJob(job($0, $1, $2)) },
-            recovery: recovery, shutDown: shutDown, previewInto: previewInto, endPreview: endPreview,
-            listenForTasks: listenForTasks)
+            request: request, mcp: mcp, frame: frame,
+            parentJob: { try await ParentJob(job($0, $1, $2), background: told) }, recovery: recovery,
+            shutDown: shutDown, previewInto: previewInto, endPreview: endPreview, listenForTasks: listenForTasks,
+            parentJobHeld: held)
     }
 
     /// A door whose jobs are `ParentJob`s, which is what a test stands in for the parent's with.
     init(
         request: @escaping RequestCall, mcp: @escaping McpCall, frame: @escaping FrameCall,
         parentJob: @escaping ParentJobCall, recovery: @escaping RecoveryCall, shutDown: @escaping ShutDownCall,
-        previewInto: BufferPreviewCall? = nil, endPreview: EndPreviewCall? = nil, listenForTasks: ListenCall? = nil
+        previewInto: BufferPreviewCall? = nil, endPreview: EndPreviewCall? = nil, listenForTasks: ListenCall? = nil,
+        parentJobHeld: ParentJobCall? = nil
     ) {
         self.request = request
         self.mcp = mcp
         self.frame = frame
         self.job = parentJob
+        self.jobHeld = parentJobHeld
         self.recovery = recovery
         self.shutDown = shutDown
         gpuPreview = previewInto.flatMap { present in endPreview.map { GpuPreview(present: present, end: $0) } }
@@ -115,7 +143,9 @@ public struct ParentEngineDoor: Sendable {
     /// - **Frames.** The format and the bytes cross as they are: the frame's `Data` is the one the parent made, with
     ///   no copy of its pixels.
     /// - **A job.** Starts the parent's job with `progress` passed through, and awaits its answer. Cancelling the
-    ///   task that awaits cancels the parent's job, and the call ends as that job does.
+    ///   task that awaits cancels the parent's job, and the call ends as that job does. One a task of the system holds
+    ///   from its start is started with `jobHeld`, and each later word of the hold goes to the parent's `background`
+    ///   (`SystemHold`), which decides what it changes: nothing here keeps what was said.
     /// - **Recovery,** field by field; **shutDown**, **mcp** and **listenForTasks** as they are, and a door with no
     ///   `listenForTasks` listens to nothing.
     /// - **The preview into a pixel buffer,** where the door has it, as the GPU feed of the engine's previews
@@ -202,9 +232,17 @@ extension DoorCalls {
     }
 
     func job(_ method: String, params: String, progress: @escaping ProgressHandler) async throws -> String {
-        let job = try await door.job(method, params, progress)
+        try await job(method, params: params, hold: SystemHold(fromTheStart: false), progress: progress)
+    }
+
+    func job(
+        _ method: String, params: String, hold: SystemHold, progress: @escaping ProgressHandler
+    ) async throws -> String {
+        let start = hold.fromTheStart ? door.jobHeld ?? door.job : door.job
+        let job = try await start(method, params, progress)
         return try await withTaskCancellationHandler {
-            try await job.result()
+            await hold.listen(job.systemHeld)
+            return try await job.result()
         } onCancel: {
             job.cancel()
         }

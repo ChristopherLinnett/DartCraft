@@ -765,8 +765,33 @@ void main() {
           .job('a.method', <String, Object?>{'a': 1});
       expect(job.method, 'a.method');
       expect(transport.life.jobs.single.params, <String, Object?>{'a': 1});
-      await EffectsEngine(transport).job('b.method');
-      expect(transport.life.jobs.last.params, isEmpty);
+    });
+
+    test('every call that starts a job starts it held by a task of the system '
+        'where it is told so, and not held otherwise', () async {
+      final RecordingTransport transport = standIn();
+      final EffectsEngine engine = EffectsEngine(transport);
+      for (final bool held in <bool>[true, false]) {
+        await engine.job('m', <String, Object?>{}, systemHeld: held);
+        await engine.export(output: '/a.mp4', systemHeld: held);
+        await engine.templates.render(
+          templatePath,
+          output: <String, Object?>{'output': '/b.mp4'},
+          systemHeld: held,
+        );
+      }
+      await engine.job('m', <String, Object?>{});
+      await engine.export(output: '/a.mp4');
+      await engine.templates.render(
+        templatePath,
+        output: <String, Object?>{'output': '/b.mp4'},
+      );
+      expect(
+        <bool>[
+          for (final StandInJob job in transport.life.jobs) job.startedHeld,
+        ],
+        <bool>[...List<bool>.filled(3, true), ...List<bool>.filled(6, false)],
+      );
     });
 
     test('job refuses a value that is not JSON by where it sits, before '

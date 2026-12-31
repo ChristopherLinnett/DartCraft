@@ -68,6 +68,10 @@ const String closedFlavor = 'closed';
 /// export running.
 const String restartFlavor = 'restart';
 
+/// The flavor whose export tells the system nothing of its progress, so that the system takes its task back
+/// and the export ends as the example ends it then. No driver runs it: only a phone's system gives such a task.
+const String takenBackFlavor = 'taken-back';
+
 /// What a run of the driver can be asked to prove beside a flavor: a killed export, which is two runs
 /// of the app, [killFlavor] then [recoverFlavor].
 const String killedProof = 'killed';

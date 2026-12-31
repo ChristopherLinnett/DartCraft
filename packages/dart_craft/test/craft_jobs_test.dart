@@ -54,6 +54,7 @@ void main() {
     host.handlers['awaitJob'] = (arguments) =>
         (answers[arguments[1]! as int] = Completer<Object?>()).future;
     host.handlers['cancelJob'] = (arguments) => [null];
+    host.handlers['sayJobSystemHeld'] = (arguments) => [null];
     host.handlers['forgetJob'] = (arguments) => [null];
   });
   tearDown(() => events.close());
@@ -369,6 +370,62 @@ void main() {
     });
   });
 
+  group('the word that a task of the system holds the app', () {
+    test('is told of a job started with it, in the call that runs it, and of '
+        'no other', () async {
+      final jobs = await engine();
+      await jobs.startJob('export', {}, systemHeld: true);
+      await jobs.startJob('export', {});
+      expect(host.callsOf('runJob').map((call) => call[5]), [true, false]);
+      expect(host.callsOf('sayJobSystemHeld'), isEmpty);
+    });
+
+    test('and the one that none does any longer are each a call of their own '
+        'that names the job', () async {
+      final job = await (await engine()).startJob('export', {});
+      await job.systemHeld();
+      await job.systemHeldNoLonger();
+      expect(host.callsOf('sayJobSystemHeld'), [
+        [41, true],
+        [41, false],
+      ]);
+    });
+
+    test('crosses once the one said before it has been answered, so the last '
+        'one said is the last one told', () async {
+      final told = [Completer<Object?>(), Completer<Object?>()];
+      host.handlers['sayJobSystemHeld'] = (arguments) =>
+          told[host.callsOf('sayJobSystemHeld').length - 1].future;
+      final job = await (await engine()).startJob('export', {});
+      final words = [job.systemHeldNoLonger(), job.systemHeld()];
+      await _settle();
+      expect(host.callsOf('sayJobSystemHeld'), [
+        [41, false],
+      ]);
+      told[0].complete([null]);
+      await words[0];
+      await _settle();
+      expect(host.callsOf('sayJobSystemHeld'), [
+        [41, false],
+        [41, true],
+      ]);
+      told[1].complete([null]);
+      await words[1];
+    });
+
+    test('that the native side cannot be told is a typed failure, and holds '
+        'no later one back', () async {
+      final job = await (await engine()).startJob('export', {});
+      final answer = host.handlers.remove('sayJobSystemHeld')!;
+      final lost = job.systemHeld();
+      final later = job.systemHeldNoLonger();
+      await expectLater(lost, throwsA(isA<InternalErrorException>()));
+      host.handlers['sayJobSystemHeld'] = answer;
+      await later;
+      expect(host.callsOf('sayJobSystemHeld').last, [41, false]);
+    });
+  });
+
   group('after a restart of Dart', () {
     setUp(() {
       host.handlers['listJobs'] = (arguments) => [
@@ -435,6 +492,16 @@ void main() {
       await found.first.cancel();
       expect(host.callsOf('cancelJob'), [
         [12],
+      ]);
+    });
+
+    test('a found job takes the words of its hold as any job does', () async {
+      final found = await (await engine()).jobs();
+      await found.first.systemHeldNoLonger();
+      await found.last.systemHeld();
+      expect(host.callsOf('sayJobSystemHeld'), [
+        [12, false],
+        [14, true],
       ]);
     });
 

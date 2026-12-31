@@ -72,10 +72,18 @@ abstract interface class EngineTransport {
   ///
   /// [params] holds JSON and values that are [JsonRepresentable], as the `params` of [request] do.
   ///
+  /// [systemHeld] says that a task of the system holds the app for the job from its first moment, as
+  /// [EngineJob.systemHeld] says it of a job that runs already. A transport whose engine takes no
+  /// such word starts the job all the same.
+  ///
   /// Throws an [InvalidParamsException] that names where [params] holds something that is not JSON,
   /// before anything is started. Whatever the engine refuses the job with, a transport whose engine
   /// has ended included, is the failure of the job's [EngineJob.result], and not of this call.
-  Future<EngineJob> startJob(String method, Map<String, Object?> params);
+  Future<EngineJob> startJob(
+    String method,
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  });
 
   /// Renders one frame and answers its bytes in [layout]: the core's `frame`, whose [params] are the frame's request
   /// as the engine words it. The pixel layouts answer rows of four-byte pixels, premultiplied blue, green, red and

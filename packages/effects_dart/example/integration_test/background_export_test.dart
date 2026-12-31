@@ -50,11 +50,12 @@ void main() {
       );
       final List<Progress> reports = <Progress>[];
       final BackgroundExport export = await answered(
-        BackgroundExport.start(() async {
+        BackgroundExport.start((bool systemHeld) async {
           final EngineJob job = await answered(
             document.engine.export(
               output: '${out.path}/shot.png',
               format: RenderQueueAddFormat.png,
+              systemHeld: systemHeld,
             ),
             'the started export',
           );
@@ -86,10 +87,11 @@ void main() {
       );
       final BackgroundExport export = await answered(
         BackgroundExport.start(
-          () => answered(
+          (bool systemHeld) => answered(
             document.engine.export(
               output: '${out.path}/stopped.png',
               format: RenderQueueAddFormat.png,
+              systemHeld: systemHeld,
             ),
             'the export of the sequence that is to be stopped',
           ),
@@ -112,6 +114,48 @@ void main() {
         name: 'stopped.png',
         endedDone: await endsDone(export.result),
         pngFrames: framesOf(40),
+      );
+    },
+    timeout: testLimit,
+  );
+
+  boundedTest(
+    'an export started held by a task of the system, and told as it runs that '
+    'none holds it and that one does again, writes every frame, and a word '
+    'after its end is answered',
+    () async {
+      // Long enough to be met while it renders, twice.
+      const int seconds = 40;
+      final (EffectsDocument document, Directory out) = await started(
+        'held-',
+        seconds,
+      );
+      final EngineJob job = await answered(
+        document.engine.export(
+          output: '${out.path}/held.png',
+          format: RenderQueueAddFormat.png,
+          systemHeld: true,
+        ),
+        'the started export',
+      );
+      Future<void> rendering(String when) => answered(
+        job.progress.firstWhere((Progress report) => report.done > 0),
+        'a report of a frame written $when',
+      );
+      await rendering('before either word');
+      await answered(
+        job.systemHeldNoLonger(),
+        'the word that the hold is gone',
+      );
+      await answered(job.systemHeld(), 'the word that a task holds it again');
+      await rendering('after both');
+      await answered(job.result, 'the export at its own end');
+      await answered(job.systemHeldNoLonger(), 'the word of an ended export');
+      await expectEndedExport(
+        out: out,
+        name: 'held.png',
+        endedDone: true,
+        pngFrames: framesOf(seconds),
       );
     },
     timeout: testLimit,
@@ -163,10 +207,11 @@ void main() {
       );
       final BackgroundExport export = await answered(
         BackgroundExport.start(
-          () => answered(
+          (bool systemHeld) => answered(
             document.engine.export(
               output: '${out.path}/after.png',
               format: RenderQueueAddFormat.png,
+              systemHeld: systemHeld,
             ),
             'the export asked after the ended one',
           ),

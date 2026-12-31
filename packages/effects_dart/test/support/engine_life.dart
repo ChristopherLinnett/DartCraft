@@ -120,8 +120,9 @@ Future<void> answerShutDown(EngineLife life, {CraftException? failure}) async {
 /// A job a stand-in engine runs, which a test moves by hand: it reports progress, ends with an
 /// answer or a failure, and is stopped by [cancel] as the engine stops one.
 final class StandInJob implements EngineJob {
-  /// The job [id] of [method] with [params].
-  StandInJob(this.id, this.method, this.params) {
+  /// The job [id] of [method] with [params], started held by a task of the system where
+  /// [startedHeld] says so.
+  StandInJob(this.id, this.method, this.params, {this.startedHeld = false}) {
     // As the core's job does: a failure nobody listens for is not reported anywhere else.
     _result.future.ignore();
   }
@@ -134,6 +135,13 @@ final class StandInJob implements EngineJob {
 
   /// What the job was started with.
   final Map<String, Object?> params;
+
+  /// Whether the job was started held by a task of the system.
+  final bool startedHeld;
+
+  /// What was said of the system's hold on the job since, in order: `true` for each [systemHeld],
+  /// `false` for each [systemHeldNoLonger].
+  final List<bool> heldWords = <bool>[];
 
   final StreamController<Progress> _progress =
       StreamController<Progress>.broadcast(sync: true);
@@ -211,24 +219,36 @@ final class StandInJob implements EngineJob {
     }
     fail(const CancelledException(message: 'the stand-in stopped the job'));
   }
+
+  @override
+  Future<void> systemHeld() async => heldWords.add(true);
+
+  @override
+  Future<void> systemHeldNoLonger() async => heldWords.add(false);
 }
 
 /// Answers `EngineTransport.startJob` for a stand-in whose engine is [life]: the job is under way
 /// at once, or once [EngineLife.startsWhen] has completed when that is set, and kept in
-/// [EngineLife.jobs]. A stand-in made to fail with [failure], and one whose
+/// [EngineLife.jobs] with whether it was started held ([systemHeld]). A stand-in made to fail with [failure], and one whose
 /// engine was shut down, answer a job whose result fails with it, as the engine's transport
 /// answers a job it cannot run.
 Future<EngineJob> answerStartJob(
   EngineLife life,
   String method,
   Map<String, Object?> params, {
+  required bool systemHeld,
   CraftException? failure,
 }) async {
   final Future<void>? held = life.startsWhen;
   if (held != null) {
     await held;
   }
-  final StandInJob job = StandInJob(life.jobs.length + 1, method, params);
+  final StandInJob job = StandInJob(
+    life.jobs.length + 1,
+    method,
+    params,
+    startedHeld: systemHeld,
+  );
   life.jobs.add(job);
   final CraftException? error = failure ?? life.refusal;
   if (error != null) {

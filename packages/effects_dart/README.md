@@ -136,6 +136,41 @@ final EngineJob job = await answered(
 
 What the engine refuses is the error of its kind, in the engine's words: a control the template lacks is a `NotFoundException`, a value that does not suit its control a `CommandFailedException` (an `InvalidParamsException` when `open` is given anything but a file path for a media control), and a media file that does not import is the engine's own refusal of `template.setMedia`, in its words. A render's refusals are the failure of the job's `result`. What stands at a render's output once it has ended, a file that was there before it among it, is what `EffectsEngine.export`'s docs say of an export's: an app that wants to keep a file renders to a new name. Both calls change an engine's document, and a document shows it: the template's compositions and the instance's wrapper appear in `compositions` and the wrapper becomes the active one, the open's undo steps show in `history`, and a render is an export in `jobs`. The Birthday Card is the parent's own, made by CraftBridge's `tools/birthday-card.sh`; `dart run tool/birthday_card.dart <folder>` puts it in the example's git-ignored `assets/templates/` with the engine commit it is for, which the integration tests read, refusing a template of another engine, and the published package leaves out.
 
+## An export that outlives the foreground
+
+An app that leaves the foreground is soon stopped, and an export with it. An export of minutes goes on only under something of the system that holds the app for it, which the app asks for as its user starts the export and ends as the export does. This package asks for nothing of the kind, on either platform; the example does, in one way for both ([`background_export.dart`](example/lib/editor/export/background_export.dart) and the native files it names).
+
+**On iOS** the engine asks the system for the seconds it grants any app that leaves, and cancels an export that has not ended when they run out, so that it leaves nothing behind. On iOS 26 and later an app can have more: a continued processing task (`BGContinuedProcessingTask`), whose progress the system shows, and which lets the export go on. The app:
+
+1. permits the task's identifier in its `Info.plist` (`BGTaskSchedulerPermittedIdentifiers`), registers its launch handler before it has finished launching, and asks for the task from the user's tap;
+2. puts the task's expiration handler on it before it starts the export, since the system may take the task back at any moment;
+3. starts the export held by the task, with `systemHeld: true`, and only where the system gave the task: without one the export would have nothing to run under once the app has left.
+
+```dart
+document.engine.export(
+  output: '${out.path}/held.png',
+  format: RenderQueueAddFormat.png,
+  systemHeld: true,
+),
+```
+
+4. reports the job's progress to the task as it comes, since the system takes back a task whose progress stands still for about half a minute;
+5. when the system takes its task back, whether for that or because the person stopped it, cancels the export, and then says that the hold is gone, so that the engine's own seconds cover the export as it deletes what it wrote:
+
+```dart
+try {
+  await job.cancel();
+} finally {
+  await job.systemHeldNoLonger();
+}
+```
+
+6. ends the task when the job has answered, as a success where the export is whole.
+
+`EngineJob.systemHeld` says of a job that already runs that a task holds it from there on. `engine.templates.render`, `engine.job` and `ExportController.start` take `systemHeld` as `export` does, and the controller has both words. The words outlive the Dart that said them: where the app's native side ends its task at a hot restart, the app says `systemHeldNoLonger()` of the jobs it finds. A phone's exports in the background are drawn on the CPU, which is slower. Before iOS 26, and where the system refuses the task, the export is started without the word, and the engine's seconds are all it has.
+
+**On Android** the engine keeps nothing running by itself and cancels nothing when the app leaves: a foreground service of the app's own holds its process, and with it the export, from the start to the end, with a wake lock beside it for as long. The words of the system's hold change nothing there, so an app says them on both platforms alike. CraftBridge's [`docs/background-exports.md`](https://github.com/ChristopherLinnett/craftbridge/blob/main/docs/background-exports.md) has the native code of both.
+
 ## Working on it
 
 This package lives in the [DartCraft repository](https://github.com/ChristopherLinnett/DartCraft), under `packages/effects_dart`, beside the core it is built on. That repository's README and `AGENTS.md` say how it is worked on. The package is built on Flutter, so its tests run with `flutter test`, which the gate does; the tests of the native side and of a running engine run in the example app, on a device (commands in [the package's `AGENTS.md`](https://github.com/ChristopherLinnett/DartCraft/blob/main/packages/effects_dart/AGENTS.md), "The native side"), and the rules this package adds to the repository's are in that file.

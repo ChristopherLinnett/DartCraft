@@ -252,12 +252,24 @@ final class CraftEngine {
   /// [CraftJob.cancel] stops it. Any method the engine reports progress for can be asked for: nothing here lists
   /// them.
   ///
+  /// [systemHeld] says that a task of the system, such as iOS's continued processing task, holds the app for the job
+  /// from its first moment, so that it goes on once the app has left the foreground: the docs of
+  /// [CraftJob.systemHeld], which says the same of a job that runs already, tell the whole.
+  ///
   /// Throws an [InvalidParamsException] naming where [params] holds something that is not JSON, before anything
   /// is started. Whatever the engine refuses the job with, a handle that is not running included, is the failure
   /// of the job's result, not of this call, and so is a result longer than [maxReplyBytes], which is a reply like
   /// any other: a [ReplyTooLargeException], for a job that has run to its end.
-  Future<CraftJob> startJob(String method, Map<String, Object?> params) async =>
-      _bridge._jobs.start(handle, method, encodeJson(params));
+  Future<CraftJob> startJob(
+    String method,
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  }) async => _bridge._jobs.start(
+    handle,
+    method,
+    encodeJson(params),
+    systemHeld: systemHeld,
+  );
 
   /// The jobs of this engine whose result this code has not been given, in the order they started: those still
   /// running, and those that ended while no Dart code was there to hear them.

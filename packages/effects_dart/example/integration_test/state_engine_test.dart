@@ -139,8 +139,11 @@ final class _MovesBeforeUndo implements EngineTransport {
   }) => _engine.mcpJson(message, thenParse: thenParse);
 
   @override
-  Future<EngineJob> startJob(String method, Map<String, Object?> params) =>
-      _engine.startJob(method, params);
+  Future<EngineJob> startJob(
+    String method,
+    Map<String, Object?> params, {
+    bool systemHeld = false,
+  }) => _engine.startJob(method, params, systemHeld: systemHeld);
 
   @override
   Future<FrameData> frame(Map<String, Object?> params, FrameLayout layout) =>

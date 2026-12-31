@@ -228,14 +228,15 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
         try await bridged { self.jobs.reserve() }
     }
 
-    func runJob(session: Int64, handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData)
-        async throws -> ReplyMessage
-    {
+    func runJob(
+        session: Int64, handle: Int64, job: Int64, method: String, params: FlutterStandardTypedData, systemHeld: Bool
+    ) async throws -> ReplyMessage {
         let bytes = params.data
         let reply = try await bridged {
             let reply = try self.replyOf(
                 await self.jobs.run(
-                    handle: handle, job: job, method: method, params: String(decoding: bytes, as: UTF8.self)))
+                    handle: handle, job: job, method: method, params: String(decoding: bytes, as: UTF8.self),
+                    systemHeld: systemHeld))
             try self.offer(reply.address, to: session, ended: replyEndedWords)
             return reply
         }
@@ -244,6 +245,10 @@ final class CraftBridgeHost: CraftBridgeApi, Sendable {
 
     func cancelJob(job: Int64) async throws {
         try await bridged { self.jobs.cancel(job) }
+    }
+
+    func sayJobSystemHeld(job: Int64, held: Bool) async throws {
+        try await bridged { await self.jobs.say(systemHeld: held, of: job) }
     }
 
     func listJobs() async throws -> [HeldJobMessage] {

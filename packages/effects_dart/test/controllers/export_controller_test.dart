@@ -30,11 +30,13 @@ final class Rig {
   Future<ExportStatus> start({
     String output = 'out.mp4',
     Map<String, Object?> extra = const <String, Object?>{},
+    bool systemHeld = false,
   }) => controller.start(
     comp: const ItemReference.number(1),
     output: output,
     format: RenderQueueAddFormat.h264,
     extra: extra,
+    systemHeld: systemHeld,
   );
 
   /// Holds the answer to every start from now on until what it answers is completed.
@@ -315,6 +317,50 @@ void main() {
     await rig.controller.cancel();
     expect(rig.job.cancels, 0);
     expect(rig.seen, hasLength(shown));
+  });
+
+  test('an export is started held by a task of the system where it is said to '
+      'be, and its job is told each later word of the hold', () async {
+    for (final bool held in <bool>[true, false]) {
+      final Future<ExportStatus> ended = rig.start(systemHeld: held);
+      await settle();
+      expect(rig.job.startedHeld, held);
+      await rig.controller.systemHeld();
+      await rig.controller.systemHeldNoLonger();
+      expect(rig.job.heldWords, <bool>[true, false]);
+      rig.job.finish(<String, Object?>{});
+      await ended;
+    }
+  });
+
+  test('a word of the hold said while the export is starting is told once the '
+      'engine has answered its job, after a cancel asked before it', () async {
+    final Completer<void> starts = rig.holdStarts();
+    final Future<ExportStatus> ended = rig.start(systemHeld: true);
+    final Future<void> cancelled = rig.controller.cancel();
+    final Future<void> told = rig.controller.systemHeldNoLonger();
+    await settle();
+    starts.complete();
+    final List<String> answered = <String>[];
+    await Future.wait(<Future<void>>[
+      cancelled.then((_) => answered.add('cancel')),
+      told.then((_) => answered.add('held no longer')),
+    ]);
+    expect(answered, <String>['cancel', 'held no longer']);
+    expect(rig.job.cancels, 1);
+    expect(rig.job.heldWords, <bool>[false]);
+    expect((await ended).stage, ExportStage.cancelled);
+  });
+
+  test('a word of the hold with no export, or after its end, is told to '
+      'nobody', () async {
+    await rig.controller.systemHeld();
+    final Future<ExportStatus> ended = rig.start();
+    await settle();
+    rig.job.finish(<String, Object?>{});
+    await ended;
+    await rig.controller.systemHeldNoLonger();
+    expect(rig.job.heldWords, isEmpty);
   });
 
   test('a second start while one starts or runs is refused by name, and '

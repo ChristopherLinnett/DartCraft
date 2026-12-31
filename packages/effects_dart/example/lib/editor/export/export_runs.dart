@@ -4,8 +4,8 @@
 // An export is the project's, not the pane's: closing the pane, changing the tab or moving the app
 // out of the foreground does not end it, and the pane that comes back shows the same export with
 // its same progress, because it asks for the same runs held here. What the system's tasks hold of
-// a backgrounded export, and the one way an iOS export can end while the app waits in the
-// background, is [BackgroundExport]'s to say, and nothing here repeats it. One export at a time
+// a backgrounded export, and what ends one while the app waits in the background, is
+// [BackgroundExport]'s to say, and nothing here repeats it. One export at a time
 // runs, held by one state value and one guard: [export], [saveAgain] and the offer's asking all
 // pass the same guard, so no second asking can stand beside a first anywhere, and nothing else has
 // to be watched to know whether the project is busy.
@@ -328,10 +328,13 @@ final class ExportRuns {
       // that cannot be had, and leaves nothing behind.
       temporaryMovies.createSync(recursive: true);
       made = _nameMovieWhereNoneStands(format);
-      final BackgroundExport underService = await BackgroundExport.start(() {
+      final BackgroundExport underService = await BackgroundExport.start((
+        bool systemHeld,
+      ) {
         answer = controller.start(
           output: made!.path,
           format: format.queueFormat,
+          systemHeld: systemHeld,
         );
         return Future<EngineJob>.value(_ControllerJob(controller, answer));
       });
@@ -546,6 +549,12 @@ final class _ControllerJob implements EngineJob {
 
   @override
   Future<void> cancel() => controller.cancel();
+
+  @override
+  Future<void> systemHeld() => controller.systemHeld();
+
+  @override
+  Future<void> systemHeldNoLonger() => controller.systemHeldNoLonger();
 
   /// What [id] is before the engine has answered the export's job, which is no engine's number.
   static const int _noId = 0;
