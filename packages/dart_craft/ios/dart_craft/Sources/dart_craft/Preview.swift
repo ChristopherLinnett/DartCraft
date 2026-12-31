@@ -145,7 +145,7 @@ final class Preview: @unchecked Sendable {
         /// texture is then given nothing.
         case drawn(presentedMicros: Int64, renderMillis: Double, generation: Int, shown: Bool)
         /// The app left the screen, the size changed or the preview ended before the engine was asked or before the
-        /// buffer was set: nothing landed.
+        /// buffer was set, or before the GPU refused the frame: nothing landed.
         case skipped
         /// Flutter still held every buffer of the pool: the frame was dropped, and nothing waited. `generation` is the
         /// one the frame was drawn for.

@@ -5,6 +5,8 @@
 
 import 'dart:convert';
 
+import 'package:effects_dart/effects_dart.dart';
+import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:effects_dart/src/state/document_reads.dart';
 import 'package:effects_dart/src/state/reply_value.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,6 +74,38 @@ Future<String> _call(
   ),
   'the engine\'s answer to the tool $tool',
 ))!;
+
+/// What the engine's `info` says under `gpu` while its GPU is starting, in the parent's words, which
+/// nothing the bindings are generated from holds.
+const String gpuStarting =
+    'the GPU is starting; renders run on the CPU until it is ready';
+
+/// What [engine] answers `info` with once that no longer says that its GPU is starting, asked again
+/// until then: it names the adapter by then, or why the engine renders on the CPU. An engine answers
+/// before its GPU has started, so whoever needs what it draws drawn on the GPU waits here first. The
+/// bound is far longer than a start takes a phone, and one that comes to it fails with the words.
+Future<Object?> infoOnceTheGpuStarted(
+  EffectsEngine engine, {
+  Duration within = const Duration(seconds: 60),
+}) async {
+  Object? info;
+  await waitUntil(
+    () async {
+      info = await answered(
+        engine.request(EngineMethods.info),
+        'the engine\'s info',
+      );
+      return switch (info) {
+        {'gpu': gpuStarting} => false,
+        _ => true,
+      };
+    },
+    'the start of the engine\'s GPU',
+    standsAt: () => gpuStarting,
+    within: within,
+  );
+  return info;
+}
 
 /// Runs each of [reads] in turn, and fails, naming the read, when it left the history or the
 /// state as [history] and [state] answer them before any ran.

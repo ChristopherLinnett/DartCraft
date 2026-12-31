@@ -15,8 +15,9 @@ import '../../tool/measure_lifecycle.dart'
 void main() {
   for (final (String part, String kind, int nth, List<String> waitingOn)
       in <(String, String, int, List<String>)>[
-        // Two calls the program makes before it begins the part.
+        // Three calls the program makes before it begins the part.
         ('memory', 'memory', 0, <String>['memoryNow']),
+        ('memory', 'request', 0, <String>['the GPU\'s start']),
         ('memory', 'create', 0, <String>['the preview\'s start']),
         ('turn', 'show', 0, <String>['the part turn', 'the show at rest']),
         (

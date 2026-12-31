@@ -53,7 +53,8 @@ struct FilledBuffer {
 /// moved the generation the draw holds. Read where it is safe to call from any thread.
 typealias DrawCurrent = @Sendable () -> Bool
 
-/// A draw that was no longer current when its feed was about to ask the engine for it: nothing was asked.
+/// A draw that was no longer current when its feed was about to ask the engine for it, so that nothing was asked, or
+/// once the GPU had refused it.
 struct DrawNoLongerCurrent: Error {}
 
 /// The frame feed: the engine's own `frame`, in premultiplied BGRA, copied into the middle of a buffer of the pool.

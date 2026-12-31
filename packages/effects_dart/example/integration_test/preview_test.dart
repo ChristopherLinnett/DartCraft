@@ -171,6 +171,42 @@ void main() {
   }
 
   boundedTestWidgets(
+    'a preview asked as soon as the engine has started shows its frames, '
+    'while the GPU starts and once it has, on the feed it started on',
+    (WidgetTester tester) async {
+      final PreviewScene scene = await PreviewScene.start(
+        GpuChoice.preferred,
+        whileTheGpuStarts: true,
+      );
+      final ItemReference comp = await scene.compositionOf();
+      final PreviewController controller = await scene.previewing();
+      Future<void> shows(double seconds, String when) async {
+        final PreviewShown? shown = await answered(
+          controller.showComp(comp: comp, seconds: seconds),
+          'the frame shown $when',
+        );
+        expect(shown?.seconds, seconds, reason: when);
+        final PreviewStatus status = controller.handle.status.value;
+        expect(
+          (status.state, status.feed, status.error),
+          (PreviewState.ready, controller.handle.feed, null),
+          reason: when,
+        );
+        expectPixel(
+          (await textureOf(tester, controller)).middle,
+          solidPixel,
+          'the texture\'s middle, $when',
+        );
+      }
+
+      await shows(0, 'as the engine has started');
+      await infoOnceTheGpuStarted(scene.engine);
+      await shows(shownAt, 'once its GPU has');
+    },
+    timeout: testLimit,
+  );
+
+  boundedTestWidgets(
     'the active composition is previewed when none is named, by a '
     'controller the core made of the same engine too',
     (WidgetTester tester) async {

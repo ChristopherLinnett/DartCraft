@@ -66,6 +66,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter/widgets.dart';
 
+import '../integration_test/engine_questions.dart' show infoOnceTheGpuStarted;
 import '../integration_test/support.dart' show foldersIn, makeSolidComposition;
 
 // The rules this program ends by, which its tests hold it to.
@@ -253,6 +254,8 @@ Future<void> _measure(String part, MeasuringRun run) async {
     'the engine\'s start',
     () => EffectsEngine.start(folders: foldersIn('${scratch.path}/container')),
   );
+  // What is measured is the engine on its GPU, which it answers before.
+  await run.on('the GPU\'s start', () => infoOnceTheGpuStarted(engine));
   final ItemReference comp = await run.on(
     'the composition',
     () => makeSolidComposition(

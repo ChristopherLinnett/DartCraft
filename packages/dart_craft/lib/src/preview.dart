@@ -282,7 +282,8 @@ final class PreviewStats {
   /// Median over the last second of the native time from starting a frame to handing it to the texture: the
   /// whole cost on a `frame` feed; on a `gpu` feed up to the answer of the engine's `present`, which on Android
   /// submits the frame before the GPU has drawn it, so the GPU's work shows later in Flutter's raster, and on iOS
-  /// answers once the GPU has written the frame (see [PreviewHandle.feed]).
+  /// answers once the GPU has written the frame (see [PreviewHandle.feed]). A present first waits for the GPU while
+  /// that has more than a frame or so of the engine's previews left to draw, and the wait counts here.
   final double renderMillis;
 
   @override
@@ -402,8 +403,8 @@ final class PreviewController {
   Future<void>? _disposal;
 
   /// Draws [source] at [seconds]; latest wins natively. Completes with what was drawn, or null when a newer
-  /// request replaced it, when the frame reached no visible surface, or when the preview was disposed before
-  /// it was drawn.
+  /// request replaced it, when the frame reached no visible surface, when, on Android, the GPU was still at the frames
+  /// before it after the engine's five seconds, or when the preview was disposed before it was drawn.
   ///
   /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when
   /// the feed could not draw: a [GpuException] where the GPU refused the frame, whose [GpuException.reason] says what

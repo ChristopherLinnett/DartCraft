@@ -6,6 +6,6 @@ import '../../tool/measure_frames.dart' show measureFrames;
 import '../../tool/measure_preview.dart' show measurePreview;
 
 void main() {
-  testFixedProgram('FX4', measureFrames, waitsOn: 'the frame of 540x960');
+  testFixedProgram('FX4', measureFrames, waitsOn: 'the GPU\'s start');
   testFixedProgram('FX4B', measurePreview, waitsOn: 'the composition');
 }

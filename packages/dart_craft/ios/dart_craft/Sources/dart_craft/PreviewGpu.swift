@@ -19,6 +19,10 @@ struct GpuPreview: Sendable {
     /// The engine's present of the request `params` into `buffer`, on the main actor, where the parent's call is, made
     /// only while the draw is `current`, which is read in the same step that makes the call: a draw that is no longer
     /// current throws `DrawNoLongerCurrent` and asks nothing of the engine.
+    ///
+    /// So does one the GPU refuses once the draw is no longer current. As the app leaves the screen the parent takes the
+    /// engine's GPU at once, ahead of a present that still waits its turn, so such a refusal says nothing of the GPU the
+    /// draw finds when it is asked again on the return.
     func presented(_ params: String, into buffer: CVPixelBuffer, current: @escaping DrawCurrent) async throws
         -> Presented
     {
@@ -31,7 +35,11 @@ struct GpuPreview: Sendable {
         _ current: DrawCurrent
     ) async throws -> Presented {
         guard current() else { throw DrawNoLongerCurrent() }
-        return try await present(params, loan.buffer, Self.turn)
+        do {
+            return try await present(params, loan.buffer, Self.turn)
+        } catch CraftError.Gpu where !current() {
+            throw DrawNoLongerCurrent()
+        }
     }
 
     /// Lets the engine's preview go, in the preview's turn.
@@ -73,7 +81,8 @@ protocol GpuPreviewing {
 /// there: a refusal of the GPU or of the buffer (`CraftError.Gpu`, `CraftError.InvalidParams`), the engine's
 /// `CraftError.Internal`, a pool or a buffer that cannot be made, or anything else; `trace` notes the move, the move
 /// counts the preview out of its engine's GPU previews in the same step (`leftGpu`), and the status names the feed that
-/// drew each frame shown. A first present that was never made, as of a draw no longer current, decides nothing.
+/// drew each frame shown. A first present of a draw no longer current decides nothing, where it was never made or where
+/// the GPU refused it.
 ///
 /// One draw at a time uses it, as the pool says, so nothing guards what the first present decided.
 final class GpuFeed: PreviewFeed, @unchecked Sendable {
