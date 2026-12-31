@@ -164,19 +164,19 @@ String builtParentPartName(String part) =>
 /// A move of the pin asks for each by name before it records anything.
 const builtParentRecordingParts = [builtParentCommandLine, builtParentAnswers];
 
-/// The version the libraries of the build of [commit] are published under
-/// until the parent has a release, where [version] is the parent's own at
-/// that commit. It names the commit, so the build of one commit is never
-/// taken for another's of the same version.
+/// The version the libraries of the build of [commit] are published under,
+/// in its built parent, where [version] is the parent's own at that commit.
+/// It names the commit, so the build of one commit is never taken for
+/// another's of the same version, nor for a release: a built parent holds
+/// its libraries at this version whether the parent has a release or none.
 String pinnedVersion(String version, String commit) =>
     '$version-pin.${shortCommitOf(commit)}';
 
-/// The setting by which a run says it cannot reach the parent. The hosted
-/// workflow sets it to `true`, because the hosted run has no built parent
-/// until the parent is released; nothing else sets it. The gate reads it
-/// from the environment alone, never from a file of the repository it runs
-/// over, and honours it only on a run that names no folder of built parents
-/// ([runWithoutParent]).
+/// The setting by which a run says it has no built parent. The hosted
+/// workflow sets it to `true`, because building a parent takes a Mac;
+/// nothing else sets it. The gate reads it from the environment alone, never
+/// from a file of the repository it runs over, and honours it only on a run
+/// that names no folder of built parents ([runWithoutParent]).
 const noParentSetting = 'CRAFT_GATE_NO_PARENT';
 
 /// Why this run goes without the built parent, or null on a run that has one
@@ -197,8 +197,8 @@ String? runWithoutParent([Map<String, String>? environment]) {
   final surroundings = environment ?? Platform.environment;
   return surroundings[noParentSetting] == 'true' &&
           parentsFolder(surroundings) == null
-      ? '$noParentSetting says this run cannot reach the built parent, as the '
-            'hosted run cannot until the parent is released'
+      ? '$noParentSetting says this run has no built parent, as the hosted run '
+            'has none'
       : null;
 }
 

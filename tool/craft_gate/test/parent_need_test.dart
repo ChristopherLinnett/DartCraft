@@ -14,8 +14,8 @@ const _where = 'tool/gate.yaml generators:';
 /// parent.
 const _leftOut =
     'facade: not run or compared: it needs the built parent, and '
-    'CRAFT_GATE_NO_PARENT says this run cannot reach the built parent, as the '
-    'hosted run cannot until the parent is released';
+    'CRAFT_GATE_NO_PARENT says this run has no built parent, as the hosted run '
+    'has none';
 
 /// A generator that reads the parent's two models from the folder it is
 /// handed before the place to write, which stays its last argument, and

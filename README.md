@@ -9,7 +9,7 @@ DartCraft carries the Craft apps' engines into Flutter apps. It is the Dart side
 
 An app depends on a plugin, such as `effects_dart`, and gets the core with it. Each package's own README says how it is used.
 
-**Status:** pre-release. Nothing goes to pub.dev: an app takes the packages from GitHub, as below.
+**Status:** below 1.0, so a release may change what an app calls, and each package's changelog says what it changes. Nothing goes to pub.dev: an app takes the packages from this repository's [releases](https://github.com/ChristopherLinnett/DartCraft/releases), as below.
 
 ## Use it from GitHub
 
@@ -21,33 +21,19 @@ dependencies:
     git:
       url: https://github.com/ChristopherLinnett/DartCraft
       path: packages/effects_dart
-      ref: <commit>
+      ref: 0.23.0
 
 dependency_overrides:
   dart_craft:
     git:
       url: https://github.com/ChristopherLinnett/DartCraft
       path: packages/dart_craft
-      ref: <commit>
+      ref: 0.23.0
 ```
 
-`<commit>` is the same in both places: the full id of a commit, such as the one `git ls-remote https://github.com/ChristopherLinnett/DartCraft refs/heads/main` prints, or the tag of a release. It is never a branch, which would move under the app. Pub does not compare the two: where they differ it says nothing, and only a native build fails, when they pin two CraftBridge commits. The second entry is there because `effects_dart` names `dart_craft` by its version alone, as a published package must, and pub would look for that version on pub.dev. The app needs Flutter 3.50 or later, git must be able to read the repository, and the app then sets what [`effects_dart`'s README](packages/effects_dart/README.md) says an Android app and an iOS app must set.
+`ref` is the same in both places: the tag of a release, the newest of which is at the top of [the releases](https://github.com/ChristopherLinnett/DartCraft/releases), or the full id of a commit, for a change no release holds yet. It is never a branch, which would move under the app. Pub does not compare the two: where they differ it says nothing, and only a native build fails, when they take two versions of CraftBridge. The second entry is there because `effects_dart` names `dart_craft` by its version alone, as a published package must, and pub would look for that version on pub.dev. The app needs Flutter 3.50 or later, git must be able to read the repository, and the app then sets what [`effects_dart`'s README](packages/effects_dart/README.md) says an Android app and an iOS app must set.
 
-Whether the machine needs anything more depends on the `parent.yaml` at the root of the repository at that commit:
-
-- **With a `release` block:** nothing. Gradle and the Swift Package Manager take CraftBridge's libraries from its release.
-- **Without one:** CraftBridge's libraries at the commit it pins, built once, on a Mac, by the commands below. One build makes the libraries of both platforms, so an app of one alone needs all of it too: Xcode with its iOS platform, the Android SDK with an NDK, JDK 21 and Rust. It takes about 20 minutes on an Apple M5 Max, longer on a slower Mac, and leaves a `.checkouts` folder of build state under `$CRAFTBRIDGE_PARENTS`: about 35 GB on a Mac that had built many parents. A finished parent reads nothing of that folder, so it may be deleted whenever nothing is building, and a build that finds it gone clones again. An Android app on a machine that is no Mac copies only part of the finished folder from a Mac that built one: nothing beyond the folder's `maven` folder was needed to build for Android, proved with the built parent held to that one folder alone. Put it in `$CRAFTBRIDGE_PARENTS`, in a folder named by the first twelve characters of CraftBridge's commit.
-
-```bash
-git clone https://github.com/ChristopherLinnett/DartCraft && cd DartCraft
-git checkout <commit>
-export CRAFTBRIDGE_PARENTS="$HOME/craftbridge-parents"
-flutter pub get
-dart run craft_gate:doctor        # what the machine lacks, each with its fix
-dart run craft_gate:parent build  # the libraries, into $CRAFTBRIDGE_PARENTS
-```
-
-A build that stops for something the machine lacks names CraftBridge's own doctor, which gives the fix, and goes on from there when it is run again. The variable must be set in every shell that starts Flutter, Gradle or Xcode for the app (an IDE sees it only when started from such a shell); a build without it is refused in words that say so.
+**The first build downloads the engine.** Nothing of CraftBridge has to be built beforehand, and the machine needs no more than Flutter itself does for the platform. Gradle and the Swift Package Manager take CraftBridge's libraries from its own GitHub release, which asks for no account. At `0.23.0` that is 75 MB for Android, and for iOS 91 MB beside CraftBridge's repository, 32 MB, which the Swift Package Manager clones. Both keep what they took in a cache of their own, so later builds, and other apps on the machine, do not download it again. Only a commit from before the release `0.23.0` needs more: CraftBridge's libraries, built on the machine first.
 
 ## The repository
 
@@ -75,7 +61,7 @@ The gate's `android` and `ios` stages build and test every plugin's Kotlin and S
 
 A generated file is committed, never edited by hand: `dart run craft_gate:generate` writes whatever the `generators` section of `tool/gate.yaml` registers, and the gate's `generated` stage regenerates every one of them and compares it with the tree byte for byte, so an edit by hand fails it. The gate is the package in [`tool/craft_gate`](tool/craft_gate). The rules every change follows, and how a generator is registered, are in [`AGENTS.md`](AGENTS.md).
 
-The built CraftBridge parents live in the folder `$CRAFTBRIDGE_PARENTS` names, one for each commit, named by the first twelve characters of the commit. `dart run craft_gate:parent build` makes the one `parent.yaml` pins: it clones CraftBridge into `.checkouts/` under that folder, a clone of its own and the only checkout it ever checks a commit out in, builds there with the parent's own scripts, one build at a time, and renames the finished folder into place, read-only; a parent that is built already is left as it is. A build that is killed leaves its lock behind, and the next run says how to see whether it is still at work and what to remove. `dart run craft_gate:parent build <commit> --checkout <folder>` builds in a checkout of your own instead, as it stands: it is refused unless it stands at the commit with no change to a tracked file. `dart run craft_gate:doctor` names whatever the machine lacks for working here, each with its exact fix, and changes nothing. The commands these two print for you to run hold your folders' paths in double quotes, where a shell reads a `$`, a backquote, a double quote and a backslash as something else: keep those four out of the names of the folders you give them.
+The built CraftBridge parents live in the folder `$CRAFTBRIDGE_PARENTS` names, one for each commit, named by the first twelve characters of the commit. `dart run craft_gate:parent build` makes the one `parent.yaml` pins: it clones CraftBridge into `.checkouts/` under that folder, a clone of its own and the only checkout it ever checks a commit out in, builds there with the parent's own scripts, one build at a time, and renames the finished folder into place, read-only; a parent that is built already is left as it is. The gate reads it, and so do `generate` and the commands that put the integration tests' template and corpus in place; a build of an app does not, since it takes CraftBridge's release. One build makes the libraries of both platforms, so it takes a Mac with Xcode and its iOS platform, the Android SDK with an NDK, JDK 21 and Rust, and about 20 minutes on an Apple M5 Max. The `.checkouts` folder holds build state alone, about 35 GB on a Mac that had built many parents: no finished parent reads it, so it may be deleted whenever nothing is building, and the next build clones again. A build that is killed leaves its lock behind, and the next run says how to see whether it is still at work and what to remove. `dart run craft_gate:parent build <commit> --checkout <folder>` builds in a checkout of your own instead, as it stands: it is refused unless it stands at the commit with no change to a tracked file. `dart run craft_gate:doctor` names whatever the machine lacks for working here, each with its exact fix, and changes nothing. The commands these two print for you to run hold your folders' paths in double quotes, where a shell reads a `$`, a backquote, a double quote and a backslash as something else: keep those four out of the names of the folders you give them.
 
 `tool/update.sh <craftbridge-commit>` moves the whole repository to another commit of CraftBridge's `main` by calling `dart run craft_gate:update`, the same command where there is no `bash`. It builds that parent if its folder is absent and has the parent's own program say what changed in its API surface, both before anything is written; then it writes `parent.yaml`, rewrites every generated file of both packages, writes each package's changelog entry, raises each package's version (`0.1.0` becomes `0.2.0`), the core's last, with the plugin's constraint on the core following it, and runs the gate last, on the tree it leaves, so a move needs what the gate needs: on a Mac `CRAFT_GATE_SIMULATOR` names the simulator the `ios` stage runs its tests in, and a run that names none is refused with the gate's own words before anything is built or written. The other tools the native stages need, the Android SDK, JDK 21, swift-format and SwiftLint, are found only when the gate runs: the move then stands whole in the tree, to gate again with `dart run craft_gate:gate` once the machine has them (`dart run craft_gate:doctor` names each beforehand). It ends 0 when the move stands, or when the commit is the pin and nothing changed; 2 when the surface change is breaking, so the next release is a major version; 1 when it refused or a step failed, naming it and what to run once its cause is mended, with the move left in the tree. Commit each move before the next: a move that stopped before its end, or whose recordings or generators failed, is finished by running it again once the cause is mended, never committed as it stands, where it would pass for a move that was made (one stopped during the gate is whole, and is gated by hand); and one that stands uncommitted refuses any other.
 

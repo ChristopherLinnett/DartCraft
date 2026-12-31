@@ -2,7 +2,7 @@ name: effects_dart
 description: >-
   EffectCraft's motion-graphics engine for Flutter: every engine command as a
   typed Dart call, live preview, export, and document state for building a
-  video editor. Pre-release.
+  video editor.
 version: 0.23.0
 repository: https://github.com/ChristopherLinnett/DartCraft
 

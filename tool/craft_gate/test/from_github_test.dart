@@ -6,6 +6,7 @@ import 'package:html/parser.dart' as html;
 import 'package:markdown/markdown.dart' as md;
 import 'package:package_config/package_config.dart';
 import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
@@ -47,6 +48,10 @@ Map<String, YamlMap> _taken() {
   };
 }
 
+/// The one tag the lines take every package at.
+String _release() =>
+    {for (final git in _taken().values) git['ref'] as String}.single;
+
 void main() {
   test('each package\'s README sends an app there, and repeats none of what it '
       'tells', () {
@@ -60,11 +65,16 @@ void main() {
     }
   });
 
+  // The last release's tag, which a move of the pin leaves as it is, so it is
+  // the version the packages declare or an earlier one. A tag with a letter
+  // before the version, or a branch, is no version and fails here.
   test('the lines take each published package from its own folder of the '
-      'repository its manifest names, all at one commit', () {
+      'repository its manifest names, all at the tag of one release, none '
+      'later than the version it declares', () {
     final root = coreRepository();
     final taken = _taken();
     expect(taken.keys, unorderedEquals(['dart_craft', 'effects_dart']));
+    final release = Version.parse(_release());
     for (final MapEntry(key: name, value: git) in taken.entries) {
       final manifest = loadYaml(
         File(p.join(root.path, git['path'] as String, 'pubspec.yaml'))
@@ -72,15 +82,20 @@ void main() {
       ) as YamlMap;
       expect(manifest['name'], name);
       expect(git['url'], manifest['repository']);
-      expect(git['ref'], '<commit>');
+      expect(
+        release,
+        lessThanOrEqualTo(Version.parse(manifest['version'] as String)),
+        reason: name,
+      );
     }
   });
 
   // The whole of what an app writes, and the machine as it is before it has
   // ever run pub: an empty cache but for the packages Flutter itself takes, a
-  // git that reads GitHub's address from a commit of this tree and no network.
-  // What this cannot hold is the app's native builds, which take minutes, both
-  // toolchains and the built parent: those are made by hand.
+  // git that reads GitHub's address from a commit of this tree, under the tag
+  // the lines name, and no network. What this cannot hold is the app's native
+  // builds, which take minutes, both toolchains and the download of the
+  // parent's release: those are made by hand.
   test('an app with those lines and nothing else resolves both packages from '
       'the commit, asking pub.dev nothing, and analyses clean', () async {
     final shell = SystemShell();
@@ -92,7 +107,9 @@ void main() {
       }
     });
     await served.copyFrom(coreRepository(), shell);
-    served.commit();
+    served
+      ..commit()
+      ..git(['tag', _release()]);
     final commit = served.idOf('HEAD');
 
     final cache = p.join(machine.root.path, 'pub-cache');
@@ -116,7 +133,7 @@ void main() {
             'publish_to: none\n'
             'environment:\n'
             '  sdk: ^3.14.0\n'
-            '${_manifestLines().replaceAll('<commit>', commit)}',
+            '${_manifestLines()}',
       )
       ..write(
         'app/lib/main.dart',

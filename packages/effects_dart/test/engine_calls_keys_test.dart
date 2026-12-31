@@ -61,7 +61,8 @@ Set<String> keysOfKotlin(String disassembly, String method) {
 /// Flutter builds with, which the gate's `android` stage needs as well.
 Future<String> parentKotlinClass(String className) async {
   final Parent pin = Parent.read(workspaceRoot);
-  final String library = 'effects-${pin.libraryVersion}.aar';
+  final String library =
+      'effects-${pinnedVersion(pin.version, pin.commit)}.aar';
   final List<File> found = <File>[
     for (final FileSystemEntity entity in Directory(
       p.join(builtParent().path, builtParentMaven),

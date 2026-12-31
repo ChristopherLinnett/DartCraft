@@ -562,8 +562,8 @@ void main() {
 
     group('a run that says it has no parent', () {
       const reason =
-          'CRAFT_GATE_NO_PARENT says this run cannot reach the built parent, '
-          'as the hosted run cannot until the parent is released';
+          'CRAFT_GATE_NO_PARENT says this run has no built parent, as the '
+          'hosted run has none';
 
       test('is the one whose environment holds the setting as true and '
           'names no folder of built parents', () {

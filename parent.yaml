@@ -4,3 +4,7 @@ craftbridge:
   repository: https://github.com/ChristopherLinnett/craftbridge
   commit: e61638f117c30b3b66b5b843912b48297cd0e9a6
   version: 0.1.0
+  release:
+    maven: https://github.com/ChristopherLinnett/craftbridge/releases/download
+    pattern: "[revision]/[artifact]-[revision](-[classifier]).[ext]"
+    swift: https://github.com/ChristopherLinnett/craftbridge

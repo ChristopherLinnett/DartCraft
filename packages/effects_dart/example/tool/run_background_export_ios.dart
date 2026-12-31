@@ -22,10 +22,11 @@ import 'proof_app.dart';
 /// `background_export_lines.dart` that need no notification, no service and no restart of the Dart.
 const List<String> iosProofs = <String>[finishFlavor, killedProof];
 
-/// The seconds the export of [finishFlavor] lasts on a simulator, which gives no continued processing task: the
-/// engine's own grace is all that keeps the export going, and it ends well before the 40 seconds the export of the
-/// other driver has.
-const int simulatorSeconds = 10;
+/// The seconds of the composition [finishFlavor] exports on a simulator. A simulator gives no continued processing
+/// task, so the engine's own grace, under half a minute, is all that keeps the export going once another app covers
+/// this one: the 40 seconds of the other driver's could take longer than that. A much shorter one is written on a
+/// fast Mac before the other app is in front, and proves nothing of the background.
+const int simulatorSeconds = 30;
 
 /// What every simulator refuses the request for a continued processing task with, so what the app of a run says when
 /// it has asked for one: unavailable.
