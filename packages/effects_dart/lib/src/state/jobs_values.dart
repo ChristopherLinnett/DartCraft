@@ -131,7 +131,8 @@ enum ExportPhase {
   /// it has not begun is running with no progress until it does, as is one that waits for the
   /// engine's GPU to start. The answer of the one before crosses on a call of its own and can arrive
   /// just after the next one's first report, so both can show as running with progress then. One
-  /// that waits for the memory of another engine's export is running too, with a progress of 0 of 0.
+  /// whose frames the engine still counts, or that waits for the memory of another engine's export,
+  /// is running too, with a progress of 0 of 0.
   running,
 
   /// It ended with the engine's answer: the files are written.

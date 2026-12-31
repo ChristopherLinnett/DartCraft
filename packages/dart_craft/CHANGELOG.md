@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.0
+
+- Built against CraftBridge `e61638f117c3`, moved from `6c62f6aefd0f`. The API surface is unchanged.
+- A preview on its `gpu` feed goes on where the engine's GPU cannot start, drawn on the CPU and shown by the device where that still works: its frames were refused with `GpuRefusal.noDevice` and its status went `lost`. Where the device itself is lost in the start, as an Android driver that refuses one of the engine's programs has it, the engine shows on another, and the preview's next frame attaches its surface there. `GpuChoice.preferred`'s docs tell the whole.
+- A job that reports its progress, such as an export, and that runs on the GPU as an iOS app leaves the foreground, ends with every picture right, where some held what was drawn before them and it still answered that it had finished. It draws the ones it has left on the CPU, also once the app is back.
+- `GpuRefusal.noDevice`'s docs name one more way on: a preview made in the refused one's place draws frames.
+
 ## 0.22.0
 
 - Built against CraftBridge `6c62f6aefd0f`, moved from `deb3f21ae64b`. The API surface is unchanged.
