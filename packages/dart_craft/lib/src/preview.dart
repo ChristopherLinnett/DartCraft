@@ -282,7 +282,8 @@ final class PreviewStats {
   /// Median over the last second of the native time from starting a frame to handing it to the texture: the
   /// whole cost on a `frame` feed; on a `gpu` feed up to the answer of the engine's `present`, which on Android
   /// submits the frame before the GPU has drawn it, so the GPU's work shows later in Flutter's raster, and on iOS
-  /// answers once the GPU has written the frame (see [PreviewHandle.feed]).
+  /// answers once the GPU has written the frame (see [PreviewHandle.feed]). A present first waits for the GPU while
+  /// that has more than a frame or so of the engine's previews left to draw, and the wait counts here.
   final double renderMillis;
 
   @override
@@ -402,15 +403,16 @@ final class PreviewController {
   Future<void>? _disposal;
 
   /// Draws [source] at [seconds]; latest wins natively. Completes with what was drawn, or null when a newer
-  /// request replaced it, when the frame reached no visible surface, or when the preview was disposed before
-  /// it was drawn.
+  /// request replaced it, when the frame reached no visible surface, when, on Android, the GPU was still at the frames
+  /// before it after the engine's five seconds, or when the preview was disposed before it was drawn.
   ///
-  /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when
-  /// the feed could not draw: a [GpuException] where the GPU refused the frame, whose [GpuException.reason] says what
-  /// to do next. On Android's `gpu` feed a frame does not wait for a long job the engine runs, such as an export: it is
-  /// refused with a [BusyException], and the texture keeps the picture before it until the app asks again. One asked
-  /// while the preview waits to draw its picture again, at a new size or on the app's return, waits behind that for the
-  /// job, as every other frame does.
+  /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when the
+  /// feed could not draw: a [GpuException] where the GPU refused the frame, whose [GpuException.reason] says what to
+  /// do next, except an iOS preview's first, which the `frame` feed then draws ([PreviewHandle.feed]). On Android's
+  /// `gpu` feed a frame does not wait for a long job the engine runs, such as an export: it is refused with a
+  /// [BusyException], and the texture keeps the picture before it until the app asks again. One asked while the
+  /// preview waits to draw its picture again, at a new size or on the app's return, waits behind that for the job, as
+  /// every other frame does.
   Future<PreviewShown?> show(
     PreviewSource source, {
     required double seconds,

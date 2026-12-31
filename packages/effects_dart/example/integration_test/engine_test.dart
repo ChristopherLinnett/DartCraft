@@ -19,6 +19,7 @@ import 'package:flutter/widgets.dart' show Text;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'engine_questions.dart';
 import 'support.dart';
 
 /// The names of the compositions [engine]'s document holds, as the engine
@@ -900,6 +901,7 @@ void main() {
           'the started engine',
           end: shutDown,
         );
+        await infoOnceTheGpuStarted(engine);
         final Object renderer = await rendererOf(engine);
         // Which of the two a device answers is the device's own, so it is said
         // where a run on it is read.

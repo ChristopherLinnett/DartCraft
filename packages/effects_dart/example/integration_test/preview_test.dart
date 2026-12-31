@@ -18,6 +18,59 @@ import 'support.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  // Ahead of every other test here that prefers a GPU: the first start of one after the app was
+  // installed is the slow one, and a later one may be over before a first frame is shown.
+  boundedTestWidgets(
+    'a preview asked as soon as the engine has started shows its frame, and '
+    'another once its GPU has started, on the feed it started on',
+    (WidgetTester tester) async {
+      final PreviewScene scene = await PreviewScene.start(
+        GpuChoice.preferred,
+        whileTheGpuStarts: true,
+      );
+      final ItemReference comp = await scene.compositionOf();
+      final PreviewController controller = await scene.previewing();
+
+      /// Shows the frame at [seconds], and answers whether the GPU was still starting once it was
+      /// shown, so that all of it was drawn before the GPU was up.
+      Future<bool> shows(double seconds, String when) async {
+        final PreviewShown? shown = await answered(
+          controller.showComp(comp: comp, seconds: seconds),
+          'the frame shown $when',
+        );
+        final bool starting = saysTheGpuIsStarting(await infoOf(scene.engine));
+        expect(shown?.seconds, seconds, reason: when);
+        final PreviewStatus status = controller.handle.status.value;
+        expect(
+          (status.state, status.feed, status.error),
+          (PreviewState.ready, controller.handle.feed, null),
+          reason: when,
+        );
+        expectPixel(
+          (await textureOf(tester, controller)).middle,
+          solidPixel,
+          'the texture\'s middle, $when',
+        );
+        return starting;
+      }
+
+      // A device may have its GPU up before an engine's first answer, as one whose GPU is software
+      // does, and nothing of the start is left to meet there. So the run says which it met, and
+      // passes on both.
+      final bool whileStarting = await shows(0, 'as the engine has started');
+      // ignore: avoid_print
+      print(
+        whileStarting
+            ? 'the first frame was shown while the GPU was starting'
+            : 'the GPU had started by the time the first frame was shown, so '
+                  'this run shows no frame of a GPU that is starting',
+      );
+      await infoOnceTheGpuStarted(scene.engine);
+      expect(await shows(shownAt, 'once its GPU has'), isFalse);
+    },
+    timeout: testLimit,
+  );
+
   for (final GpuChoice gpu in GpuChoice.values) {
     boundedTestWidgets(
       'a composition of a known colour is that colour, with nothing '

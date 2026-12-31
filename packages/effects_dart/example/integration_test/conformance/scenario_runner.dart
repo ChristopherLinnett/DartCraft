@@ -17,10 +17,10 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:effects_dart/effects_dart.dart';
-import 'package:effects_dart/src/generated/engine_methods.dart';
 import 'package:flutter_test/flutter_test.dart' show TestFailure;
 import 'package:integration_waits/waits.dart';
 
+import '../engine_questions.dart';
 import '../pixels.dart';
 import '../refusal_kind.dart';
 import '../support.dart' show namesIn;
@@ -560,10 +560,7 @@ final class ScenarioRunner {
     try {
       Object? rendersOn;
       if (step.host?.gpu ?? false) {
-        final Object? info = await answered(
-          engine.request(EngineMethods.info, const <String, Object?>{}),
-          'the engine info',
-        );
+        final Object? info = await infoOnceTheGpuStarted(engine);
         if (rendererFailure(info, onTheGPU: gpu) case final String elsewhere) {
           throw RunnerFailure(elsewhere);
         }

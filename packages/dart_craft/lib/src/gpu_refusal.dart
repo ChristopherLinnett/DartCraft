@@ -2,6 +2,7 @@
 
 /// @docImport 'craft_engine.dart';
 /// @docImport 'craft_exception.dart';
+/// @docImport 'preview.dart';
 library;
 
 /// Why the engine's GPU preview refused a call, and what an app does next: the [GpuException.reason] of a frame a
@@ -14,7 +15,8 @@ library;
 ///
 /// A preview attaches its own surface, so where the next step is another draw, a [GpuException] asks an app for nothing
 /// but its frame: the `show` that was refused, made again, or the play, started again. The texture's own picture, which
-/// nobody asked for, is drawn again when the preview's size or its surface changes.
+/// nobody asked for, is drawn again when the preview's size or its surface changes. A GPU that refuses an iOS preview's
+/// first frame gives an app no reason: the `frame` feed draws it ([PreviewHandle.feed]).
 ///
 /// A GPU failure of a call that is no preview's carries a reason as well, [deviceError] where the parent knows no
 /// other in its words.
@@ -43,8 +45,8 @@ final class GpuRefusal {
   /// **Next:** attach the surface, which the next frame drawn does.
   static const GpuRefusal noSurface = GpuRefusal('noSurface');
 
-  /// The engine renders on the CPU: it was started so, found no GPU, or gave its GPU up or lost it, and the surface
-  /// with it.
+  /// The engine renders on the CPU: it was started so, found no GPU it can use, or gave its GPU up or lost it, and the
+  /// surface with it. A GPU that is still starting is no such case: a preview draws on it already.
   ///
   /// **Next:** draw frames instead ([CraftEngine.frameImage]), or draw again once the engine has its GPU back. An iOS
   /// engine that gave its GPU up in the background asks for it again each time the app returns to the foreground, and
@@ -57,7 +59,8 @@ final class GpuRefusal {
   /// **Next:** another surface, which is another preview, or frames instead ([CraftEngine.frameImage]).
   static const GpuRefusal surfaceRefused = GpuRefusal('surfaceRefused');
 
-  /// The device reported an error while the surface was set up or a frame was drawn or shown.
+  /// The device reported an error while the surface was set up or a frame was drawn or shown, or, on iOS, the GPU was
+  /// still at the frames before this one after the engine's five seconds.
   ///
   /// **Next:** try again: the engine and its document are kept. A device that was lost is given up before the engine's
   /// next call, and the refusals after it are [noDevice].

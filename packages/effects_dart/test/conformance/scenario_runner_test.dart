@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../example/integration_test/conformance/corpus.dart';
 import '../../example/integration_test/conformance/scenario_runner.dart';
+import '../../example/integration_test/engine_questions.dart';
 import '../../example/integration_test/refusal_kind.dart';
 import '../support/corpus_text.dart';
 import '../support/engine_life.dart';
@@ -1360,6 +1361,64 @@ method = "noop"
         expect(outcome.steps, 0);
       },
     );
+
+    /// What an engine answers with [answer] once its GPU has started, `info` being asked [asks] times
+    /// while it starts.
+    Answer startingFor(int asks, Answer answer) {
+      int asked = 0;
+      return (String method, Map<String, Object?> params) =>
+          method == EngineMethods.info && asked++ < asks
+          ? <String, Object?>{'gpu': gpuStarting}
+          : answer(method, params);
+    }
+
+    test('a step that asks for the GPU is judged once the GPU has started, by '
+        'where the engine renders then', () async {
+      for (final (Answer settled, List<String> failures)
+          in <(Answer, List<String>)>[
+            (rendersOnTheGPU, <String>[]),
+            (
+              rendersOnTheCPU,
+              <String>[
+                'step 0: the step needs the GPU, and the engine renders on the '
+                    'CPU: "no GPU on this machine"',
+              ],
+            ),
+          ]) {
+        final Rig rig = Rig(
+          answer: startingFor(2, settled),
+          onTheCPU: rendersOnTheCPU,
+          frameIn: answering(),
+        );
+        expect((await rig.run(renders())).failures, failures);
+        expect(
+          rig.transports.first.requests.map((Sent sent) => sent.method),
+          List<String>.filled(3, EngineMethods.info),
+        );
+      }
+    });
+
+    test('a GPU that never starts fails the wait for it, with the engine\'s '
+        'words', () async {
+      final EffectsEngine engine = EffectsEngine(
+        RecordingTransport(
+          answerRequest: startingFor(1 << 30, rendersOnTheGPU),
+        ),
+      );
+      await expectLater(
+        infoOnceTheGpuStarted(engine, within: const Duration(milliseconds: 50)),
+        throwsA(
+          isA<TestFailure>().having(
+            (TestFailure failure) => failure.message,
+            'message',
+            allOf(
+              contains('the start of the engine\'s GPU'),
+              contains(gpuStarting),
+            ),
+          ),
+        ),
+      );
+    });
 
     test('an engine that renders on the CPU and says nothing of why is told as '
         'saying nothing of why', () async {

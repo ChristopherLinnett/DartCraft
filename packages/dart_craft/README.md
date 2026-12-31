@@ -167,15 +167,17 @@ await preview.dispose();
   each. A feed whose engine gave its GPU up stays `lost` until a device and a surface are back, and is never moved to
   the frame feed by it: only an iOS preview's first present moves a preview to frames. What an app is told is the newest
   of each kind and cannot reach Dart while the app is suspended, so on its return an app may hear `lost` and `ready`
-  together. A request made while the app is off the screen waits, and is drawn and answered once it is back.
+  together. A request made while the app is off the screen waits, and is drawn and answered once it is back, as is one
+  that still waited its turn in the engine as the app left.
 - **Android** takes the surface when the activity stops, and nothing takes it again while the app is in the
   background: a memory trim reaches the app's own memory path and touches no surface, so a trip's surface is
   handed back once, with the app's return.
   **iOS** goes `lost` at `didEnterBackground` and redraws at `willEnterForeground`; the display link of a play is
   stopped when the play ends. The parent's own `BackgroundController` gives an engine's GPU up in the background and
   takes it back on the return, and lets go of the buffer a `gpu` feed drew into last; the redraw's present attaches
-  a fresh one, so the preview adds no background handling of its own. A rotation fires no callback of the
-  platform's: the texture changes only through the new size the app asks for, and the next frame is drawn at it.
+  a fresh one, so the preview adds no background handling of its own. The GPU is gone at once, also for a present that
+  still waits its turn, whose refusal is told to nobody. A rotation fires no callback of the platform's: the texture
+  changes only through the new size the app asks for, and the next frame is drawn at it.
 - **A frozen app:** Android freezes the process of an app that is off the screen: a cached app's, and on some phones any
   app's within seconds of its screen going off (the acceptance Xiaomi, HyperOS on Android 17, froze it half a second to
   five seconds after). Then no call of an app's, in either direction, makes progress; no library can prevent that. A

@@ -2457,6 +2457,54 @@ import UIKit
         #expect(size != made.size && standIn.presents.value.count == 3)
     }
 
+    /// The parent takes the engine's GPU at once as the app leaves, ahead of a present that still waits its turn, and
+    /// refuses that present for want of a device.
+    @Test(arguments: [false, true])
+    func aShowWhosePresentTheAppsLeavingTookTheGpuFromIsDrawnOnTheReturnAndStaysOnTheGpu(shownBefore: Bool)
+        async throws
+    {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        if shownBefore { _ = try await show(made, 1) }
+        let drawing = Shared<Task<PreviewShownMessage?, any Error>?>(nil)
+        try await leavingRefusesThePresent(of: standIn) { drawing.value = showing(made, 2) }
+        await MainActor.run { previews.backOnScreen() }
+        #expect(try await drawing.value?.value?.seconds == 2)
+        let back = await events().compactMap(\.status).last
+        #expect(back?.state == .ready && back?.feed == .gpu && back?.failure == nil)
+        #expect(!notes.value.contains { $0.hasPrefix(Self.setUpFailed) })
+    }
+
+    @Test func aPlaysFrameTheAppsLeavingTookTheGpuFromTellsNoFailureAndTheReturnDrawsThePicture() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let started = try await played(made)
+        try await vsync(Self.t0)
+        _ = try await started.value
+        try await leavingRefusesThePresent(of: standIn) { pacers.vsync(Self.t0 + 33_334) }
+        await MainActor.run { previews.backOnScreen() }
+        try await eventually("the picture is drawn again") { self.drawnCount() == 2 }
+        let back = await events().compactMap(\.status).last
+        #expect(back?.state == .ready && back?.feed == .gpu && back?.failure == nil)
+    }
+
+    /// Has the app leave the screen while the present `ask` brings about waits in the engine, which then refuses it for
+    /// want of a device, and holds the preview to what a trip off the screen tells: `lost`, with no failure.
+    private func leavingRefusesThePresent(of standIn: StandInBufferPreview, _ ask: () -> Void) async throws {
+        let gate = Gate()
+        standIn.holding.value = gate
+        standIn.answers.value = [.failure(.Gpu(detail: try #require(StandInEngine.gpuWords["noDevice"])))]
+        ask()
+        await gate.arrival()
+        standIn.holding.value = nil
+        await MainActor.run { previews.leftScreen() }
+        gate.open()
+        try await noDrawsInFlight("the refused present has ended")
+        #expect(standIn.answers.value.isEmpty)
+        let away = await events().compactMap(\.status).last
+        #expect(away?.state == .lost && away?.failure == nil)
+    }
+
     @Test func aStatusToldAsAFrameGoesIntoTheTextureNamesTheFeedThatDrewIt() async throws {
         let standIn = StandInBufferPreview()
         let made = try await gpuPreview(standIn)

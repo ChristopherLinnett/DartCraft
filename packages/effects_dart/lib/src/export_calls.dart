@@ -94,10 +94,11 @@ extension ExportCalls on EffectsEngine {
   /// of [output] leaves out the names that begin so.
   ///
   /// An engine renders one export at a time: of two started together it takes either first, and
-  /// the other reports nothing until it begins. The job's answer overtakes the reports sent just
-  /// before it, so the last report heard need not count every frame done. An export the engine
-  /// has begun makes an undo step, a cancelled one too, and one more for each item it takes off the
-  /// project's render queue, the export before it among them, so that it renders alone.
+  /// the other reports nothing until it begins. Nor does one asked while the engine's GPU is still
+  /// starting, which it waits for ([GpuChoice.preferred]). The job's answer overtakes the reports
+  /// sent just before it, so the last report heard need not count every frame done. An export the
+  /// engine has begun makes an undo step, a cancelled one too, and one more for each item it takes
+  /// off the project's render queue, the export before it among them, so that it renders alone.
   ///
   /// The exports of two engines run side by side, into one folder too, where the device has the
   /// memory for both. Where it has not, the one started later waits for the other to end: it

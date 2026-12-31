@@ -27,6 +27,7 @@ import 'package:effects_dart/effects_dart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../integration_test/engine_questions.dart' show infoOnceTheGpuStarted;
 import '../integration_test/support.dart' show foldersIn, makeSolidComposition;
 
 const List<(int, int)> sizes = <(int, int)>[
@@ -185,6 +186,8 @@ Future<void> _measure(MeasuringRun run) async {
     'the engine\'s start',
     () => EffectsEngine.start(folders: foldersIn('${scratch.path}/container')),
   );
+  // What is measured is the engine on its GPU, which it answers before.
+  await run.on('the GPU\'s start', () => infoOnceTheGpuStarted(engine));
   run.row('device', <String, Object?>{
     'system': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
     'baseMB': (ProcessInfo.currentRss / 1048576).round(),

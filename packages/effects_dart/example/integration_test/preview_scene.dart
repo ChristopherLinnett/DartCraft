@@ -128,15 +128,22 @@ void expectPixel(Pixel pixel, Pixel expected, String what) {
 /// a preview or a composition through them. What the scene starts is given back with the test
 /// that started it: the engine shuts down, every preview disposes.
 final class PreviewScene {
-  /// Starts the engine with [gpu] and finds its core handle beside it.
-  static Future<PreviewScene> start(GpuChoice gpu) async {
+  /// Starts the engine with [gpu] and finds its core handle beside it. The engine's GPU has started
+  /// by then, so a test draws on the GPU it asks for, unless the test is of an engine
+  /// [whileTheGpuStarts].
+  static Future<PreviewScene> start(
+    GpuChoice gpu, {
+    bool whileTheGpuStarts = false,
+  }) async {
     await _readFigures();
+    final EffectsEngine engine = await made(
+      EffectsEngine.start(gpu: gpu),
+      'the started engine',
+      end: (held) => held.shutDown(),
+    );
+    if (!whileTheGpuStarts) await infoOnceTheGpuStarted(engine);
     return PreviewScene._(
-      engine: await made(
-        EffectsEngine.start(gpu: gpu),
-        'the started engine',
-        end: (held) => held.shutDown(),
-      ),
+      engine: engine,
       core: (await answered(
         CraftEngine.running(noun: effectsNoun),
         'the running engines',

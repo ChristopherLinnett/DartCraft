@@ -67,10 +67,12 @@ final class EffectsEngine {
   /// one too, and the document it answers holds it from then on and ends it with its own end.
   ///
   /// The engine starts in [folders], or in the folders the platform gives the app when there are
-  /// none, and asks for a GPU as [gpu] says. It has its own thread and its own document, which it
-  /// keeps in memory and nowhere on disk until a call writes one. The start checks that it can
-  /// write where the folders point, and removes what an export the system stopped had written:
-  /// [recovery] tells what it did, and the docs of `EffectsEngine.export` what it leaves.
+  /// none, and asks for a GPU as [gpu] says, whose start it does not wait for: what the engine does
+  /// until then is told in the docs of [GpuChoice.preferred]. It has its own thread and its own
+  /// document, which it keeps in memory and nowhere on disk until a call writes one. The start
+  /// checks that it can write where the folders point, and removes what an export the system stopped
+  /// had written: [recovery] tells what it did, and the docs of `EffectsEngine.export` what it
+  /// leaves.
   ///
   /// Starting again starts another engine, with a document of its own: an app may run one for each
   /// document. An engine runs until [shutDown], or until the Flutter engine that started it

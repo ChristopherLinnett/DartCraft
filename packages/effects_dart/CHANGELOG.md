@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0
+
+- Built against CraftBridge `6c62f6aefd0f`, moved from `deb3f21ae64b`. The API surface is unchanged.
+- `EffectsDocument.start` and `EffectsEngine.start` no longer wait for the GPU, and neither does the first call after them: the engine draws frames and previews on the CPU until its GPU has started. An export, a template's render and a content fill started as a job wait for the GPU before they begin, so what they write does not depend on how early they were asked; they report nothing until then, a cancel stops them, and an iOS app that leaves the foreground meanwhile has them render on the CPU. The 0.22.0 of `dart_craft` says what else changes with it.
+- On an iPhone an export whose frames take buffers of many sizes, as an animated blur's do, no longer fills the app's memory with buffers it has already let go of.
+- An engine an app starts after its first starts sooner, since the phone's own fonts are read once for all of them.
+
 ## 0.21.0
 
 - Built against CraftBridge `deb3f21ae64b`, moved from `cf45c114ae79`. The API surface is unchanged.
