@@ -2,6 +2,7 @@
 
 /// @docImport 'craft_engine.dart';
 /// @docImport 'craft_exception.dart';
+/// @docImport 'preview.dart';
 library;
 
 /// Why the engine's GPU preview refused a call, and what an app does next: the [GpuException.reason] of a frame a
@@ -14,7 +15,8 @@ library;
 ///
 /// A preview attaches its own surface, so where the next step is another draw, a [GpuException] asks an app for nothing
 /// but its frame: the `show` that was refused, made again, or the play, started again. The texture's own picture, which
-/// nobody asked for, is drawn again when the preview's size or its surface changes.
+/// nobody asked for, is drawn again when the preview's size or its surface changes. A GPU that refuses an iOS preview's
+/// first frame gives an app no reason: the `frame` feed draws it ([PreviewHandle.feed]).
 ///
 /// A GPU failure of a call that is no preview's carries a reason as well, [deviceError] where the parent knows no
 /// other in its words.

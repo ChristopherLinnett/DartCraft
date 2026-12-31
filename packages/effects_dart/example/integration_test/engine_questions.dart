@@ -80,6 +80,16 @@ Future<String> _call(
 const String gpuStarting =
     'the GPU is starting; renders run on the CPU until it is ready';
 
+/// What [engine] answers `info` with.
+Future<Object?> infoOf(EffectsEngine engine) =>
+    answered(engine.request(EngineMethods.info), 'the engine\'s info');
+
+/// Whether [info], as [infoOf] answers it, says that the engine's GPU is still starting.
+bool saysTheGpuIsStarting(Object? info) => switch (info) {
+  {'gpu': gpuStarting} => true,
+  _ => false,
+};
+
 /// What [engine] answers `info` with once that no longer says that its GPU is starting, asked again
 /// until then: it names the adapter by then, or why the engine renders on the CPU. An engine answers
 /// before its GPU has started, so whoever needs what it draws drawn on the GPU waits here first. The
@@ -90,16 +100,7 @@ Future<Object?> infoOnceTheGpuStarted(
 }) async {
   Object? info;
   await waitUntil(
-    () async {
-      info = await answered(
-        engine.request(EngineMethods.info),
-        'the engine\'s info',
-      );
-      return switch (info) {
-        {'gpu': gpuStarting} => false,
-        _ => true,
-      };
-    },
+    () async => !saysTheGpuIsStarting(info = await infoOf(engine)),
     'the start of the engine\'s GPU',
     standsAt: () => gpuStarting,
     within: within,

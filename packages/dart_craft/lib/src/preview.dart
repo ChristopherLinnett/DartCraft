@@ -406,12 +406,13 @@ final class PreviewController {
   /// request replaced it, when the frame reached no visible surface, when, on Android, the GPU was still at the frames
   /// before it after the engine's five seconds, or when the preview was disposed before it was drawn.
   ///
-  /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when
-  /// the feed could not draw: a [GpuException] where the GPU refused the frame, whose [GpuException.reason] says what
-  /// to do next. On Android's `gpu` feed a frame does not wait for a long job the engine runs, such as an export: it is
-  /// refused with a [BusyException], and the texture keeps the picture before it until the app asks again. One asked
-  /// while the preview waits to draw its picture again, at a new size or on the app's return, waits behind that for the
-  /// job, as every other frame does.
+  /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when the
+  /// feed could not draw: a [GpuException] where the GPU refused the frame, whose [GpuException.reason] says what to
+  /// do next, except an iOS preview's first, which the `frame` feed then draws ([PreviewHandle.feed]). On Android's
+  /// `gpu` feed a frame does not wait for a long job the engine runs, such as an export: it is refused with a
+  /// [BusyException], and the texture keeps the picture before it until the app asks again. One asked while the
+  /// preview waits to draw its picture again, at a new size or on the app's return, waits behind that for the job, as
+  /// every other frame does.
   Future<PreviewShown?> show(
     PreviewSource source, {
     required double seconds,
