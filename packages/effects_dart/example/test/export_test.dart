@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/support/engine_life.dart';
+import 'export_service.dart';
 import 'stand_in_engine.dart';
 
 /// One line of what the engine's `renderQueue.formats` can answer.
@@ -109,6 +110,12 @@ void main() {
   /// What the export service answers its `start` with, when the system refuses one.
   PlatformException? serviceRefusal;
 
+  /// The name of the export the service was last asked to start for.
+  int? serviceToken;
+
+  /// What the export service's `start` waits for before it answers, when set.
+  Future<void>? serviceStartsWhen;
+
   /// Where the engine's job writes its movie: the example's temporary file, which the stand-in
   /// engine does not write itself, so every test that ends a job lays the file down first, as an
   /// engine would have while the job was still the engine's to hold.
@@ -161,6 +168,7 @@ void main() {
     gallery.frame = null;
     gallery.held = null;
     serviceRefusal = null;
+    serviceStartsWhen = null;
     // Widget tests stand on Android's word for their platform, so every export here runs under
     // the example's own service exactly as it does on a phone, over the mocked channel below.
     // One export runs under that service at a time, so every test ends the export it starts.
@@ -170,6 +178,10 @@ void main() {
           (MethodCall call) {
             if (call.method == 'start' && serviceRefusal != null) {
               throw serviceRefusal!;
+            }
+            if (call.method == 'start') {
+              serviceToken = (call.arguments as Map)['token'] as int;
+              return serviceStartsWhen;
             }
             return null;
           },
@@ -313,6 +325,85 @@ void main() {
       // freed only when the export it holds has ended.
       job.finish(const <String, Object?>{'ok': true});
       await settleWork(tester);
+    },
+  );
+
+  testWidgets(
+    'a task the system takes back is the export’s it was given for: one started '
+    'before the cancel has answered keeps its own',
+    (WidgetTester tester) async {
+      await open(tester);
+      await startExport(tester);
+      final StandInJob first = engine.life.jobs.last;
+      final Completer<void> answer = Completer<void>();
+      first.cancelAnswersWhen = answer.future;
+      unawaited(serviceCalls('cancel', token: serviceToken));
+      await settleWork(tester);
+      expect(first.cancels, 1);
+      expect(find.text('The export was stopped.'), findsOne);
+
+      await startExport(tester);
+      final StandInJob second = engine.life.jobs.last;
+      expect(second.startedHeld, isTrue);
+      // Nothing of the first is told while its cancel waits: the word comes
+      // with the answer, which is what keeps it behind the second's start.
+      expect(first.heldWords, isEmpty);
+      answer.complete();
+      await settleWork(tester);
+      // Ended before anything is judged: one export runs under the service at a time, over the tests too.
+      second.finish(const <String, Object?>{'ok': true});
+      await settleWork(tester);
+      expect(second.heldWords, isEmpty);
+      expect(first.heldWords, <bool>[false]);
+    },
+  );
+
+  testWidgets(
+    'an export the engine would not start is told in its words, to the offer '
+    'that asked for it too, and the next one starts',
+    (WidgetTester tester) async {
+      await open(tester);
+      engine.life.startsWhen = Future<void>.error(
+        const InternalErrorException('no job', message: 'no job was to be had'),
+      )..ignore();
+      final Completer<void> started = Completer<void>();
+      final Future<void> told = expectLater(
+        started.future,
+        throwsA(isA<ExportRefusedToStart>()),
+      );
+      unawaited(runs.export(runs.formats.value!.first, started: started));
+      await settleWork(tester);
+      await told;
+      expect(
+        find.text('The export was not started: no job was to be had'),
+        findsOne,
+      );
+      expect(engine.life.jobs, isEmpty);
+
+      engine.life.startsWhen = null;
+      await startExport(tester);
+      expect(engine.life.jobs, hasLength(1));
+      engine.life.jobs.last.finish(const <String, Object?>{'ok': true});
+      await settleWork(tester);
+    },
+  );
+
+  testWidgets(
+    'a project that closes while the service is starting exports nothing, and '
+    'says so',
+    (WidgetTester tester) async {
+      await open(tester);
+      final Completer<void> starts = Completer<void>();
+      serviceStartsWhen = starts.future;
+      final Future<void> asked = runs.export(runs.formats.value!.first);
+      await tester.pump();
+      await tester.runAsync(session.close);
+      starts.complete();
+      await settleWork(tester);
+      await asked;
+      expect(engine.life.jobs, isEmpty);
+      expect(runs.outcome.value?.kind, ExportEnd.refused);
+      expect(runs.outcome.value?.words, contains('the project is closing'));
     },
   );
 

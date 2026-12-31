@@ -25,7 +25,9 @@
 // covered by another app by hand. `finish` with `background_export_seconds` of a minute or so runs on in
 // the background for minutes, far past the engine's own seconds, and says for how long the app had been
 // away as it ended. `taken-back` tells the system nothing of the export's progress, so the system takes
-// its task back within a minute, and the export has to end cancelled, with none of its files left.
+// its task back within a minute, and the export has to end cancelled, with none of its files left. The
+// engine's own seconds end an export no task holds in the same way, so the run holds only where the task's
+// expiry asked for the cancel.
 
 // The lines are this program's output.
 // ignore_for_file: avoid_print
@@ -214,6 +216,7 @@ Future<void> start() async {
     await Future<void>.delayed(beforeExport);
   }
   final Completer<EngineJob> begun = Completer<EngineJob>();
+  _Unreported? unreported;
   final BackgroundExport export = await BackgroundExport.start((
     bool systemHeld,
   ) async {
@@ -228,7 +231,7 @@ Future<void> start() async {
       systemHeld: systemHeld,
     );
     begun.complete(job);
-    return flavor == takenBackFlavor ? _Unreported(job) : job;
+    return flavor == takenBackFlavor ? unreported = _Unreported(job) : job;
   });
   final EngineJob job = await begun.future;
   // An export that ends with no frame rendered closes its reports, and how it ended is weighed below.
@@ -277,7 +280,7 @@ Future<void> start() async {
   final bool held = flavor == finishFlavor
       ? finished && away && whole
       : flavor == takenBackFlavor
-      ? cancelled && away
+      ? cancelled && away && (unreported?.takenBack ?? false)
       : (finished && whole) || cancelled;
   say(
     '$proofWord RESULT ${failure ?? 'finished'}, app away at its end: $away, for $awaySeconds s, '
@@ -294,6 +297,10 @@ final class _Unreported implements EngineJob {
 
   final EngineJob _job;
 
+  /// Whether the native side has asked for the export's cancel, which on an iPhone it does for one thing alone: the
+  /// expiry of the task the system gave.
+  bool takenBack = false;
+
   @override
   int get id => _job.id;
 
@@ -307,7 +314,10 @@ final class _Unreported implements EngineJob {
   Future<Object?> get result => _job.result;
 
   @override
-  Future<void> cancel() => _job.cancel();
+  Future<void> cancel() {
+    takenBack = true;
+    return _job.cancel();
+  }
 
   @override
   Future<void> systemHeld() => _job.systemHeld();

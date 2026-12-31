@@ -12,10 +12,11 @@ import UIKit
 /// controller: the task it asks UIKit for is the test's to run out.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2))) struct SystemHoldTests {
-    /// The frames of the exported second.
-    private static let frames = 30
+    private static let frameRate = 30
+    /// The seconds of the exported composition: enough that the export still runs as a test ends the time it runs in.
+    private static let seconds = 4
 
-    /// An engine with a composition of ``frames`` frames, an empty folder for its export, and what UIKit answers.
+    /// An engine with a composition of ``seconds`` seconds, an empty folder for its export, and what UIKit answers.
     @MainActor private final class Fixture {
         let time: EngineBackgroundTime
         let folder = URL.temporaryDirectory.appending(path: "system-hold-\(UUID().uuidString)")
@@ -29,8 +30,11 @@ import UIKit
             session = try await plugin.host.beginSession().session
             engine = try await plugin.host.startEffects(gpu: .cpuOnly)
             try await plugin.host.exec(
-                "comp.new", ["width": 320, "height": 180, "frameRate": SystemHoldTests.frames, "duration": 1],
-                on: engine, session: session)
+                "comp.new",
+                [
+                    "width": 320, "height": 180, "frameRate": SystemHoldTests.frameRate,
+                    "duration": SystemHoldTests.seconds,
+                ], on: engine, session: session)
             try await plugin.host.exec("layer.newSolid", ["color": "#3366ff"], on: engine, session: session)
         }
 
@@ -48,6 +52,13 @@ import UIKit
             }
             try await time.isAsked()
             return (job, end)
+        }
+
+        /// Runs out the time the export runs in. It fails where the export has ended by then, since one that no longer
+        /// runs goes on past nothing.
+        func runOut() throws {
+            try #require(time.running == 1, "the export ended before its time ran out")
+            time.runOut()
         }
 
         func say(systemHeld: Bool, of job: Int64) async throws {
@@ -69,7 +80,7 @@ import UIKit
     @Test func anExportNoTaskOfTheSystemHoldsIsCancelledAsTheTimeOfTheEnginesOwnTaskRunsOut() async throws {
         try await overAnEngine { made in
             let export = try await made.export(systemHeld: false)
-            made.time.runOut()
+            try made.runOut()
             await expectCancelled(export.end)
             #expect(try made.left().isEmpty)
         }
@@ -78,10 +89,10 @@ import UIKit
     @Test func anExportStartedHeldGoesOnPastTheTimeOfTheEnginesOwnTaskAndEndsWhole() async throws {
         try await overAnEngine { made in
             let export = try await made.export(systemHeld: true)
-            made.time.runOut()
+            try made.runOut()
             #expect(made.time.running == 0, "the engine ends its task as its time runs out")
             try await export.end.value
-            #expect(try made.left().count == Self.frames)
+            #expect(try made.left().count == Self.frameRate * Self.seconds)
         }
     }
 
@@ -89,17 +100,17 @@ import UIKit
         try await overAnEngine { made in
             let export = try await made.export(systemHeld: false)
             try await made.say(systemHeld: true, of: export.job)
-            made.time.runOut()
+            try made.runOut()
             #expect(made.time.running == 0, "the engine ends its task as its time runs out")
             try await export.end.value
-            #expect(try made.left().count == Self.frames)
+            #expect(try made.left().count == Self.frameRate * Self.seconds)
         }
     }
 
     @Test func anExportSaidHeldNoLongerAsksForTheTimeItNoLongerHasAndIsCancelledWhereThereIsNone() async throws {
         try await overAnEngine { made in
             let export = try await made.export(systemHeld: true)
-            made.time.runOut()
+            try made.runOut()
             made.time.grants = false
             try await made.say(systemHeld: false, of: export.job)
             #expect(made.time.asked == 2)

@@ -153,6 +153,10 @@ final class StandInJob implements EngineJob {
   /// What a cancel fails with, when set: the engine could not be told, so the job goes on.
   CraftException? cancelFailure;
 
+  /// What the answer of a cancel waits for, when set, once the cancel has stopped the job: how a test has
+  /// the job's end told before the answer, as a bridge that is slow to answer does.
+  Future<void>? cancelAnswersWhen;
+
   /// How the job had settled to end before a cancel was read, when set, by [finish] or by [fail]: a
   /// told cancel is counted and stops nothing — the job ends so, as a call that had its answer or
   /// its failure settled before the cancel reached it keeps it.
@@ -215,9 +219,10 @@ final class StandInJob implements EngineJob {
     final void Function()? end = settled;
     if (end != null) {
       end();
-      return;
+    } else {
+      fail(const CancelledException(message: 'the stand-in stopped the job'));
     }
-    fail(const CancelledException(message: 'the stand-in stopped the job'));
+    await cancelAnswersWhen;
   }
 
   @override

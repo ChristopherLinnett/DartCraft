@@ -328,19 +328,20 @@ final class ExportRuns {
       // that cannot be had, and leaves nothing behind.
       temporaryMovies.createSync(recursive: true);
       made = _nameMovieWhereNoneStands(format);
-      final BackgroundExport underService = await BackgroundExport.start((
-        bool systemHeld,
-      ) {
+      await BackgroundExport.start((bool systemHeld) {
+        if (_ending) {
+          throw StateError('the project is closing');
+        }
         answer = controller.start(
           output: made!.path,
           format: format.queueFormat,
           systemHeld: systemHeld,
         );
-        return Future<EngineJob>.value(_ControllerJob(controller, answer));
+        // The job itself, since the controller may run another export by the time the service has
+        // a word for this one. The start was not refused, so there is one: the controller stands,
+        // and nothing else was exporting.
+        return controller.job!;
       });
-      // The export ends where the controller hears it, in [answer]; the service's copy of the
-      // job's own answer is taken in here so an ended one goes to no ear that was not asked.
-      unawaited(underService.result.catchError((Object _) => null));
       if (started != null && !started.isCompleted) {
         started.complete();
       }
@@ -356,24 +357,16 @@ final class ExportRuns {
       );
       return;
     } on Object catch (refusal) {
-      // A second export while one runs is the controller's refusal, and the service's own, and
-      // this is their backstop beside the phase guard. The name was taken where nothing stood,
-      // so the file here, if the engine made one before refusing, is the one this asking named.
+      // The engine's refusal of the start, told in its own words; and the backstop beside the phase
+      // guard, since a second export while one runs is the service's refusal. The name was taken
+      // where nothing stood, so the file here, if the engine made one before refusing, is the one
+      // this asking named.
       _remove(made);
       _refused(started, 'The export was not started: $refusal');
       return;
     }
     final File temp = made;
-    final ExportStatus ended;
-    try {
-      ended = await answer;
-    } on CraftException catch (refusal) {
-      // A start the engine refused outright answers as this error and no status: the export never
-      // began, and there is nothing at the temporary path for it to have left.
-      _remove(temp);
-      _refused(started, 'The export was not started: ${refusal.message}');
-      return;
-    }
+    final ExportStatus ended = await answer;
     switch (ended.stage) {
       case ExportStage.done:
         await _saveToGallery(temp);
@@ -514,86 +507,6 @@ final class ExportRuns {
       return null;
     } on FileSystemException catch (failure) {
       return '${failure.message} (${file.path})';
-    }
-  }
-}
-
-/// The export a controller runs, told as the engine job the platform's recipe needs: it reports
-/// the controller's progress, ends with the controller's answer, and stops at the controller's
-/// stop, so the notification's Cancel and the system's taking its time back come to the very
-/// export the pane shows. `ExportController` holds its job to itself; this is the window onto it.
-final class _ControllerJob implements EngineJob {
-  /// A window on the export [answer] is, of the [controller] running it.
-  _ControllerJob(this.controller, this.answer) {
-    controller.status.addListener(_reported);
-    answer.then(_settled, onError: (Object failure) => _failure(failure));
-  }
-
-  final ExportController controller;
-  final Future<ExportStatus> answer;
-  final StreamController<Progress> _progress = StreamController<Progress>();
-  final Completer<Object?> _result = Completer<Object?>();
-  Progress? _seen;
-
-  @override
-  int get id => controller.status.value.jobId ?? _noId;
-
-  @override
-  String get method => 'export';
-
-  @override
-  Stream<Progress> get progress => _progress.stream;
-
-  @override
-  Future<Object?> get result => _result.future;
-
-  @override
-  Future<void> cancel() => controller.cancel();
-
-  @override
-  Future<void> systemHeld() => controller.systemHeld();
-
-  @override
-  Future<void> systemHeldNoLonger() => controller.systemHeldNoLonger();
-
-  /// What [id] is before the engine has answered the export's job, which is no engine's number.
-  static const int _noId = 0;
-
-  void _reported() {
-    final Progress? report = controller.status.value.progress;
-    if (report != null && report != _seen) {
-      _seen = report;
-      _progress.add(report);
-    }
-  }
-
-  /// A controller whose `start` threw answers no status at all — the refusal is the answer — and
-  /// the window to it closes with the throw, so nothing the platform follows hangs open.
-  void _failure(Object failure) {
-    controller.status.removeListener(_reported);
-    _progress.close();
-    _result.completeError(failure);
-  }
-
-  void _settled(ExportStatus status) {
-    controller.status.removeListener(_reported);
-    _progress.close();
-    switch (status.stage) {
-      case ExportStage.done:
-        _result.complete(status.result);
-      case ExportStage.cancelled:
-        _result.completeError(
-          const CancelledException(message: 'The export was stopped.'),
-        );
-      case ExportStage.failed:
-        // A status that is failed always carries what failed it, as its own doc says.
-        _result.completeError(status.failure!);
-      case ExportStage.idle || ExportStage.starting || ExportStage.running:
-        // A status that is not ended comes only when the controller was disposed of while it
-        // exported — the answer is the status as it then stands. The window closes with it; the
-        // export itself runs on in the engine until its document ends, and its file is whatever
-        // the ending leaves, told by the folder as it stands.
-        _result.complete(status.result);
     }
   }
 }

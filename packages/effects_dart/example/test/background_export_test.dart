@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'export_service.dart';
+
 /// An engine job the test drives: its reports, its answer and what was asked of it.
 final class FakeJob implements EngineJob {
   final StreamController<Progress> reports = StreamController<Progress>();
@@ -95,21 +97,6 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
     messenger.setMockMethodCallHandler(exportServiceChannel, null);
   });
-
-  /// What the notification's Cancel is to Dart: a call from the service, naming the export it
-  /// stands under when it names [token].
-  Future<void> serviceCalls(String method, {int? token}) async {
-    await messenger.handlePlatformMessage(
-      exportServiceChannel.name,
-      exportServiceChannel.codec.encodeMethodCall(
-        MethodCall(
-          method,
-          token == null ? null : <String, int>{'token': token},
-        ),
-      ),
-      (ByteData? _) {},
-    );
-  }
 
   test('the service is asked for before the export starts, its progress is '
       'shown as it comes, and the service ends once the export has '
