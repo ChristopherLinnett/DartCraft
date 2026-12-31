@@ -60,9 +60,7 @@ List<Package> _apps(Gate gate, String platform) => [
 /// name inside the stage, as the `generated` stage fails.
 String? _withoutParent(Gate gate) {
   final without = runWithoutParent(gate.environment);
-  return without == null
-      ? null
-      : 'it builds against the built parent, and $without';
+  return without == null ? null : 'it needs the built parent, and $without';
 }
 
 /// The folder of the built parent of the pin, or null once the gate has said

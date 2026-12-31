@@ -4,18 +4,7 @@
 import Foundation
 import PackageDescription
 
-// One place for every plugin of every repository, named by CRAFTBRIDGE_PARENTS alone, and in it one folder per
-// pinned commit that is never changed after it is made, so a parent of another commit cannot be there. There is
-// no default: a manifest that cannot see the variable refuses with the fix. Resolved, so that every manifest
-// names the one package at the one path: Xcode refuses one package at two paths.
-guard let parents = ProcessInfo.processInfo.environment["CRAFTBRIDGE_PARENTS"], !parents.isEmpty else {
-  fatalError("CRAFTBRIDGE_PARENTS is not set: set it to the folder of built CraftBridge parents (dart run craft_gate:parent build makes one there); an IDE sees it only when started from a shell that has it")
-}
-let parent = URL(fileURLWithPath: parents).appendingPathComponent("e61638f117c3").resolvingSymlinksInPath()
-if !FileManager.default.fileExists(atPath: parent.appendingPathComponent("ios/sdk/Package.swift").path) {
-  fatalError("no built CraftBridge parent for the pinned commit e61638f117c30b3b66b5b843912b48297cd0e9a6 in \(parent.path); build that commit with dart run craft_gate:parent build")
-}
-let craftbridge: Package.Dependency = .package(name: "craftbridge", path: parent.appendingPathComponent("ios/sdk").path)
+let craftbridge: Package.Dependency = .package(url: "https://github.com/ChristopherLinnett/craftbridge", exact: "0.1.0")
 
 let package = Package(
   name: "effects_dart",

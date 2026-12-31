@@ -32,9 +32,8 @@ final _listing = 'xcrun ${simctlListArguments.join(' ')}';
 /// What the run that cannot reach the parent says of a native stage in place
 /// of running it.
 const _withoutParent =
-    'skipped: it builds against the built parent, and CRAFT_GATE_NO_PARENT '
-    'says this run cannot reach the built parent, as the hosted run cannot '
-    'until the parent is released';
+    'skipped: it needs the built parent, and CRAFT_GATE_NO_PARENT says this '
+    'run has no built parent, as the hosted run has none';
 
 /// What a stage says first of a tool the machine can have and lacks, before
 /// what is lacking and the fix.
