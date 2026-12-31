@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.0
+
+- Built against CraftBridge `e61638f117c3`, moved from `6c62f6aefd0f`. The API surface is unchanged.
+- An export, a template's render and a content fill that run on the GPU as an iOS app leaves the foreground end with every picture right, where some held what was drawn before them and the job still answered that it had finished. They draw the ones they have left on the CPU, also once the app is back, and take as long as the CPU needs.
+- An export counts what its frames take in memory, blurs, nested compositions and motion blur among it, where it took every frame of a size for a plain one, so the system no longer ends the app in the middle of an export of a heavy composition. It draws as many frames at once as fit. One whose heaviest frame does not fit is refused before anything is written, as a `CommandFailedException`, where it began and could take the app with it, and two engines' exports run side by side only where the device has the memory for all that both draw at once. The count comes before the first frame and takes seconds for an hour of heavy ones: the export reports 0 of 0 frames until then, and a cancel stops it.
+- `PlaybackController.play`'s docs say that an iOS preview's own first frame, where the GPU refuses it, is drawn by the `frame` feed and fails nothing.
+- The 0.23.0 of `dart_craft` says what changes for a preview whose engine's GPU cannot start.
+
 ## 0.22.0
 
 - Built against CraftBridge `6c62f6aefd0f`, moved from `deb3f21ae64b`. The API surface is unchanged.

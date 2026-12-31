@@ -2748,6 +2748,23 @@ class PreviewTest : HostTesting() {
         assertNull(lost.failure!!.reason)
     }
 
+    @Test fun `a slot the engine let go is attached again by the next frame, which draws and tells of no loss`() {
+        val door = GpuStandIn()
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        val drawn = door.held.single()
+        // The device was lost as the GPU started, and every slot with it, and the engine has another to attach to.
+        door.dropSlots()
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
+        val now = door.held.single()
+        assertNotSame(drawn, now)
+        assertSame(drawn.window, now.window)
+        assertEquals(1, now.presents.size)
+        assertEquals(1, drawn.presents.size)
+        assertNull(statusOf(preview).failure)
+        assertTrue(states().none { it == PreviewStateMessage.LOST })
+    }
+
     @Test fun `a slot the engine let go with its GPU is attached again by the next frame, whose refusal loses the preview until a frame draws`() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)

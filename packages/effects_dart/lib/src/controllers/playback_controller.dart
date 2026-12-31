@@ -120,7 +120,8 @@ final class PlaybackController extends DocumentController {
   /// play refused for them
   /// leaves the play before it running; and the [CraftException] the composition's read or the preview refuses it
   /// with, as [PreviewController.play] does: a [GpuException] with its reason where the GPU refused the first frame,
-  /// and an [InternalErrorException] where the preview or the engine went before that frame was drawn. A refusal that
+  /// except an iOS preview's own first, which the `frame` feed then draws ([PreviewHandle.feed]), and an
+  /// [InternalErrorException] where the preview or the engine went before that frame was drawn. A refusal that
   /// comes after this one hands anything over leaves nothing of the controller's playing, the play before it included.
   Future<PreviewPlayback> play({
     double from = 0,
