@@ -260,8 +260,9 @@ Future<void> expectEndedExport({
 /// and holds it to a finished movie: video, not missing, [width] by [height], exactly [frames]
 /// frames, and H.264. This is how a movie standing at an export's output is told to be that
 /// export's own whole file: a truncated movie answers other frames or no footage, and a file
-/// that is no movie at all is not imported as footage, and either fails here by name.
-Future<void> expectFinishedMovie(
+/// that is no movie at all is not imported as footage, and either fails here by name. Answers the
+/// footage, for a test that looks at its pictures too.
+Future<ItemReference> expectFinishedMovie(
   EffectsEngine engine, {
   required String path,
   required int width,
@@ -279,13 +280,11 @@ Future<void> expectFinishedMovie(
     hasLength(1),
     reason: '$path is no movie the engine imports: $imported',
   );
+  final ItemReference movie = ItemReference.number(
+    (items.single! as num).toInt(),
+  );
   final Map<String, Object?> probed =
-      (await answered(
-            engine.item.metadata(
-              item: ItemReference.number((items.single! as num).toInt()),
-            ),
-            'the metadata',
-          ))!
+      (await answered(engine.item.metadata(item: movie), 'the metadata'))!
           as Map<String, Object?>;
   final Map<String, Object?> footage = probed['item']! as Map<String, Object?>;
   expect(footage, containsPair('hasVideo', true));
@@ -300,6 +299,7 @@ Future<void> expectFinishedMovie(
         'file, with every frame it was asked to render',
   );
   expect(footage['codec'], startsWith('H.264'));
+  return movie;
 }
 
 /// Makes a composition named [name] in [engine], of [seconds] seconds at 30 frames a second and

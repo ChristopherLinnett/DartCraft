@@ -1,5 +1,6 @@
 package io.github.christopherlinnett.dartcraft.dart_craft_example
 
+import io.github.christopherlinnett.craftbridge.core.BusyException
 import io.github.christopherlinnett.craftbridge.core.GpuException
 import io.github.christopherlinnett.craftbridge.core.InternalErrorException
 import io.github.christopherlinnett.craftbridge.core.InvalidParamsException
@@ -1019,9 +1020,10 @@ class PreviewTest : HostTesting() {
             vsync(T0 + 10_000_000)
             assertEquals("from $at", nearest + 10, engine.seconds.last(), 0.0)
             pigeon { host.endPreview(from.preview) }
-            // And one to there, which wants no more vsyncs where it is there already.
+            // And one to there, which wants no more vsyncs where the frame it is at already is drawn.
             val until = playedHalves(play(framesPerSecond = 1.0, rate = if (nearest < 0) -1.0 else 1.0, until = at))
-            assertEquals("until $at", nearest > 0, vsync(T0))
+            vsync(T0)
+            assertEquals("until $at", nearest > 0, vsync(T0, drawsFrame = false))
             if (nearest > 0) {
                 vsync(T0 + 10_000_000)
                 assertEquals("until $at", minOf(10.0, nearest), engine.seconds.last(), 0.0)
@@ -1030,12 +1032,12 @@ class PreviewTest : HostTesting() {
         }
     }
 
-    @Test fun `a play that reaches an end it holds wants no more vsyncs, and one that loops or has no end always does`() {
+    @Test fun `a play that reaches an end it holds wants no more vsyncs once its frame there is drawn, and one that loops or has no end always does`() {
         val held = created()
         played(held, play(until = 1.0))
         assertTrue(vsync(T0))
         assertTrue(vsync(T0 + 500_000))
-        assertFalse(vsync(T0 + 1_000_000))
+        assertTrue(vsync(T0 + 1_000_000))
         assertFalse(vsync(T0 + 2_000_000, drawsFrame = false))
         assertEquals(listOf(0.0, 0.5, 1.0), surface.posts.map { it.seconds })
         val looping = created()
@@ -1215,8 +1217,9 @@ class PreviewTest : HostTesting() {
         first.answer()
         val token = tokens.incrementAndGet()
         val started = played(preview, play(until = 0.0), token = token)
-        assertFalse(vsync(T0))
+        vsync(T0)
         started.answer()
+        assertFalse(vsync(T0 + FRAME_MICROS, drawsFrame = false))
         val ended = endOf(preview, token)
         endOf(preview, older).answer()
         assertNotNull(pigeon { host.stopPreview(preview.preview, token) }.shown)
@@ -2549,9 +2552,11 @@ class PreviewTest : HostTesting() {
         eventually("the first frame is presented") { door.presents.size == 2 }
         assertTrue(vsync(T0 + 500_000, drawsFrame = false))
         eventually("the second frame is presented") { door.presents.size == 3 }
-        // The play reaches the end it holds: its pacer wants no more vsyncs, and nothing more is presented.
-        assertFalse(vsync(T0 + 1_000_000, drawsFrame = false))
-        eventually("the last frame is presented") { door.presents.size == 4 }
+        // The play reaches the end it holds: once its frame there is presented its pacer wants no more vsyncs, and
+        // nothing more is.
+        assertTrue(vsync(T0 + 1_000_000, drawsFrame = false))
+        eventually("the pacer wants no more") { !pacers.vsync(T0 + 2_000_000) }
+        assertEquals(4, door.presents.size)
         // The play started at its first frame, which the native side took though the surface showed nothing of it.
         assertEquals(T0, played.answer().startMicros)
         // None of its frames is anyone's report: the earlier picture keeps its own, and no frame of the play is told.
@@ -2848,19 +2853,110 @@ class PreviewTest : HostTesting() {
         assertEquals(setOf(PreviewTurn.UNLESS_BUSY), door.turns.toSet())
     }
 
-    @Test fun `a play under way as the engine begins a long job ends with the busy refusal of its next frame`() {
+    /** How many frames [of] counts as replaced. The counts are told once a second, so a second passes first. */
+    private fun replacedOf(of: PreviewMessage): Long {
+        main.advance(STATS_MILLIS)
+        return events().filter { it.preview == of.preview }.mapNotNull { it.stats }.last().replaced
+    }
+
+    /**
+     * Tells the pacer of the vsync at [micros], whose frame of a play on [preview] a long job of [door] refuses as
+     * busy, and holds the play to wanting the next and the preview to counting the frame as skipped.
+     */
+    private fun refusedAt(
+        door: GpuStandIn,
+        preview: PreviewMessage,
+        micros: Long,
+    ) {
+        val refused = door.refusedBusy.get()
+        val skipped = replacedOf(preview)
+        assertTrue(pacers.vsync(micros))
+        eventually("the frame chosen at $micros is skipped") { replacedOf(preview) == skipped + 1 }
+        assertEquals(refused + 1, door.refusedBusy.get())
+    }
+
+    @Test fun `a play goes on through a long job of the engine's, its frames skipped, and draws the one its clock has come to once the job has ended`() {
+        // Refused at its request, where the engine answers that, and at its slot, where a plugin's requests ask
+        // nothing.
+        for (answers in listOf(true, false)) {
+            val door = GpuStandIn().apply { answersRequests = answers }
+            val (asking, noun) = gpuDoor(door)
+            val preview = drawnPreview(asking, noun)
+            val started = played(preview, token = 2, on = asking)
+            assertTrue(vsync(T0))
+            started.answer()
+            val ended = endOf(preview, 2, on = asking)
+            val presents = door.presents.size
+            door.duringJob {
+                // The second vsync is of the first one's frame: the engine drew none of it, so it is chosen again.
+                for (at in listOf(FRAME_MICROS, FRAME_MICROS + FRAME_MICROS / 2, 2 * FRAME_MICROS)) refusedAt(door, preview, T0 + at)
+            }
+            assertEquals(presents, door.presents.size)
+            assertTrue(vsync(T0 + 10 * FRAME_MICROS))
+            assertEquals(10.0 / 30, shownReport()!!.seconds, 0.0)
+            assertFalse(ended.isDone)
+            assertNull(statusOf(preview).failure)
+            pigeon { asking.stopPreview(preview.preview, 3) }
+            ended.answer()
+        }
+    }
+
+    @Test fun `a play that reaches the end it holds during a long job asks for its frame there until the engine draws it, and no more after`() {
         val door = GpuStandIn().apply { answersRequests = true }
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        val started = played(preview, play(until = 1.0), token = 2, on = asking)
+        assertTrue(vsync(T0))
+        started.answer()
+        val presents = door.presents.size
+        door.duringJob { for (at in listOf(1_000_000L, 2_000_000L)) refusedAt(door, preview, T0 + at) }
+        eventually("the pacer wants no more") { !pacers.vsync(T0 + 3_000_000) }
+        assertEquals(1.0, shownReport()!!.seconds, 0.0)
+        assertEquals(presents + 1, door.presents.size)
+        assertNull(statusOf(preview).failure)
+    }
+
+    @Test fun `a play asked during a long job starts with the first frame the engine draws once the job has ended, and one stopped before that never does`() {
+        val door = GpuStandIn().apply { answersRequests = true }
+        val (asking, noun) = gpuDoor(door)
+        val preview = drawnPreview(asking, noun)
+        val started =
+            door.duringJob {
+                val stopped = played(preview, token = 2, on = asking)
+                refusedAt(door, preview, T0)
+                pigeon { asking.stopPreview(preview.preview, 3) }
+                val error = runCatching { stopped.answer() }.exceptionOrNull()!!.cause as FlutterError
+                assertEquals("preview-play-ended", error.code)
+                played(preview, token = 4, on = asking).also {
+                    refusedAt(door, preview, T0)
+                    assertFalse(it.isDone)
+                }
+            }
+        assertTrue(vsync(T0 + 5 * FRAME_MICROS))
+        assertEquals(T0, started.answer().startMicros)
+        assertEquals(5.0 / 30, shownReport()!!.seconds, 0.0)
+    }
+
+    @Test fun `a frame that a stopped play left with the engine is counted nowhere when it is refused as busy`() {
+        val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
         val preview = drawnPreview(asking, noun)
         val started = played(preview, token = 2, on = asking)
         assertTrue(vsync(T0))
         started.answer()
-        door.duringJob {
-            pacers.vsync(T0 + FRAME_MICROS)
-            eventually("the refusal ends the play") { pacers.started.single().stopped }
-        }
-        assertEquals("busy", statusOf(preview).failure!!.kind)
-        assertEquals(PreviewStateMessage.READY, statusOf(preview).state)
+        door.presentFailures.add(BusyException("export", "the engine is running export"))
+        val present = Gate().also { gate -> door.duringPresent = { gate.pass() } }
+        assertTrue(pacers.vsync(T0 + FRAME_MICROS))
+        present.awaitArrival()
+        val stopping = CompletableFuture.supplyAsync { pigeon { asking.stopPreview(preview.preview, 3) } }
+        // The play is over while the engine has its frame, for which the stop's own answer waits.
+        endOf(preview, 2, on = asking).answer()
+        assertFalse(stopping.isDone)
+        present.open()
+        stopping.answer()
+        assertTrue(door.presentFailures.isEmpty())
+        assertEquals(0L, replacedOf(preview))
+        assertNull(statusOf(preview).failure)
     }
 
     @Test fun `a picture drawn again while the engine runs a long job waits it out, a show asked meanwhile after it, and each draws once the job has ended`() {

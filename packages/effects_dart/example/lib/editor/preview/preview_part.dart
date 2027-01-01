@@ -15,8 +15,9 @@
 // it: an ask for a place the finger has left never becomes the frame last shown. A scrub's picture
 // runs to where the finger is, which may lie between two frames; the engine puts the playhead on
 // one, and once the document has read which, that is the frame the picture ends on. A frame the
-// preview refused, as an Android one does while the engine renders an export, is asked for once more
-// as the scrub or the play that asked for it settles, or as the refusal comes where that is later.
+// preview refused, as an Android one does a scrub's while the engine renders an export, is asked for
+// once more as the scrub or the play that asked for it settles, or as the refusal comes where that
+// is later.
 //
 // Playing and pausing go through the library's `PlaybackController`, and the play's clock moves
 // the document's playhead as it runs, so the timeline's playhead moves with it. A pause leaves the

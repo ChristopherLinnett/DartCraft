@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math' show max, min;
 
 import 'package:effects_dart/effects_dart.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -35,12 +36,21 @@ const Duration longestDraw = Duration(milliseconds: 700);
 /// further from its clock than [longestDraw] allows.
 const Duration playing = Duration(milliseconds: 1800);
 
+/// The length of a composition that is exported beside a play of it, in seconds: long enough for a play
+/// to run, and to reach an end, while the export does. It shows what [length] says until then, and
+/// nothing after.
+const int exported = 90;
+
+/// How many frames the movie of such an export holds.
+final int exportedFrames = framesOf(exported);
+
 /// How long each frame of the app is pumped for.
 const Duration perPump = Duration(milliseconds: 16);
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  late Directory scratch;
   late EffectsDocument document;
   late PreviewController preview;
   late PlaybackController playback;
@@ -49,10 +59,14 @@ void main() {
   late List<PreviewShown> reported;
 
   /// An engine in a folder of its own, its document, a preview of it with its texture on the screen,
-  /// and a controller of the composition of the header, named by its id or, when [named] is `false`,
-  /// the active one. All end with the test.
-  Future<void> start(WidgetTester tester, {bool named = true}) async {
-    final Directory scratch = Directory.systemTemp.createTempSync('playback-');
+  /// and a controller of the composition of the header, [length] or [seconds] long, named by its id
+  /// or, when [named] is `false`, the active one. All end with the test.
+  Future<void> start(
+    WidgetTester tester, {
+    bool named = true,
+    int? seconds,
+  }) async {
+    scratch = Directory.systemTemp.createTempSync('playback-');
     addTearDown(() => scratch.deleteSync(recursive: true));
     document = await made(
       EffectsDocument.start(folders: foldersIn('${scratch.path}/container')),
@@ -68,7 +82,7 @@ void main() {
     );
     final ItemReference comp = await makeSolidComposition(
       document.engine,
-      length.toInt(),
+      seconds ?? length.toInt(),
       name: 'Playback',
       width: width,
       height: height,
@@ -231,6 +245,64 @@ void main() {
     return framesOf(clock, last);
   }
 
+  /// Runs [beside] while the engine of the preview exports the composition it plays, and answers when the
+  /// export had ended, on the clock of the frames' own times. [beside] is handed whether the export runs
+  /// still, and begins once it has told of itself.
+  Future<int> exportingBeside(
+    Future<void> Function(bool Function() exporting) beside,
+  ) async {
+    final Directory out = Directory('${scratch.path}/container/out')
+      ..createSync();
+    final EngineJob export = await answered(
+      document.engine.export(
+        comp: ItemReference.number(playback.composition!),
+        output: '${out.path}/beside.mp4',
+        format: RenderQueueAddFormat.h264,
+      ),
+      'the started export',
+    );
+    int? ended;
+    await Future.wait(<Future<void>>[
+      answered(
+        export.result,
+        'the ended export',
+      ).whenComplete(() => ended = Timeline.now),
+      answered(
+        export.progress.first,
+        'the first report of the export',
+      ).then((_) => beside(() => ended == null)),
+    ]);
+    await expectEndedExport(
+      out: out,
+      name: 'beside.mp4',
+      endedDone: true,
+      movie: (
+        engine: document.engine,
+        width: width,
+        height: height,
+        frames: exportedFrames,
+      ),
+    );
+    return ended!;
+  }
+
+  /// Everything the preview and the controller tell from now on of a play that ends or is refused a
+  /// frame: nothing, while one goes on.
+  List<String> toldOfAnEnd() {
+    final List<String> told = <String>[];
+    for (final (String what, ValueListenable<Object?> value)
+        in <(String, ValueListenable<Object?>)>[
+          ('playing', playback.isPlaying),
+          ('the play', preview.handle.playback),
+          ('the status', preview.handle.status),
+        ]) {
+      void hear() => told.add('$what: ${value.value}');
+      value.addListener(hear);
+      addTearDown(() => value.removeListener(hear));
+    }
+    return told;
+  }
+
   for (final (String how, double from, double rate)
       in <(String, double, double)>[
         ('at its own speed', 0, 1),
@@ -351,6 +423,100 @@ void main() {
       },
     );
   }
+
+  boundedTestWidgets(
+    'a play goes on beside an export of its composition by the same engine: '
+    'nothing of it ends, and it draws on at its clock once the export has',
+    (WidgetTester tester) async {
+      await start(tester, seconds: exported);
+      final PreviewPlayback clock = await answered(
+        playback.play(until: length, loop: true),
+        'the play started',
+      );
+      await runFor(tester, clock, const Duration(milliseconds: 400));
+      final List<String> told = toldOfAnEnd();
+      final int ended = await exportingBeside((bool Function() going) async {
+        while (going()) {
+          await runFor(tester, clock, const Duration(milliseconds: 100));
+        }
+      });
+      await pumpUntil(
+        tester,
+        () => (preview.handle.shown.value?.presentedMicros ?? 0) > ended,
+        'a frame of the play is drawn after the export',
+        every: perPump,
+      );
+      await runFor(tester, clock, const Duration(milliseconds: 400));
+      expect(told, isEmpty);
+      expect(playback.isPlaying.value, isTrue);
+      expect(preview.handle.playback.value, same(clock));
+      expect(
+        preview.handle.stats.value.replaced,
+        greaterThan(0),
+        reason: 'the frames chosen while the export ran are counted',
+      );
+      expectOnTheClock(clock, await pausing(tester, clock));
+    },
+  );
+
+  boundedTestWidgets(
+    'a play that reaches its end beside an export stands at it, and the '
+    'texture shows that frame once the export has ended',
+    (WidgetTester tester) async {
+      await start(tester, seconds: exported);
+      const double until = 0.5;
+      final PreviewPlayback clock = await answered(
+        playback.play(until: until),
+        'the play started',
+      );
+      late final List<String> told;
+      await exportingBeside((bool Function() going) async {
+        await pumpUntil(
+          tester,
+          () => !playback.isPlaying.value,
+          'the play has reached its end',
+          every: perPump,
+        );
+        expect(going(), isTrue, reason: 'the export ended before the play');
+        told = toldOfAnEnd();
+      });
+      await expectInTexture(tester, until);
+      expect(preview.handle.shown.value?.seconds, until);
+      expect(playback.playhead.value, until);
+      expect(told, isEmpty);
+      expect(preview.handle.playback.value, same(clock));
+      expect(preview.handle.status.value.error, isNull);
+    },
+  );
+
+  boundedTestWidgets(
+    'a play asked of the preview while the engine exports starts once the '
+    'export lets the engine draw again',
+    (WidgetTester tester) async {
+      await start(tester, seconds: exported);
+      late final PreviewPlay asked;
+      await exportingBeside((bool Function() going) async {
+        asked = preview.play(
+          compositionSource(ItemReference.number(playback.composition!)),
+          from: 0,
+          framesPerSecond: 30,
+          until: length,
+          loop: true,
+        );
+        expect(going(), isTrue, reason: 'the export ended before the play');
+        await answered(asked, 'the play started');
+      });
+      final PreviewPlayback clock = await answered(asked, 'the play started');
+      expect(preview.handle.playback.value, same(clock));
+      await pumpFrame(tester, 'the play\'s frames', after: playing);
+      expect(preview.handle.playback.value, same(clock));
+      final PreviewShown? last = await answered(
+        asked.stop(),
+        'the stopped play',
+      );
+      expectOnTheClock(clock, framesOf(clock, last!));
+    },
+  );
 
   boundedTestWidgets(
     'a play goes on at its clock while the app works for forty '

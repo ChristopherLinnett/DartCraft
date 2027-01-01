@@ -37,10 +37,16 @@ const double start = 0;
 /// ticks, far finer than a frame.
 const double tick = 1e-3;
 
-/// What an Android preview refuses a frame with while the engine renders an export.
+/// What an Android preview refuses a shown frame with while the engine renders an export.
 const BusyException exporting = BusyException(
   'export',
   message: 'the engine is running export',
+);
+
+/// What ends a play whose frame the engine cannot draw. [exporting] ends none: the play goes on.
+const InternalErrorException undrawn = InternalErrorException(
+  'the frame',
+  message: 'the engine could not draw the frame',
 );
 
 /// The edge of the bar that says no place, at either end of it.
@@ -979,7 +985,7 @@ void main() {
       await play(tester);
       await drawUntil(tester, () => rig.playheadSeconds > start);
       final int asked = rig.host.previewShows.length;
-      await tester.runAsync(() => rig.refusedPlay(exporting));
+      await tester.runAsync(() => rig.refusedPlay(undrawn));
       await drawUntil(tester, () => session.edits.value);
       final double stood = rig.playheadSeconds;
       expect(await asksUntilMoved(tester, asked), <Matcher>[
@@ -1023,7 +1029,7 @@ void main() {
           final int asked = rig.host.previewShows.length;
           final int drawn = rig.presented.length;
           if (again) rig.refuseShow = exporting;
-          await tester.runAsync(() => rig.refusedPlay(exporting));
+          await tester.runAsync(() => rig.refusedPlay(undrawn));
           if (!settled) await settle();
           expect(rig.playheadSeconds, closeTo(lastFrame, tick));
           await drawAWhile(tester);

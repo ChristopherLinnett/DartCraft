@@ -269,9 +269,10 @@ final class PreviewStats {
   final int drawn;
 
   /// Requests replaced before they were drawn, each a frame a `show` or a play asked for: a `show` overtaken by a
-  /// newer one, a frame a play chose while another was drawing, a frame dropped because Flutter still held every
-  /// buffer, or a frame a `gpu` present rendered onto a surface that showed nothing, or drew none of. The picture
-  /// drawn again unasked, at a new size or on the surface's return, is never counted here.
+  /// newer one, a frame a play chose while another was drawing or that a long job kept the engine from drawing, a frame
+  /// dropped because Flutter still held every buffer, or a frame a `gpu` present rendered onto a surface that showed
+  /// nothing, or drew none of. The picture drawn again unasked, at a new size or on the surface's return, is never
+  /// counted here.
   final int replaced;
 
   /// Frames of a play put into the texture more than one play-frame period after the vsync they were chosen at:
@@ -339,9 +340,10 @@ final class PreviewHandle {
   /// The play under way, whoever asked it: the same object its [PreviewController.play] answered, or `null` when none
   /// is. So an app's own play is over once this is not the object it holds, be it `null` or another play. It is held here
   /// from the answer of its start until one of these: it was stopped, a newer play was asked, a frame of it could not be
-  /// drawn, the app left the screen, the engine ended, or the preview was disposed of. Where that changed [status], the
-  /// status has been told first; but the status is the preview's and no play's, so an error it holds can be of a request
-  /// that ended none. A play that stands at its `until` holds its last frame and is under way still.
+  /// drawn, the app left the screen, the engine ended, or the preview was disposed of. A long job of the engine's, such
+  /// as an export, is none of them ([PreviewController.play]). Where one changed [status], the status has been told
+  /// first; but the status is the preview's and no play's, so an error it holds can be of a request that ended none. A
+  /// play that stands at its `until` holds its last frame and is under way still.
   ValueListenable<PreviewPlayback?> get playback => _playback;
 
   /// The newest report, delivered latest-wins: at most one in flight, a newer one replacing one not yet
@@ -435,8 +437,11 @@ final class PreviewController {
   /// never shows would otherwise leave this waiting for ever. Such a frame is told to nobody, and `handle.shown` keeps
   /// the picture before it: what the texture shows, `handle.status` and [PreviewStats.drawn] say. That clock is
   /// `handle.playback` until the play ends, as [PreviewHandle.playback] says when that is, and never resumes by itself.
-  /// Where the engine refused a frame of it, as during a long job (see [show]), that refusal is told as the status's
-  /// error ([PreviewStatus.error]), which a listener of the status hears however soon a newer frame clears it.
+  /// A long job the engine runs, such as an export, ends no play: the frames chosen meanwhile are skipped, each counted
+  /// in [PreviewStats.replaced], while the texture keeps its picture and the clock runs on, and the next one drawn is
+  /// the one the clock has come to. A play asked meanwhile completes with its first frame drawn after the job.
+  /// Where the engine refused a frame of it for anything else, that refusal ends it and is told as the status's error
+  /// ([PreviewStatus.error]), which a listener of the status hears however soon a newer frame clears it.
   /// [reportShown] false stops pushing `handle.shown` during the play. Rates of 0.5 and 2, [until] and [loop] have been
   /// measured on the iPhone only, and a negative rate on neither phone.
   ///

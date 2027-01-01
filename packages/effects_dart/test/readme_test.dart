@@ -165,9 +165,10 @@ void main() {
             if (block.heading == 'Using it') block,
         ];
     expect(shown.map((block) => block.language), everyElement('dart'));
-    // The start of a document and a slice an app listens to are the app's own; the commands are
-    // the tour's, and the template calls are the card's.
+    // The first movie is a file of its own; the start of a document and a slice an app listens to
+    // are the app's own; the commands are the tour's, and the template calls are the card's.
     const List<String> held = <String>[
+      'example/lib/first_film.dart',
       'example/lib/main.dart',
       'example/lib/main.dart',
       'example/lib/tour.dart',
@@ -184,6 +185,15 @@ void main() {
         reason: 'block ${index + 1} is not lines of ${held[index]}',
       );
     }
+  });
+
+  test('the README\'s first movie is a whole file an app can paste: every line '
+      'of the example\'s, its imports first', () {
+    final List<String> film = linesOfFile('example/lib/first_film.dart');
+    expect(
+      readmeBlocks().firstWhere((block) => block.heading == 'Using it').lines,
+      film.sublist(film.indexWhere((String line) => line.startsWith('import'))),
+    );
   });
 
   test('the calls the README shows of an export a task of the system holds are '
@@ -225,6 +235,7 @@ void main() {
         (androidSetup, 'kotlin'),
         (iosSetup, 'text'),
         (iosSetup, 'text'),
+        ('Using it', 'dart'),
         ('Using it', 'dart'),
         ('Using it', 'dart'),
         ('Using it', 'dart'),

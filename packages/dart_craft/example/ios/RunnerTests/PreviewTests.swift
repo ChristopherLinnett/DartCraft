@@ -1133,12 +1133,12 @@ import UIKit
         #expect(shown(rate: nearest < 0 ? -1 : 1, until: at) == min(10, max(0, nearest)))
     }
 
-    @Test func aPlayThatReachesAnEndItHoldsWantsNoMoreVsyncs() async throws {
+    @Test func aPlayThatReachesAnEndItHoldsWantsNoMoreVsyncsOnceItsFrameThereIsDrawn() async throws {
         let held = try await created()
         _ = try await played(held, play(until: 1))
         #expect(try await vsync(Self.t0))
         #expect(try await vsync(Self.t0 + 500_000))
-        #expect(try await !vsync(Self.t0 + 1_000_000))
+        #expect(try await vsync(Self.t0 + 1_000_000))
         #expect(try await !vsync(Self.t0 + 2_000_000, drawsFrame: false))
         let looping = try await created()
         _ = try await played(looping, play(until: 1, loop: true))
@@ -1362,8 +1362,9 @@ import UIKit
         _ = try await first.value
         let token = nextToken()
         let started = try await played(preview, play(until: 0), token: token)
-        #expect(try await vsync(Self.t0) == false)
+        try await vsync(Self.t0)
         _ = try await started.value
+        #expect(try await !vsync(Self.t0 + 33_334, drawsFrame: false))
         let ended = try await waitingEnd(preview, token)
         try await host.awaitPlayEnd(preview: preview.preview, token: older)
         #expect(try await host.stopPreview(preview: preview.preview, token: token).shown != nil)
@@ -2590,6 +2591,125 @@ import UIKit
         let refusal = await failure { _ = try await making.value }
         #expect(refusal?.code == "not-started")
         #expect(textures.registered.value.isEmpty && standIn.presents.value.isEmpty)
+    }
+
+    /// How many frames the newest preview counts as replaced. The counts are told once a second, so a second passes
+    /// first.
+    private func replacedCount() async -> Int64? {
+        await main.advance(1000)
+        return await events().compactMap(\.stats).last?.replaced
+    }
+
+    /// Tells the pacer of the vsync at `micros`, whose frame `standIn` refuses as busy, as an engine that runs a long
+    /// job does, and holds it to wanting the next.
+    private func refusedAsBusy(_ standIn: StandInBufferPreview, at micros: Int64) async throws {
+        standIn.answers.value = [.failure(.Busy(detail: "export"))]
+        #expect(pacers.vsync(micros))
+        try await noDrawsInFlight("the frame chosen at \(micros) has left the preview")
+        #expect(standIn.answers.value.isEmpty, "the frame chosen at \(micros) was asked of the engine")
+    }
+
+    @available(iOS 18, *)
+    @Test func aPlayGoesOnThroughFramesTheEngineRefusesAsBusyAndDrawsTheOneItsClockHasComeToOnceItIsNot() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let token = nextToken()
+        let started = try await played(made, token: token)
+        #expect(try await vsync(Self.t0))
+        _ = try await started.value
+        let ended = try await waitingEnd(made, token)
+        // The second vsync is of the first one's frame: the engine drew none of it, so it is chosen again.
+        for at: Int64 in [33_334, 50_001, 66_668] { try await refusedAsBusy(standIn, at: Self.t0 + at) }
+        #expect(drawnCount() == 1)
+        #expect(await replacedCount() == 3)
+        #expect(try await vsync(Self.t0 + 333_340))
+        #expect(try await host.shownPreview(preview: made.preview).shown?.seconds == 10.0 / 30)
+        #expect(!ended.answered)
+        #expect(await events().compactMap(\.status).last?.failure == nil)
+        _ = try await host.stopPreview(preview: made.preview, token: nextToken())
+        try await ended.task.value
+    }
+
+    @Test func aPlayAsksForTheFrameOfAnEndItHoldsUntilTheEngineIsNotBusyAndNoMoreAfter() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let started = try await played(made, play(until: 1))
+        #expect(try await vsync(Self.t0))
+        _ = try await started.value
+        for at: Int64 in [1_000_000, 2_000_000] { try await refusedAsBusy(standIn, at: Self.t0 + at) }
+        #expect(try await vsync(Self.t0 + 3_000_000))
+        #expect(try await !vsync(Self.t0 + 4_000_000, drawsFrame: false))
+        #expect(try await host.shownPreview(preview: made.preview).shown?.seconds == 1)
+        #expect(drawnCount() == 2)
+        #expect(await events().compactMap(\.status).last?.failure == nil)
+    }
+
+    @Test func aPlayWhoseFirstFrameTheEngineIsTooBusyForStartsWithTheFirstItDrawsAndNeverWhereItIsStoppedBefore()
+        async throws
+    {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
+        let stopped = try await played(made)
+        try await refusedAsBusy(standIn, at: Self.t0)
+        _ = try await host.stopPreview(preview: made.preview, token: nextToken())
+        #expect(await failure { _ = try await stopped.value }?.code == "preview-play-ended")
+        let started = try await played(made)
+        try await refusedAsBusy(standIn, at: Self.t0)
+        #expect(try await vsync(Self.t0 + 166_670))
+        #expect(try await started.value.startMicros == Self.t0)
+        #expect(try await host.shownPreview(preview: made.preview).shown?.seconds == 5.0 / 30)
+    }
+
+    @available(iOS 18, *)
+    @Test func aFrameThatAStoppedPlayLeftWithTheEngineIsCountedNowhereWhenItIsRefusedAsBusy() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        let token = nextToken()
+        let started = try await played(made, token: token)
+        #expect(try await vsync(Self.t0))
+        _ = try await started.value
+        let ended = try await waitingEnd(made, token)
+        let gate = Gate()
+        standIn.holding.value = gate
+        standIn.answers.value = [.failure(.Busy(detail: "export"))]
+        #expect(pacers.vsync(Self.t0 + 33_334))
+        await gate.arrival()
+        let stopping = Task { try await host.stopPreview(preview: made.preview, token: nextToken()) }
+        // The play is over while the engine has its frame, for which the stop's own answer waits.
+        try await ended.task.value
+        gate.open()
+        _ = try await stopping.value
+        #expect(standIn.answers.value.isEmpty)
+        #expect(await replacedCount() == 0)
+        #expect(await events().compactMap(\.status).last?.failure == nil)
+    }
+
+    @Test func aPlayAtAnEndItHoldsAsksForItsFrameAgainWhenThePoolHadNoBufferForItOnceOneIsFree() async throws {
+        let preview = try await created()
+        let started = try await played(preview, play(fps: 4, until: 1))
+        var held: [CVPixelBuffer] = []
+        // The four frames before the end each take a buffer of the pool, and the test keeps every one of them,
+        // as Flutter would once it has taken the newest and still holds the rest.
+        for frame in 0..<3 {
+            _ = try await vsync(Self.t0 + Int64(frame) * 250_000)
+            held.append(try #require(textures.buffer(preview.textureId)))
+        }
+        _ = try await vsync(Self.t0 + 750_000)
+        try await started.value
+        held.append(try #require(textures.buffer(preview.textureId)))
+        // The play reaches its end with every buffer held: its frame there is dropped, counted as replaced,
+        // and the play is under way still.
+        #expect(try await vsync(Self.t0 + 1_000_000, drawsFrame: false))
+        try await noDrawsInFlight("the dropped frame of the end has left the preview")
+        #expect(await replacedCount() == 1)
+        // Flutter lets its buffers go: the play asks for its frame at the end again, and draws it. Once it is
+        // drawn the play wants no more vsyncs.
+        held.removeAll()
+        _ = try await vsync(Self.t0 + 1_250_000)
+        #expect(try await host.shownPreview(preview: preview.preview).shown?.seconds == 1)
+        #expect(try await !vsync(Self.t0 + 1_500_000, drawsFrame: false))
+        #expect(await events().compactMap(\.status).last?.failure == nil)
     }
 
     @Test func aPlaysRefusalAfterAFirstFrameThatShowedNothingIsToldWhileThePreviewIsStillStarting() async throws {

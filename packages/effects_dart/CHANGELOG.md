@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0
+
+- An export ends no play of a preview of the same engine: on Android `PlaybackController.isPlaying` went `false` as the export began, and now the play and its playhead go on, as on iOS. The preview keeps its last picture until the export has ended, and then draws the frame the play has come to. The 0.24.0 of `dart_craft` tells the whole.
+- The README opens its "Using it" with a whole first example, from nothing to a movie, which the example app holds as `lib/first_film.dart`. It says where an export may be written, that a preview's texture holds the composition without its background colour, and what a play does beside an export.
+
 ## 0.23.0
 
 - Built against CraftBridge `e61638f117c3`, moved from `6c62f6aefd0f`. The API surface is unchanged.

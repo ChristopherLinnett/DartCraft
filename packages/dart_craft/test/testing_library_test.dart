@@ -966,6 +966,24 @@ void main() {
       expect(preview.handle.playback.value, isNull);
     });
 
+    test(
+      'a refusal for the long job the engine is busy with ends no play',
+      () async {
+        final preview = await drawing();
+        host.onPreviewPlay((_) => (startMicros: 250));
+        final playing = await preview.play(
+          source,
+          from: 0,
+          framesPerSecond: 10,
+        );
+        const busy = BusyException('export', message: 'busy: export');
+        await stands(PreviewState.ready, busy);
+        await pumpEventQueue();
+        expect(preview.handle.status.value.error, isA<BusyException>());
+        expect(preview.handle.playback.value, same(playing));
+      },
+    );
+
     test('a play is never said to go on once the platform has taken the '
         'surface or the engine has ended', () async {
       final preview = await drawing();
