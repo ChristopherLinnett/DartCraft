@@ -191,17 +191,11 @@ await preview.dispose();
   call in flight when the process is frozen is answered once it is thawed, because nothing in the bridge gives up on it
   by a clock, and so the next call is. A preview is `lost` by then, since the platform took its surface as the app left
   the screen, and it draws again on the app's return.
-- **During a long job** that reports its progress, such as an export, the texture keeps its picture, and a frame an app
-  asks for is drawn once the job has ended: the newest one alone, each before it answered with no frame as the next is
-  asked. So a scrub bar dragged meanwhile needs nothing of its own, and an app that awaits a `show` awaits the job.
-  Jobs that wait one behind another are one to a preview: it draws once the last has ended. A picture drawn again that
-  nobody asked for, at a new size or on the app's return, is drawn then too, unless a newer frame takes its place.
-  Nothing else waits: a stop, a new size, a dispose and a `PreviewController.create` are answered within a moment. It is
-  the same on both platforms. The preview asks each of its calls not to wait behind the job and is refused at the job's
-  next report, having run nothing, as CraftBridge's guides say ("When a preview call waits"), and asks again. A frame of
-  the `frame` feed takes no such word, so one the preview asked for just before the job began waits behind it, and a stop
-  of its play with it. Where a plugin's own `PreviewRequests` ask its engine nothing, so does one asked for while the job
-  runs, since no call before that frame meets the job.
+- **During a long job** that reports its progress, such as an export, the texture keeps its picture, and the newest
+  frame an app asked for is drawn once the job has ended, on both platforms. The documentation of `PreviewController`
+  says what each call is answered meanwhile, and which frame can wait behind the job itself. The preview asks each of
+  its calls not to wait there and is refused at the job's next report, having run nothing, as CraftBridge's guides say
+  ("When a preview call waits"), and asks again.
 - **A play goes on through a long job,** on both platforms: `handle.playback` holds it and its clock runs on. The texture
   keeps its picture meanwhile, the frames the play chooses are skipped and counted in `PreviewStats.replaced`, and once
   the job lets the engine draw again it draws the one the clock has come to, the frame at `until` where the play stands
@@ -235,9 +229,9 @@ starts the parent's own engine and answers it through the core's adapter, which 
 `jobJSON`, `recovery`, `shutDown`) and the two of its preview into a pixel buffer
 (`previewShownJSON(params:into:turn:)`, `endPreview(turn:)`) to a `ParentEngineDoor`, whose `asBridgeEngine()` answers
 the engine. The engine's `requestJSONWithTurn`, its `listenForTasks`, and its `jobJSONHeld` with its `background`
-controller, are optional: without the first a preview's request for a frame waits behind a long job, and a stop or a
-dispose with it; without the second the engine's background tasks are told to nobody; and without the other two a job
-runs as one no task of the system holds, whatever its app says.
+controller, are optional: without the first a preview's request for a frame waits behind a long job, and what
+`PreviewController` names with it; without the second the engine's background tasks are told to nobody; and without the
+other two a job runs as one no task of the system holds, whatever its app says.
 `EngineGpu.parentChoice` is the parent's own name for the GPU choice. So a plugin holds no conversion, no error mapping,
 no JSON and no engine logic.
 

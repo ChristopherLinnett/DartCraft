@@ -90,13 +90,13 @@ fun interface GpuFeeds {
 }
 
 /**
- * The feed of a preview made while the engine ran a long job, which refused the attach as busy and so said nothing of
- * the surface. Each draw asks [attach], the [GpuFeeds.attach] of the preview's surface, until the engine answers it:
- * with the GPU feed, or with none, and then [frames] makes the frame feed. What it answers first is the feed for the
- * preview's whole life, except none for a surface that went while it was asked, which decides nothing. Until then this
+ * The feed of a preview whose surface is offered to the engine. [decide] asks [attach], the [GpuFeeds.attach] of that
+ * surface, as the preview is made and again at each draw, until the engine decides the feed for the preview's whole
+ * life: the GPU feed it answers, or, where it answers none, the frame feed [frames] makes. An engine busy with a long
+ * job decides nothing, and neither does its refusal of a surface that went while it was asked. Until it is decided this
  * says that it is the GPU feed, which is what the preview was started on.
  */
-internal class UndecidedFeed(
+internal class OfferedFeed(
     private val attach: suspend () -> PreviewFeed?,
     private val frames: () -> PreviewFeed,
 ) : PreviewFeed {
@@ -118,23 +118,23 @@ internal class UndecidedFeed(
         return decided?.settle(millis) ?: true
     }
 
+    /** The feed as decided, now or before, or null where [current] says that the surface went before it could be. */
+    suspend fun decide(current: () -> Boolean): PreviewFeed? =
+        deciding.withLock {
+            decided ?: run {
+                if (!current()) return null
+                val attached = attach()
+                // A refusal of a surface taken or let go meanwhile tells of that surface alone, and not of the engine.
+                if (attached == null && !current()) return null
+                (attached ?: frames()).also { decided = it }
+            }
+        }
+
     override suspend fun draw(
         params: String,
         size: PixelSize,
         current: () -> Boolean,
-    ): FrameWritten? {
-        val feed =
-            deciding.withLock {
-                decided ?: run {
-                    if (!current()) return null
-                    val attached = attach()
-                    // A refusal of a surface taken or let go meanwhile tells of that surface alone, and not of the engine.
-                    if (attached == null && !current()) return null
-                    (attached ?: frames()).also { decided = it }
-                }
-            }
-        return feed.draw(params, size, current)
-    }
+    ): FrameWritten? = decide(current)?.draw(params, size, current)
 }
 
 /**

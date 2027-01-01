@@ -246,7 +246,7 @@ class CraftBridgeHost(
     ): PreviewMessage =
         onIo {
             val held = engines[handle] ?: throw notStarted(handle)
-            previews.create(session, handle, held.engine, held.gpu == GpuChoice.CPU_ONLY, size.pixels())
+            previews.create(session, handle, held.engine, held.gpu == GpuChoice.CPU_ONLY, size.pixels()) { engines[handle] === held }
         }
 
     override suspend fun showPreview(

@@ -54,8 +54,9 @@ let detachedDraws: PreviewDraws = { draw in Task.detached(priority: .userInitiat
 /// **A long job** of the engine's, such as an export, holds no call of a preview: each call a draw makes asks not to
 /// wait behind it, and is refused as busy. Whatever was asked for is then asked again, or the newest that came meanwhile
 /// in its place, so it is drawn once the job has ended, and a stop or an end asked during the job finds no draw that
-/// waits it out. The frame feed's `frame` alone takes no turn: one asked just before the job began waits behind it, and
-/// so does one asked during it where the plugin's request asked the engine nothing.
+/// waits it out. Two calls of a draw wait behind it all the same: a plugin's request that is asked in order, and the
+/// frame feed's `frame`, which takes no turn, asked just before the job began, or during it where the plugin's request
+/// asked the engine nothing.
 ///
 /// **A draw** awaits the plugin's request for a frame, has the preview's feed (`PreviewFeed`, chosen once as the
 /// preview is made) fill a buffer of the texture's size in use from the preview's own pool with the frame of that

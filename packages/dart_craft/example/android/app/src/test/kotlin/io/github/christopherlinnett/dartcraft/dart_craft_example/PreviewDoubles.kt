@@ -575,6 +575,9 @@ class GpuStandIn(
      */
     @Volatile var answersRequests = false
 
+    /** The time each request was asked for, in order, whether the engine answers it or the plugin's own requests do. */
+    val seconds = CopyOnWriteArrayList<Double>()
+
     /** How many presents began, and the most that were under way at once. */
     val presentsBegun = AtomicInteger()
     private val presentsNow = AtomicInteger()
@@ -638,6 +641,7 @@ class GpuStandIn(
         height: Int,
         turn: PreviewTurn,
     ): PreviewParams {
+        this.seconds.add(seconds)
         if (answersRequests) {
             taken.add("request")
             take(turn)

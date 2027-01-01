@@ -16,8 +16,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * **A long job** of the engine's, such as an export, holds no call of a preview: each call a draw makes asks not to
  * wait behind it, and is refused as busy. Whatever was asked for is then asked again, or the newest that came meanwhile
  * in its place, so it is drawn once the job has ended, and a stop or an end asked during the job finds no draw that
- * waits it out. The frame feed's `frame` alone takes no turn: one asked just before the job began waits behind it, and
- * so does one asked during it where the plugin's request asked the engine nothing.
+ * waits it out. Two calls of a draw wait behind it all the same: a plugin's request that is asked in order, and the
+ * frame feed's `frame`, which takes no turn, asked just before the job began, or during it where the plugin's request
+ * asked the engine nothing.
  *
  * **The generation** guards the surface. The platform taking the surface, a new size and the end of the preview
  * each move it on, and a newer request never does. A draw reads it before it renders and writes only if it has not
@@ -189,6 +190,19 @@ internal class Preview(
     /** The preview as Dart is first told of it. */
     val message: PreviewMessage
         get() = PreviewMessage(id, surface.textureId, feed.kind, synchronized(state) { inUse }.message())
+
+    /**
+     * Has the engine decide [offered], the feed this preview was made with, before Dart is told of the preview. The
+     * preview watches its surface by then, as at a draw, so one the platform takes meanwhile is known to have gone.
+     * One it took before the engine is asked is not offered: the first draw asks, once the surface is back.
+     */
+    suspend fun decide(offered: OfferedFeed) {
+        // Read with the surface's state, as a draw reads it: after a cleanup the moved generation would pass for current.
+        val seen = synchronized(state) { if (surfaceGone) null else generation.get() } ?: return
+        offered.decide { generation.get() == seen }
+        // The cleanup may not have waited the attach out, and no draw follows here to let its slot go.
+        if (generation.get() != seen) offered.settle(SETTLE_MILLIS)
+    }
 
     // ---- what Dart asks
 
