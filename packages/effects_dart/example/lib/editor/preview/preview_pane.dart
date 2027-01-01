@@ -75,8 +75,8 @@ class _StageState extends State<_Stage> {
 
   /// What the preview was last asked for: by [_showAt], or by a play, whose clock a pause leaves at
   /// the frame last drawn. `null` until it is asked for something, and once it has refused the last,
-  /// as it does while the engine renders an export: what it shows is then no place that was asked
-  /// for.
+  /// as it does one shown while the engine renders an export: what it shows is then no place that was
+  /// asked for.
   _Ask? _asked;
 
   /// Whether an edit of this pane's own is ending: the frame of the place its playhead comes to

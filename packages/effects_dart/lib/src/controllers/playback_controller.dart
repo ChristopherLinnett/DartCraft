@@ -55,6 +55,10 @@ import 'document_controller.dart';
 /// [isPlaying] is `false` from then on, and but for a [pause] and a [seek] the playhead stays where
 /// the play had brought it.
 ///
+/// **An export of the same engine ends no play.** The play and its playhead go on, and the preview
+/// keeps its last picture until the export has ended, then draws the frame the play has come to. A
+/// call that reads the document first, as [play] does, is answered after the export.
+///
 /// **The preview is the app's.** The controller plays and stops it and leaves its end to the app. A
 /// play the app or another controller starts on the same preview ends the one here, and is not
 /// followed here itself.

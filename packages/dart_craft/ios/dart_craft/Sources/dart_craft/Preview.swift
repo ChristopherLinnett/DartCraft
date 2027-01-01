@@ -1,4 +1,5 @@
 import CoreVideo
+import CraftBridge
 import Flutter
 import Foundation
 
@@ -61,7 +62,8 @@ let detachedDraws: PreviewDraws = { draw in Task.detached(priority: .userInitiat
 ///
 /// **A play** is paced by a display link on a thread of its own, which counts composition frames from the vsync at
 /// which it chose the first. It ends when the app leaves the screen, when it is stopped, when a frame of it cannot
-/// be drawn and when the preview ends, and never starts again by itself.
+/// be drawn and when the preview ends, and never starts again by itself. A frame the engine refuses as busy, behind a
+/// long job, is no such failure: it is skipped, and the play and its clock go on.
 ///
 /// Everything is told to Dart through `post`, the newest of each kind, and each call's answer is its own reply, which
 /// `PreviewHost.answered` holds until what was told for its request has been sent.
@@ -642,6 +644,9 @@ final class Preview: @unchecked Sendable {
                 }
             case .dropped(let generation):
                 // Counted with the requests that were replaced when somebody asked for it: the frame was not drawn.
+                // A frame of a play under way is chosen again at the next vsync, as one the engine was too busy for:
+                // nothing of it reached the preview, and the next choice is this frame while the play stays here.
+                if let playing = ask.play, !playing.over { skipUndrawn(ask, playing) }
                 replace(ask)
                 if ask.isRedraw {
                     // Nothing asked for this picture, so it waits for Flutter to let a buffer go and asks the pool
@@ -707,6 +712,7 @@ final class Preview: @unchecked Sendable {
     private func failed(_ ask: Ask, _ thrown: any Error, _ seen: Int) {
         let fromFeed = (thrown as? FeedFailure)?.failure
         let failure = fromFeed ?? thrown
+        if let playing = ask.play, case .Busy? = failure as? CraftError { return passOver(ask, playing) }
         // A picture drawn again is refused at the generation it was fitted to, or, failing before that, began at.
         let attempted = (thrown as? FeedFailure)?.holding ?? seen
         let error = crossing(failure)
@@ -731,6 +737,21 @@ final class Preview: @unchecked Sendable {
             trace(id, "the texture's picture could not be drawn again: \(error.message ?? error.code)")
         }
         leave(ask, ended ? nil : error)
+    }
+
+    /// The engine ran nothing of `ask`, a frame of `playing`, because a long job held it: the frame is skipped, and the
+    /// play goes on. The pacer's next vsync chooses the frame its clock has come to, which is this one again where the
+    /// play has chosen none since. Called under `state`.
+    private func passOver(_ ask: Ask, _ playing: Play) {
+        if playing.over { return leave(ask, nil) }
+        skipUndrawn(ask, playing)
+        replace(ask)
+    }
+
+    /// Lets the pacer choose `ask`'s frame again: nothing of it reached the preview, so nothing stands between it and
+    /// the next request, which is this frame while the play's clock has not moved on. Called under `state`.
+    private func skipUndrawn(_ ask: Ask, _ playing: Play) {
+        if playing.lastFrame.map(playing.clock.seconds(of:)) == ask.seconds { playing.lastFrame = nil }
     }
 
     /// Tells `error` as the status's, keeping the state the preview has, for `serving`: only a frame shown makes a
@@ -792,19 +813,24 @@ final class Preview: @unchecked Sendable {
             }
             playing.lastVsyncMicros = micros
             let frame = playing.clock.frame(atMicros: micros - start)
-            // A play that has reached an end it stays at has nothing more to choose.
-            let more = !playing.clock.stays(at: frame)
-            if frame == playing.lastFrame { return (nil, more) }
+            if frame == playing.lastFrame { return (nil, wantsMore(playing, frame)) }
             playing.lastFrame = frame
             // Chosen and queued under one hold of the lock: a play that ends between the two would have its frame take
             // the place of a request that waits.
             let chosen = Ask(
                 token: playing.token, source: playing.source, seconds: playing.clock.seconds(of: frame), play: playing,
                 chosenAtMicros: micros)
-            return (queue(chosen) ? chosen : nil, more)
+            return (queue(chosen) ? chosen : nil, wantsMore(playing, frame))
         }
         if let ask { draw(from: ask) }
         return more
+    }
+
+    /// Whether `playing` wants the vsync after one that shows `frame`. One that has reached an end it stays at has
+    /// nothing more to choose once its frame there has left the preview: until then the engine may refuse that frame as
+    /// busy, and it is chosen again. Called under `state`.
+    private func wantsMore(_ playing: Play, _ frame: Int64) -> Bool {
+        !playing.clock.stays(at: frame) || inFlight?.play === playing || waiting?.play === playing
     }
 
     /// Ends `playing` for `why`: its pacer stops, the frame of it that waits is dropped, and Dart is answered that it has

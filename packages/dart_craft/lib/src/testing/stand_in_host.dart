@@ -183,7 +183,8 @@ final class PreviewReport {
   /// Whether the refusal [status] carries is of a frame of the play under way, which ends it.
   ///
   /// `false` is for the refusal of another request, after which a real preview plays on: the picture drawn again at a
-  /// new size, which the engine refused, or a show whose frame lost the preview its surface or device.
+  /// new size, which the engine refused, or a show whose frame lost the preview its surface or device. A
+  /// [BusyException] ends no play whatever this says, as a real preview skips a frame the engine is too busy for.
   final bool endsPlay;
 
   /// A frame the preview draws, as [PreviewHandle.shown] comes to hold it.
@@ -429,8 +430,8 @@ final class _HeldPreview {
   }
 
   /// Takes in that the preview comes to stand where [status] says, which ends a play under way unless it can go on: a
-  /// refusal ends it where [endsPlay] says that it is of the play's own frame. Answers the play it ended, whose end is
-  /// told once the status has been, as a real one tells the two.
+  /// refusal ends it where [endsPlay] says that it is of the play's own frame, unless the engine was busy. Answers the
+  /// play it ended, whose end is told once the status has been, as a real one tells the two.
   _HeldPlay? stands(
     PreviewStatus status, {
     required bool endsPlay,
@@ -443,8 +444,10 @@ final class _HeldPreview {
     ),
     // A refusal, whatever state it is told with: a play that has shown no frame yet leaves its preview starting, or
     // lost. A play that has not started is refused by its own call, so a refusal told is not its.
-    PreviewStatus(error: _?)
-        when endsPlay && (_play?.started.isCompleted ?? false) =>
+    PreviewStatus(:final error?)
+        when endsPlay &&
+            error is! BusyException &&
+            (_play?.started.isCompleted ?? false) =>
       _takePlay('a frame of it was refused'),
     _ => null,
   };
@@ -991,10 +994,10 @@ final class StandInHost {
   /// - Told: the preview's listenables hear its status, its frame, its counts and its size, and the call completes
   ///   once they have heard. A status that is [PreviewState.lost] with no error or [PreviewState.unavailable] ends the
   ///   play under way, and so does one that carries an error, unless [PreviewReport.endsPlay] says that it is another
-  ///   request's: [PreviewHandle.playback] hears that a moment after the status. One the preview stands at already ends
-  ///   it all the same and is not told again, as a real one tells its status only as it changes. A frame is drawn as it
-  ///   is reported, and counted: it is the play's under way, and else the texture's own picture drawn again; one of a
-  ///   play that asked for no reports is drawn and told to nobody.
+  ///   request's or the engine was only busy: [PreviewHandle.playback] hears that a moment after the status. One the
+  ///   preview stands at already ends it all the same and is not told again, as a real one tells its status only as it
+  ///   changes. A frame is drawn as it is reported, and counted: it is the play's under way, and else the texture's own
+  ///   picture drawn again; one of a play that asked for no reports is drawn and told to nobody.
   Future<void> reportPreview(PreviewReport report) async {
     final status = report.status;
     final message = status == null ? null : _statusMessage(status);

@@ -192,14 +192,19 @@ await preview.dispose();
   by a clock, and so the next call is. A preview is `lost` by then, since the platform took its surface as the app left
   the screen, and it draws again on the app's return.
 - **During a long job** that reports its progress, such as an export, a frame waits behind the job, as every call of the
-  engine does. On Android's `gpu` feed a frame an app asks for, a show's or a play's, does not wait: the first of its
-  calls that reaches the engine, its request where the plugin's engine answers that, as EffectCraft's does, is refused at
-  the job's next progress report with a `BusyException` naming the job, having run nothing, as CraftBridge's Android
-  guide says ("When a preview call waits"). The show fails with it, a play under way ends with it as its status's error,
-  and the surface keeps its last frame: the app asks again once the job has ended. A `PreviewController.create` asked
-  then is refused in the same way. A picture drawn again that nobody asked for, at a new size or on the app's return,
-  waits there too, since nobody would ask again: it is drawn once the job has ended, and a show asked behind it waits
-  with it.
+  engine does. On Android's `gpu` feed a frame an app asks for does not wait: the first of its calls that reaches the
+  engine, its request where the plugin's engine answers that, as EffectCraft's does, is refused at the job's next
+  progress report with a `BusyException` naming the job, having run nothing, as CraftBridge's Android guide says ("When a
+  preview call waits"). A show fails with it, and the surface keeps its last frame: the app asks again once the job has
+  ended. A `PreviewController.create` asked then is refused in the same way. A picture drawn again that nobody asked for,
+  at a new size or on the app's return, waits there too, since nobody would ask again: it is drawn once the job has
+  ended, and a show asked behind it waits with it.
+- **A play goes on through a long job,** on both platforms: `handle.playback` holds it and its clock runs on. The texture
+  keeps its picture meanwhile, the frames the play chooses are skipped and counted in `PreviewStats.replaced`, and once
+  the job lets the engine draw again it draws the one the clock has come to, the frame at `until` where the play stands
+  there by then. A play asked during the job is answered with its first frame drawn after it. After a stop asked during
+  the job the play chooses no more frames, and the stop is answered once the frame the engine was asked for has left: on
+  Android's `gpu` feed at the job's next progress report, and elsewhere, where that frame waits, once the job has ended.
 - **Only a frame shown makes a preview `ready`,** and it clears the status's error. A frame whose request the engine
   refused, and one a `gpu` present showed nothing of, leave the state as it was: `starting` before the first frame
   shown, and `lost` after a loss. A trip off the screen, and the engine's end, put a status of their own, with no error,
@@ -210,10 +215,10 @@ await preview.dispose();
   it holds can be of a frame that ended no play, and stays after a stop.
 - **A stop names its play:** `stop()` on the play `play` answered, once it has started or before, ends that one and no
   other, however late it comes; `preview.stop()` ends whatever plays, whoever asked it.
-- **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, the play ends and
-  `handle.status` carries the typed error the engine refused with, keeping its state; a listener of the status hears it,
-  and the frame that clears it, however close together they come. A `show` the engine refuses fails by itself and leaves
-  the status as it was.
+- **A refused frame ends a play:** when the engine refuses a frame of a play that was under way, for anything but the
+  long job it is busy with, the play ends and `handle.status` carries the typed error the engine refused with, keeping
+  its state; a listener of the status hears it, and the frame that clears it, however close together they come. A `show`
+  the engine refuses fails by itself and leaves the status as it was.
   Neither holds for a loss of the feed: a GPU or buffer failure (on iOS a GPU preview's `CraftError.Gpu`, after its
   first present) makes the status `lost` with that error, a show's or a play's frame alike.
   The picture drawn again at a new size or on the app's return has no call either: when the engine refuses it and

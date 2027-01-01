@@ -513,6 +513,9 @@ class GpuStandIn(
     /** The turn every preview call was asked on, in order. */
     val turns = CopyOnWriteArrayList<PreviewTurn>()
 
+    /** How many calls a long job refused as busy. */
+    val refusedBusy = AtomicInteger()
+
     /** Set while the engine runs a long job ([duringJob]), and completed as the job ends. */
     @Volatile private var job: CompletableDeferred<Unit>? = null
 
@@ -576,7 +579,10 @@ class GpuStandIn(
     private suspend fun take(turn: PreviewTurn) {
         turns.add(turn)
         val running = job ?: return
-        if (turn == PreviewTurn.UNLESS_BUSY) throw BusyException(JOB, "the engine is running $JOB")
+        if (turn == PreviewTurn.UNLESS_BUSY) {
+            refusedBusy.incrementAndGet()
+            throw BusyException(JOB, "the engine is running $JOB")
+        }
         running.await()
     }
 

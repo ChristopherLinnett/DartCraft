@@ -1,5 +1,6 @@
 package io.github.christopherlinnett.dartcraft
 
+import io.github.christopherlinnett.craftbridge.core.BusyException
 import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -20,7 +21,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * **A play** is paced by a pacer on a thread of its own, which counts composition frames from the vsync at which
  * it chose the first. It ends when the surface is taken, when it is stopped, when a frame of it cannot be drawn
- * and when the preview ends, and never starts again by itself.
+ * and when the preview ends, and never starts again by itself. A frame the engine refuses as busy, behind a long job,
+ * is no such failure: it is skipped, and the play and its clock go on.
  *
  * Everything is told to Dart through [post], the newest of each kind, and each call's answer is its own reply, which
  * [PreviewHost.answered] holds until what was told for its request has been sent.
@@ -457,9 +459,9 @@ internal class Preview(
             synchronized(state) {
                 if (surfaceGone || ended || ask.play?.over == true) null else generation.get() to asked
             } ?: return skipped()
-        // What was asked for is refused as busy at once where its feed is, and whoever asked may ask again. Nobody would
-        // ask again for a picture that is only drawn again, so its request waits out a long job, before any lock is
-        // taken, and the picture is back once the job has ended.
+        // What was asked for is refused as busy at once where its feed is: whoever asked may ask again, and a play
+        // does, at its next vsync. Nobody would ask again for a picture that is only drawn again, so its request waits
+        // out a long job, before any lock is taken, and the picture is back once the job has ended.
         val turn = if (ask.isRedraw) PreviewTurn.IN_ORDER else feed.turn
         val request = requests.previewParams(ask.source, ask.seconds, fitting.width, fitting.height, turn)
         if (request.contentWidth <= 0 || request.contentHeight <= 0) {
@@ -606,6 +608,7 @@ internal class Preview(
         failure: Throwable,
         seen: Int,
     ) {
+        if (ask.play != null && failure is BusyException) return passOver(ask, ask.play)
         val error = failure.toFlutterError()
         // A surface that cannot be written changes the state. A request the engine refuses fails by itself, which is
         // all a `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it
@@ -626,6 +629,20 @@ internal class Preview(
             trace.note(id, "the texture's picture could not be drawn again: ${error.message}")
         }
         leave(ask, if (ended) null else error)
+    }
+
+    /**
+     * The engine ran nothing of [ask], a frame of [playing], because a long job held it: the frame is skipped, and the
+     * play goes on. The pacer's next vsync chooses the frame its clock has come to, which is this one again where the
+     * play has chosen none since. Called under [state].
+     */
+    private fun passOver(
+        ask: Ask,
+        playing: Play,
+    ) {
+        if (playing.over) return leave(ask, null)
+        if (playing.lastFrame?.let(playing.clock::secondsOf) == ask.seconds) playing.lastFrame = null
+        replace(ask)
     }
 
     /**
@@ -691,19 +708,27 @@ internal class Preview(
                 }
                 playing.lastVsyncMicros = micros
                 val frame = playing.clock.frameAt(micros - start)
-                // A play that has reached an end it stays at has nothing more to choose.
-                val more = !playing.clock.staysAt(frame)
-                if (frame == playing.lastFrame) return more
+                if (frame == playing.lastFrame) return wantsMore(playing, frame)
                 playing.lastFrame = frame
                 // Chosen and queued under one hold of the lock: a play that ends between the two would have its frame
                 // take the place of a request that waits.
                 val chosen =
                     Ask(playing.token, playing.source, playing.clock.secondsOf(frame), play = playing, chosenAtMicros = micros)
-                chosen.takeIf { queue(it) } to more
+                chosen.takeIf { queue(it) } to wantsMore(playing, frame)
             }
         ask?.let { scope.launch { drawFrom(it) } }
         return more
     }
+
+    /**
+     * Whether [playing] wants the vsync after one that shows [frame]. One that has reached an end it stays at has
+     * nothing more to choose once its frame there has left the preview: until then the engine may refuse that frame as
+     * busy, and it is chosen again. Called under [state].
+     */
+    private fun wantsMore(
+        playing: Play,
+        frame: Long,
+    ) = !playing.clock.staysAt(frame) || inFlight?.play === playing || waiting?.play === playing
 
     /**
      * Ends [playing] for [why]: its pacer stops, the frame of it that waits is dropped, and Dart is answered that it has

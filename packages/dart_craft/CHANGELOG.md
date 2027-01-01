@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.0
+
+- On Android a play under way on a preview's `gpu` feed goes on through a long job of the engine's, such as an export, as it does on iOS, where the engine's `BusyException` ended it. The frames it chooses meanwhile are skipped and counted in `PreviewStats.replaced`, the texture keeps its picture, and once the job lets the engine draw again it draws the frame its clock has come to, the one at `until` where it stands there by then.
+- A play asked during such a job starts with its first frame drawn after it, where on Android it failed with a `BusyException`. A `show` and a `PreviewController.create` asked then are refused as they were.
+- On iOS a play that reaches the end it stays at while Flutter holds every buffer of the preview's pool shows its frame there once one is free. The preview kept the frame before it.
+- `StandInHost.reportPreview` ends no play with a `BusyException`, since a real preview ends none with it. A test that ended a play so reports another refusal.
+
 ## 0.23.0
 
 - Built against CraftBridge `e61638f117c3`, moved from `6c62f6aefd0f`. The API surface is unchanged.
