@@ -28,6 +28,7 @@ import io.github.christopherlinnett.dartcraft.PreviewTrace
 import io.github.christopherlinnett.dartcraft.PreviewWindow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Callable
@@ -164,7 +165,7 @@ class FakeSurface(
     val loads = CopyOnWriteArrayList<PixelSize>()
     val posts = CopyOnWriteArrayList<Posted>()
 
-    /** Everything done to the surface, in order: `size`, `load`, `post`, `callback`, `release`. */
+    /** Everything done to the surface, in order: `size`, `load`, `post`, `callback`, `renew`, `release`. */
     val calls = CopyOnWriteArrayList<String>()
 
     /** The thread each main-thread call came on. */
@@ -235,6 +236,10 @@ class FakeSurface(
     override fun window(): PreviewWindow {
         if (released) windowsAskedAfterRelease.incrementAndGet()
         return window
+    }
+
+    override fun renew() {
+        calls.add("renew")
     }
 
     override fun release() {
@@ -435,8 +440,8 @@ class ScriptedEngine(
  * and refuses a window another open slot holds, as the parent does; each present lands in its own slot; and a slot that
  * was closed, or let go by the engine as it gives its GPU up, holds nothing and refuses a present as an empty slot of
  * the parent's does. A long job can be held running: meanwhile a call on [PreviewTurn.UNLESS_BUSY] is refused with
- * [BusyException] at once, and one on [PreviewTurn.IN_ORDER] waits for the job's end, as the parent's turn does. Frames
- * count too, so a test can see that a GPU preview never draws one.
+ * [BusyException] a moment later, as at the job's next report, and one on [PreviewTurn.IN_ORDER] waits for the job's
+ * end, as the parent's turn does. Frames count too, so a test can see that a GPU preview never draws one.
  */
 class GpuStandIn(
     private val picture: suspend () -> FrameBytes = { FrameBytes(2u, 2u, PixelFormat.BGRA8_PREMULTIPLIED, ByteArray(BYTES_OF_TWO_BY_TWO)) },
@@ -549,6 +554,9 @@ class GpuStandIn(
     /** Set to make every present fail from then on, as a device gone does. */
     @Volatile var presentBroken: Exception? = null
 
+    /** Run at the start of the next attach, once, for a test that needs something to happen during one. */
+    @Volatile var duringAttach: (suspend () -> Unit)? = null
+
     /** Run at the start of the next present, once, for a test that needs something to happen during one. */
     @Volatile var duringPresent: (suspend () -> Unit)? = null
 
@@ -567,6 +575,9 @@ class GpuStandIn(
      */
     @Volatile var answersRequests = false
 
+    /** The time each request was asked for, in order, whether the engine answers it or the plugin's own requests do. */
+    val seconds = CopyOnWriteArrayList<Double>()
+
     /** How many presents began, and the most that were under way at once. */
     val presentsBegun = AtomicInteger()
     private val presentsNow = AtomicInteger()
@@ -580,6 +591,7 @@ class GpuStandIn(
         turns.add(turn)
         val running = job ?: return
         if (turn == PreviewTurn.UNLESS_BUSY) {
+            delay(TO_THE_NEXT_REPORT_MILLIS)
             refusedBusy.incrementAndGet()
             throw BusyException(JOB, "the engine is running $JOB")
         }
@@ -592,6 +604,7 @@ class GpuStandIn(
     ): GpuSlot {
         take(turn)
         attachAttempts.incrementAndGet()
+        duringAttach?.also { duringAttach = null }?.invoke()
         refusesAttach?.let { throw it }
         held.firstOrNull { it.window === window }?.let {
             throw InvalidParamsException("slot ${it.number} holds the window", "the window is in another preview slot")
@@ -628,6 +641,7 @@ class GpuStandIn(
         height: Int,
         turn: PreviewTurn,
     ): PreviewParams {
+        this.seconds.add(seconds)
         if (answersRequests) {
             taken.add("request")
             take(turn)
@@ -642,5 +656,8 @@ class GpuStandIn(
 
         /** The long job the engine runs while [job] is set. */
         const val JOB = "export"
+
+        /** How long a call waits for the job's next report, which refuses it. */
+        const val TO_THE_NEXT_REPORT_MILLIS = 2L
     }
 }

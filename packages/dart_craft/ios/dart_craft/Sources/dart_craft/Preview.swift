@@ -51,6 +51,13 @@ let detachedDraws: PreviewDraws = { draw in Task.detached(priority: .userInitiat
 /// **Requests** are drawn one at a time, the newest wins: a request that comes while another is drawing waits, a
 /// newer one replaces the one waiting, and nothing ever replaces the one being drawn.
 ///
+/// **A long job** of the engine's, such as an export, holds no call of a preview: each call a draw makes asks not to
+/// wait behind it, and is refused as busy. Whatever was asked for is then asked again, or the newest that came meanwhile
+/// in its place, so it is drawn once the job has ended, and a stop or an end asked during the job finds no draw that
+/// waits it out. Two calls of a draw wait behind it all the same: a plugin's request that is asked in order, and the
+/// frame feed's `frame`, which takes no turn, asked just before the job began, or during it where the plugin's request
+/// asked the engine nothing.
+///
 /// **A draw** awaits the plugin's request for a frame, has the preview's feed (`PreviewFeed`, chosen once as the
 /// preview is made) fill a buffer of the texture's size in use from the preview's own pool with the frame of that
 /// request, sets that buffer as the texture's newest, and tells Flutter on the main thread. Everything before that
@@ -70,6 +77,9 @@ let detachedDraws: PreviewDraws = { draw in Task.detached(priority: .userInitiat
 final class Preview: @unchecked Sendable {
     /// How long a picture waits for Flutter to let a buffer go before the pool is asked again.
     static let bufferWaitMillis: Int64 = 50
+
+    /// The turn every call of the engine a preview makes takes, where the call takes one.
+    static let turn: PreviewTurn = .unlessBusy
 
     /// One thing to draw: a `show`, a frame a play chose, or what the texture held, drawn again.
     private final class Ask: @unchecked Sendable {
@@ -556,7 +566,7 @@ final class Preview: @unchecked Sendable {
             spare = (buffer, size)
         }
         let request = try await requests.previewParams(
-            source: ask.source, seconds: ask.seconds, width: fitting.width, height: fitting.height)
+            source: ask.source, seconds: ask.seconds, width: fitting.width, height: fitting.height, turn: Self.turn)
         // A side past a texture's own limit would be past a whole number's too once it is multiplied to fit it.
         let sides = 1...Int(Int32.max)
         guard sides.contains(request.contentWidth), sides.contains(request.contentHeight) else {
@@ -630,18 +640,7 @@ final class Preview: @unchecked Sendable {
             case .drawn(let presentedMicros, let renderMillis, let generation, let shown):
                 drew(ask, presentedMicros, renderMillis, generation, shown: shown)
             case .skipped:
-                // A frame of a play that has ended has its `stop` waiting for it, and the app may never come back.
-                if ended || ask.play?.over == true {
-                    leave(ask, nil)
-                } else if engineGone {
-                    // The engine ended under the draw, which asks nothing of it again.
-                    leave(ask, notStarted(engineHandle))
-                } else if waiting == nil {
-                    // Drawn again at the new size, or when the app is back, unless a newer request waits.
-                    waiting = ask
-                } else {
-                    replace(ask)
-                }
+                undrawn(ask)
             case .dropped(let generation):
                 // Counted with the requests that were replaced when somebody asked for it: the frame was not drawn.
                 // A frame of a play under way is chosen again at the next vsync, as one the engine was too busy for:
@@ -662,6 +661,23 @@ final class Preview: @unchecked Sendable {
             }
             inFlight = next()
             return inFlight
+        }
+    }
+
+    /// Nothing of `ask` landed. It waits to be drawn again, at the new size, when the app is back or when a long job
+    /// lets the engine draw, unless the preview, its play or its engine has ended, or a newer request waits. Called
+    /// under `state`.
+    private func undrawn(_ ask: Ask) {
+        // A frame of a play that has ended has its `stop` waiting for it, and the app may never come back.
+        if ended || ask.play?.over == true {
+            leave(ask, nil)
+        } else if engineGone {
+            // The engine ended under the draw, which asks nothing of it again.
+            leave(ask, notStarted(engineHandle))
+        } else if waiting == nil {
+            waiting = ask
+        } else {
+            replace(ask)
         }
     }
 
@@ -712,7 +728,7 @@ final class Preview: @unchecked Sendable {
     private func failed(_ ask: Ask, _ thrown: any Error, _ seen: Int) {
         let fromFeed = (thrown as? FeedFailure)?.failure
         let failure = fromFeed ?? thrown
-        if let playing = ask.play, case .Busy? = failure as? CraftError { return passOver(ask, playing) }
+        if case .Busy? = failure as? CraftError { return passOver(ask) }
         // A picture drawn again is refused at the generation it was fitted to, or, failing before that, began at.
         let attempted = (thrown as? FeedFailure)?.holding ?? seen
         let error = crossing(failure)
@@ -739,11 +755,12 @@ final class Preview: @unchecked Sendable {
         leave(ask, ended ? nil : error)
     }
 
-    /// The engine ran nothing of `ask`, a frame of `playing`, because a long job held it: the frame is skipped, and the
-    /// play goes on. The pacer's next vsync chooses the frame its clock has come to, which is this one again where the
-    /// play has chosen none since. Called under `state`.
-    private func passOver(_ ask: Ask, _ playing: Play) {
-        if playing.over { return leave(ask, nil) }
+    /// The engine ran nothing of `ask`, because a long job held it. A frame of a play is skipped, and the play goes on:
+    /// the pacer's next vsync chooses the frame its clock has come to, which is this one again where the play has
+    /// chosen none since. Anything else waits to be asked again, unless a newer request does, and is next at once: the
+    /// engine refuses each ask at the job's next report, which is what paces them. Called under `state`.
+    private func passOver(_ ask: Ask) {
+        guard let playing = ask.play, !playing.over else { return undrawn(ask) }
         skipUndrawn(ask, playing)
         replace(ask)
     }

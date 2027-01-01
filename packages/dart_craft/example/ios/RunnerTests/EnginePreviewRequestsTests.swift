@@ -45,6 +45,20 @@ private let answer = """
         #expect(params.contentHeight == 180)
     }
 
+    @Test func `a request is asked on the turn it is given, and in order where it is given none`() async throws {
+        let turns = Shared<[PreviewTurn]>([])
+        let requests = EnginePreviewRequests { _, _, turn in
+            turns.change { $0.append(turn) }
+            return answer
+        }
+        let source = Data("{}".utf8)
+        for turn in [PreviewTurn.unlessBusy, .inOrder] {
+            _ = try await requests.previewParams(source: source, seconds: 0, width: 1, height: 1, turn: turn)
+        }
+        _ = try await requests.previewParams(source: source, seconds: 0, width: 1, height: 1)
+        #expect(turns.value == [.unlessBusy, .inOrder, .inOrder])
+    }
+
     @Test func `the method is previewRequest, the name the parent's SDKs send`() {
         #expect(previewRequestMethod == "previewRequest")
     }

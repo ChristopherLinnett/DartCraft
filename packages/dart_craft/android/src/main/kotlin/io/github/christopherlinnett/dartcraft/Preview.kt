@@ -1,7 +1,6 @@
 package io.github.christopherlinnett.dartcraft
 
 import io.github.christopherlinnett.craftbridge.core.BusyException
-import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +12,13 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * **Requests** are drawn one at a time, the newest wins: a request that comes while another is drawing waits, a
  * newer one replaces the one waiting, and nothing ever replaces the one being drawn.
+ *
+ * **A long job** of the engine's, such as an export, holds no call of a preview: each call a draw makes asks not to
+ * wait behind it, and is refused as busy. Whatever was asked for is then asked again, or the newest that came meanwhile
+ * in its place, so it is drawn once the job has ended, and a stop or an end asked during the job finds no draw that
+ * waits it out. Two calls of a draw wait behind it all the same: a plugin's request that is asked in order, and the
+ * frame feed's `frame`, which takes no turn, asked just before the job began, or during it where the plugin's request
+ * asked the engine nothing.
  *
  * **The generation** guards the surface. The platform taking the surface, a new size and the end of the preview
  * each move it on, and a newer request never does. A draw reads it before it renders and writes only if it has not
@@ -184,6 +190,19 @@ internal class Preview(
     /** The preview as Dart is first told of it. */
     val message: PreviewMessage
         get() = PreviewMessage(id, surface.textureId, feed.kind, synchronized(state) { inUse }.message())
+
+    /**
+     * Has the engine decide [offered], the feed this preview was made with, before Dart is told of the preview. The
+     * preview watches its surface by then, as at a draw, so one the platform takes meanwhile is known to have gone.
+     * One it took before the engine is asked is not offered: the first draw asks, once the surface is back.
+     */
+    suspend fun decide(offered: OfferedFeed) {
+        // Read with the surface's state, as a draw reads it: after a cleanup the moved generation would pass for current.
+        val seen = synchronized(state) { if (surfaceGone) null else generation.get() } ?: return
+        offered.decide { generation.get() == seen }
+        // The cleanup may not have waited the attach out, and no draw follows here to let its slot go.
+        if (generation.get() != seen) offered.settle(SETTLE_MILLIS)
+    }
 
     // ---- what Dart asks
 
@@ -459,11 +478,7 @@ internal class Preview(
             synchronized(state) {
                 if (surfaceGone || ended || ask.play?.over == true) null else generation.get() to asked
             } ?: return skipped()
-        // What was asked for is refused as busy at once where its feed is: whoever asked may ask again, and a play
-        // does, at its next vsync. Nobody would ask again for a picture that is only drawn again, so its request waits
-        // out a long job, before any lock is taken, and the picture is back once the job has ended.
-        val turn = if (ask.isRedraw) PreviewTurn.IN_ORDER else feed.turn
-        val request = requests.previewParams(ask.source, ask.seconds, fitting.width, fitting.height, turn)
+        val request = requests.previewParams(ask.source, ask.seconds, fitting.width, fitting.height, feed.turn)
         if (request.contentWidth <= 0 || request.contentHeight <= 0) {
             val words = "the plugin answered a preview's content as ${request.contentWidth} x ${request.contentHeight} pixels"
             throw FlutterError("internal", words, mapOf("detail" to words))
@@ -537,8 +552,8 @@ internal class Preview(
         }
 
     /** [ask] is in the texture no more: its frame never landed, or the surface it landed on was given up through
-     * it. It waits to be drawn again — at a new size, or when the surface is back — unless the preview or its
-     * engine has ended, or a newer request waits. */
+     * it. It waits to be drawn again — at a new size, when the surface is back, or when a long job lets the engine
+     * draw — unless the preview or its engine has ended, or a newer request waits. */
     private fun undrawn(ask: Ask) {
         when {
             ended -> leave(ask, null)
@@ -548,7 +563,6 @@ internal class Preview(
             engineGone -> leave(ask, notStarted(engineHandle))
             // Its `stop` is waiting for it, and the surface it would be drawn on may never come back.
             ask.play?.over == true -> leave(ask, null)
-            // Drawn again at the new size, or when the surface is back, unless a newer request waits.
             waiting == null -> waiting = ask
             else -> replace(ask)
         }
@@ -608,7 +622,7 @@ internal class Preview(
         failure: Throwable,
         seen: Int,
     ) {
-        if (ask.play != null && failure is BusyException) return passOver(ask, ask.play)
+        if (failure is BusyException) return passOver(ask)
         val error = failure.toFlutterError()
         // A surface that cannot be written changes the state. A request the engine refuses fails by itself, which is
         // all a `show` has to say; a play that was under way has no call left to fail, so the refusal that ended it
@@ -632,15 +646,14 @@ internal class Preview(
     }
 
     /**
-     * The engine ran nothing of [ask], a frame of [playing], because a long job held it: the frame is skipped, and the
-     * play goes on. The pacer's next vsync chooses the frame its clock has come to, which is this one again where the
-     * play has chosen none since. Called under [state].
+     * The engine ran nothing of [ask], because a long job held it. A frame of a play is skipped, and the play goes on:
+     * the pacer's next vsync chooses the frame its clock has come to, which is this one again where the play has chosen
+     * none since. Anything else waits to be asked again, unless a newer request does, and is next at once: the engine
+     * refuses each ask at the job's next report, which is what paces them. Called under [state].
      */
-    private fun passOver(
-        ask: Ask,
-        playing: Play,
-    ) {
-        if (playing.over) return leave(ask, null)
+    private fun passOver(ask: Ask) {
+        val playing = ask.play
+        if (playing == null || playing.over) return undrawn(ask)
         if (playing.lastFrame?.let(playing.clock::secondsOf) == ask.seconds) playing.lastFrame = null
         replace(ask)
     }

@@ -467,6 +467,10 @@ private let notJSON = ["", "{", "not json", #"{"a":}"#, "{'a':1}", "NaN", "[1,]"
         let requests = try #require(engine as? any PreviewRequests)
         let asked = try await requests.previewParams(source: Data([1, 2]), seconds: 0.5, width: 30, height: 40)
         #expect(asked.params == "2 0.5 30 40")
+        // Requests that know no turn answer one asked on a turn all the same.
+        let onATurn = try await requests.previewParams(
+            source: Data([1, 2]), seconds: 0.5, width: 30, height: 40, turn: .unlessBusy)
+        #expect(onATurn.params == asked.params)
         #expect(asked.contentWidth == 3)
         #expect(asked.contentHeight == 4)
         #expect(try await engine.request("exec", params: "{}") == "5")

@@ -2302,20 +2302,22 @@ import UIKit
     /// answer a frame request of their own, `request`, so a present of it is told from the first present's.
     private func gpuPreview(
         _ standIn: StandInBufferPreview, gpu: GpuChoiceMessage = .preferred, previewInto: Bool = true,
-        endPreview: Bool = true
+        endPreview: Bool = true, answersRequests: Bool = false
     ) async throws -> PreviewMessage {
         try await created(
-            of: try await gpuEngine(standIn, gpu: gpu, previewInto: previewInto, endPreview: endPreview))
+            of: try await gpuEngine(
+                standIn, gpu: gpu, previewInto: previewInto, endPreview: endPreview, answersRequests: answersRequests))
     }
 
     /// The engine `gpuPreview` makes its preview of, started on `host`, for a test that makes several previews of it.
     private func gpuEngine(
         _ standIn: StandInBufferPreview, gpu: GpuChoiceMessage = .preferred, previewInto: Bool = true,
-        endPreview: Bool = true
+        endPreview: Bool = true, answersRequests: Bool = false
     ) async throws -> Int64 {
         var requests = ScriptedEngine()
         requests.params = PreviewParams(params: Self.request, contentWidth: 2, contentHeight: 2)
-        let engine = standIn.engine(requests: requests, previewInto: previewInto, endPreview: endPreview)
+        let engine = standIn.engine(
+            requests: answersRequests ? nil : requests, previewInto: previewInto, endPreview: endPreview)
         return try await Self.started(engine, on: host, gpu: gpu)
     }
 
@@ -2860,8 +2862,103 @@ import UIKit
         // The end answers once the engine has let its preview go: nothing of it is left to happen after.
         try await host.endPreview(preview: gpu.preview)
         #expect(standIn.ends.value == 1)
-        // The present and the end each wait their turn behind a long job, as the frame feed's frame does.
-        #expect(standIn.turns.value == [.inOrder, .inOrder])
+        // Neither the present nor the end waits behind a long job.
+        #expect(standIn.turns.value == [.unlessBusy, .unlessBusy])
+    }
+
+    /// An engine whose preview is asked something while it runs a long job: started with a GPU or without, and
+    /// answering a preview's requests itself, or not, where the plugin's own ask it nothing. An engine without either is
+    /// no case here: its `frame` takes no turn, and where no call before it meets the job, it waits the job out.
+    struct LongJobCase: Sendable, CustomTestStringConvertible {
+        let gpu: GpuChoiceMessage
+        let answersRequests: Bool
+        var testDescription: String { "\(gpu), \(answersRequests ? "its own requests" : "a plugin's requests")" }
+        static let all = [
+            LongJobCase(gpu: .preferred, answersRequests: true), LongJobCase(gpu: .preferred, answersRequests: false),
+            LongJobCase(gpu: .cpuOnly, answersRequests: true),
+        ]
+    }
+
+    /// Waits until `standIn`, which runs a long job, has refused a call of what waits for it, and then another.
+    private func askedAgain(_ standIn: StandInBufferPreview) async throws {
+        let refused = standIn.refusedBusy.value
+        try await eventually("the engine is asked again while its job runs") {
+            standIn.refusedBusy.value >= refused + 2
+        }
+    }
+
+    @Test(arguments: LongJobCase.all)
+    func aFrameAskedForDuringALongJobIsDrawnOnceTheJobHasEndedTheNewestInThePlaceOfThoseBeforeIt(
+        _ engine: LongJobCase
+    ) async throws {
+        let standIn = StandInBufferPreview()
+        // Its first frame, whose present decides the feed: a busy engine decides nothing.
+        let made = try await gpuPreview(standIn, gpu: engine.gpu, answersRequests: engine.answersRequests)
+        let newest = try await standIn.duringJob {
+            let first = showing(made, 1)
+            try await askedAgain(standIn)
+            let newest = showing(made, 2)
+            #expect(try await first.value == nil)
+            try await askedAgain(standIn)
+            #expect(standIn.presents.value.isEmpty && standIn.frames.value == 0)
+            return newest
+        }
+        #expect(try await newest.value?.seconds == 2)
+        #expect(standIn.presents.value.count + standIn.frames.value == 1)
+        let told = await events().compactMap(\.status)
+        #expect(told.allSatisfy { $0.failure == nil } && told.last?.feed == made.feed)
+        #expect(standIn.turns.value.allSatisfy { $0 == .unlessBusy })
+    }
+
+    @Test(arguments: LongJobCase.all)
+    func aStopAndAnEndAskedDuringALongJobAreAnsweredWhileItRunsAndTheEnginesPreviewGoesOnceItHasEnded(
+        _ engine: LongJobCase
+    ) async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn, gpu: engine.gpu, answersRequests: engine.answersRequests)
+        let started = try await played(made)
+        #expect(try await vsync(Self.t0))
+        _ = try await started.value
+        try await standIn.duringJob {
+            #expect(pacers.vsync(Self.t0 + 33_334))
+            let last = try await host.stopPreview(preview: made.preview, token: nextToken()).shown
+            #expect(last?.seconds == 0)
+            let waiting = showing(made, 2)
+            try await askedAgain(standIn)
+            try await host.endPreview(preview: made.preview)
+            #expect(try await waiting.value == nil)
+            #expect(standIn.ends.value == 0)
+        }
+        // The engine lets go of the buffer it drew into as soon as it can, which the frame feed never gave it.
+        let ends = made.feed == .gpu ? 1 : 0
+        try await eventually("the engine's preview is let go") { standIn.ends.value == ends }
+        #expect(standIn.presents.value.count == ends)
+    }
+
+    @Test func aRefusalOfAnEndTheEngineWasTooBusyForIsNotedAndFailsNobodysCall() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn)
+        _ = try await show(made, 1)
+        standIn.endFailures.value = [.Internal(detail: "the engine could not let its preview go")]
+        try await standIn.duringJob { try await host.endPreview(preview: made.preview) }
+        try await eventually("the refusal is noted") {
+            self.notes.value.contains { $0.contains("long job") && $0.contains("could not let its preview go") }
+        }
+    }
+
+    @Test func aPictureDrawnAgainDuringALongJobIsDrawnOnceTheJobHasEnded() async throws {
+        let standIn = StandInBufferPreview()
+        let made = try await gpuPreview(standIn, answersRequests: true)
+        _ = try await show(made, 1)
+        try await standIn.duringJob {
+            await MainActor.run { previews.leftScreen() }
+            await MainActor.run { previews.backOnScreen() }
+            try await askedAgain(standIn)
+        }
+        try await eventually("the texture's picture is drawn") { standIn.presents.value.count == 2 }
+        try await noDrawsInFlight("the picture drawn again has ended")
+        let told = await events().compactMap(\.status)
+        #expect(told.last?.state == .ready && told.allSatisfy { $0.failure == nil })
     }
 
     @Test func aPresentThatDrawsNothingAfterARefusalKeepsTheFailureAndOnlyAShownFrameClearsIt() async throws {

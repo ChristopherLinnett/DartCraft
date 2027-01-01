@@ -38,6 +38,7 @@ import io.github.christopherlinnett.dartcraft.PreviewStartMessage
 import io.github.christopherlinnett.dartcraft.PreviewStateMessage
 import io.github.christopherlinnett.dartcraft.PreviewRequests
 import io.github.christopherlinnett.dartcraft.PreviewSurface
+import io.github.christopherlinnett.dartcraft.PreviewSurfaces
 import io.github.christopherlinnett.dartcraft.StartMessage
 import io.github.christopherlinnett.dartcraft.utf8Length
 import kotlinx.coroutines.CoroutineStart
@@ -135,7 +136,8 @@ class PreviewTest : HostTesting() {
         seconds: Double,
         token: Long = tokens.incrementAndGet(),
         source: ByteArray = source(),
-    ): PreviewShownMessage? = pigeon { host.showPreview(preview.preview, token, source, seconds) }.shown
+        on: CraftBridgeHost = host,
+    ): PreviewShownMessage? = pigeon { on.showPreview(preview.preview, token, source, seconds) }.shown
 
     /** The same call on a thread of its own, for a test that holds it somewhere. */
     private fun showing(
@@ -143,7 +145,8 @@ class PreviewTest : HostTesting() {
         seconds: Double,
         token: Long = tokens.incrementAndGet(),
         source: ByteArray = source(),
-    ): CompletableFuture<PreviewShownMessage?> = CompletableFuture.supplyAsync { show(preview, seconds, token, source) }
+        on: CraftBridgeHost = host,
+    ): CompletableFuture<PreviewShownMessage?> = CompletableFuture.supplyAsync { show(preview, seconds, token, source, on) }
 
     private fun playing(
         preview: PreviewMessage,
@@ -2138,21 +2141,26 @@ class PreviewTest : HostTesting() {
         assertEquals(PreviewFeedMessage.FRAME, created().feed)
     }
 
-    @Test fun `an engine that refuses the attach gets the frame feed on a fresh texture, and Dart sees one texture id`() {
+    /** Holds that [preview] of the host [of], the one preview made, draws frames on a fresh surface of its one texture. */
+    private fun assertDrawsFramesAfresh(
+        preview: PreviewMessage,
+        of: CraftBridgeHost,
+    ) {
+        assertEquals(PreviewFeedMessage.FRAME, preview.feed)
+        assertEquals(1, surfaces.made.size)
+        assertEquals(surface.textureId, preview.textureId)
+        assertEquals(1.0, pigeon { of.showPreview(preview.preview, 1, source(), 1.0) }.shown!!.seconds, 0.0)
+        // The surface that was offered is replaced before a frame goes near it.
+        assertEquals(listOf("renew", "load", "post"), surface.calls.filter { it in setOf("renew", "load", "post", "release") })
+    }
+
+    @Test fun `an engine that refuses the attach gets the frame feed on a fresh surface of the texture it was offered`() {
         val offered = CopyOnWriteArrayList<PreviewSurface>()
         val refusing = GpuFeeds { _, surface -> null.also { offered.add(surface) } }
         val asking = host(previews = PreviewHost(surfaces, sender, main, pacers, refusing, { clock.get() }, trace))
         val handle = pigeon { asking.startEngine(STAND_IN_NOUN, options) }
-        val preview = created(of = handle, on = asking)
-        assertEquals(PreviewFeedMessage.FRAME, preview.feed)
-        assertEquals(2, surfaces.made.size)
-        assertSame(surfaces.made[0], offered.single())
-        // The texture that was offered is let go, on the main thread, before the preview is answered.
-        assertTrue(surfaces.made[0].released)
-        assertEquals(listOf("release"), surfaces.made[0].calls)
-        assertEquals(surfaces.made[1].textureId, preview.textureId)
-        assertEquals(1.0, pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown!!.seconds, 0.0)
-        assertEquals(1, surfaces.made[1].posts.size)
+        assertDrawsFramesAfresh(created(of = handle, on = asking), asking)
+        assertSame(surface, offered.single())
     }
 
     @Test fun `an engine started without a GPU is never offered the attach, and one that takes it has the GPU feed`() {
@@ -2705,7 +2713,7 @@ class PreviewTest : HostTesting() {
         val slots = door.slots.size
         door.presentFailures.add(GpuException("the consumer is gone", "the surface's consumer is gone", GpuRefusal.SURFACE_LOST))
         door.duringPresent = { main.call { surface.watching!!.onSurfaceCleanup() } }
-        val drawing = CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }
+        val drawing = showing(preview, 2.0, 2, on = asking)
         // The refusal met a surface no longer the draw's: the frame is not written, and the draw has ended once it says so.
         eventually("the draw has ended unwritten") { trace.notes.any { it.startsWith("a frame was not written") } }
         assertEquals(PreviewStateMessage.LOST, states().last())
@@ -2745,7 +2753,7 @@ class PreviewTest : HostTesting() {
         val (asking, noun) = gpuDoor(door)
         val preview = drawnPreview(asking, noun)
         door.dropSlots()
-        door.refusesAttach = InvalidParamsException("the surface is not a live window", "the surface is not a live window")
+        door.refusesAttach = deadWindow
         assertEquals("invalidParams", failure { asking.showPreview(preview.preview, 2, source(), 2.0) }.code)
         val lost = statusOf(preview)
         assertEquals(PreviewStateMessage.LOST, lost.state)
@@ -2814,43 +2822,77 @@ class PreviewTest : HostTesting() {
         assertNull(events().mapNotNull { it.status }.last().failure)
     }
 
-    @Test fun `a frame whose request asks the engine nothing is answered busy at once by its slot while the engine runs a long job, and one asked after it draws`() {
-        val door = GpuStandIn()
-        val (asking, noun) = gpuDoor(door)
-        val preview = drawnPreview(asking, noun)
-        val presents = door.presentsBegun.get()
-        door.duringJob { job ->
-            // The stand-in's requests are a plugin's own, so the frame's first call of the engine is its slot's. It is
-            // answered while the job still runs, which only this test ends: the engine's own refusal, which ran nothing.
-            val error = failureWithin { asking.showPreview(preview.preview, 2, source(), 2.0) }
-            assertEquals("busy", error.code)
-            assertEquals("the engine is running export", error.message)
-            assertFalse(job.isCompleted)
-            assertEquals(presents, door.presentsBegun.get())
-            val status = events().mapNotNull { it.status }.last()
-            assertEquals(PreviewStateMessage.READY, status.state)
-            assertNull(status.failure)
-        }
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
-        assertEquals(setOf(PreviewTurn.UNLESS_BUSY), door.turns.toSet())
+    /** What an engine with no device refuses an attach with, which puts the preview on the frame feed. */
+    private val noDevice = GpuException("no device", "the engine has no device", GpuRefusal.NO_DEVICE)
+
+    /** What an engine refuses the attach of a surface with that is no longer live. */
+    private val deadWindow = InvalidParamsException("the surface is not a live window", "the surface is not a live window")
+
+    /**
+     * Waits until the frame at [seconds] has been asked for twice more while the engine runs its long job: once more
+     * after a refusal. So what asks for it has reached the preview, which a call on a thread of its own may not have.
+     */
+    private fun askedAgain(
+        door: GpuStandIn,
+        seconds: Double,
+    ) {
+        fun asked() = door.seconds.count { it == seconds }
+        val before = asked()
+        eventually("the frame at $seconds is asked for again while the job runs") { asked() >= before + 2 }
     }
 
-    @Test fun `a frame whose request the engine answers is answered busy at once at that request while the engine runs a long job, and one asked after it draws`() {
-        val door = GpuStandIn().apply { answersRequests = true }
-        val (asking, noun) = gpuDoor(door)
-        val preview = drawnPreview(asking, noun)
-        val before = door.taken.toList()
-        door.duringJob { job ->
-            val error = failureWithin { asking.showPreview(preview.preview, 2, source(), 2.0) }
-            assertEquals("busy", error.code)
-            assertEquals("the engine is running export", error.message)
-            assertFalse(job.isCompleted)
-            // Refused where it met the job: the slot was asked nothing.
-            assertEquals(before + "request", door.taken.toList())
-            assertNull(statusOf(preview).failure)
+    @Test fun `a frame asked for during a long job is drawn once the job has ended, the newest in the place of those before it`() {
+        // Refused at its request, where the engine answers that, and at its slot, where a plugin's requests ask
+        // nothing.
+        for (answers in listOf(true, false)) {
+            val door = GpuStandIn().apply { answersRequests = answers }
+            val (asking, noun) = gpuDoor(door)
+            val preview = drawnPreview(asking, noun)
+            val before = door.taken.size
+            val newest =
+                door.duringJob {
+                    val first = showing(preview, 2.0, 2, on = asking)
+                    askedAgain(door, 2.0)
+                    assertFalse(first.isDone)
+                    showing(preview, 3.0, 3, on = asking).also {
+                        assertNull(first.answer())
+                        askedAgain(door, 3.0)
+                        assertFalse(it.isDone)
+                    }
+                }
+            assertEquals(3.0, newest.answer()!!.seconds, 0.0)
+            // Until the job had ended the engine heard of requests at most, each refused, and it drew one frame after.
+            val present = "present ${door.held.single().number}"
+            val heard = door.taken.drop(before).dropWhile { it == "request" }
+            assertEquals(listOfNotNull("job ended", "request".takeIf { answers }, present), heard)
+            assertTrue(events().mapNotNull { it.status }.all { it.failure == null })
+            assertEquals(setOf(PreviewTurn.UNLESS_BUSY), door.turns.toSet())
         }
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 3, source(), 3.0) }.shown)
-        assertEquals(setOf(PreviewTurn.UNLESS_BUSY), door.turns.toSet())
+    }
+
+    @Test fun `a stop and an end asked during a long job are answered while it runs, on either feed`() {
+        for (feed in PreviewFeedMessage.entries) {
+            // Of a plugin's requests that ask the engine nothing, the `frame` feed's frame is the first call to meet the
+            // job, and it takes no turn: it waits the job out, and a stop with it.
+            val door = GpuStandIn().apply { answersRequests = true }
+            if (feed == PreviewFeedMessage.FRAME) door.refusesAttach = noDevice
+            val (asking, noun) = gpuDoor(door)
+            val preview = drawnPreview(asking, noun)
+            assertEquals(feed, preview.feed)
+            val started = played(preview, token = 2, on = asking)
+            assertTrue(vsync(T0))
+            started.answer()
+            door.duringJob { job ->
+                assertTrue(pacers.vsync(T0 + FRAME_MICROS))
+                val stopping = CompletableFuture.supplyAsync { pigeon { asking.stopPreview(preview.preview, 3) }.shown }
+                assertEquals(0.0, stopping.answer()!!.seconds, 0.0)
+                val waiting = showing(preview, 2.0, 4, on = asking)
+                askedAgain(door, 2.0)
+                CompletableFuture.supplyAsync { pigeon { asking.endPreview(preview.preview) } }.answer()
+                assertNull(waiting.answer())
+                assertFalse(job.isCompleted)
+            }
+        }
     }
 
     /** How many frames [of] counts as replaced. The counts are told once a second, so a second passes first. */
@@ -2959,41 +3001,39 @@ class PreviewTest : HostTesting() {
         assertNull(statusOf(preview).failure)
     }
 
-    @Test fun `a picture drawn again while the engine runs a long job waits it out, a show asked meanwhile after it, and each draws once the job has ended`() {
-        val door = GpuStandIn().apply { answersRequests = true }
-        val (asking, noun) = gpuDoor(door)
-        val preview = drawnPreview(asking, noun)
-        val asked = door.taken.count { it == "request" }
-        val presents = door.presentsBegun.get()
-        val drawing =
-            door.duringJob {
-                pigeon { asking.sizePreview(preview.preview, size(270, 480)) }
-                eventually("the picture's request reached the engine") { door.taken.count { it == "request" } == asked + 1 }
-                CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }.also {
-                    // The job runs on well past a second: nothing of the core's gives up on the request meanwhile.
-                    Thread.sleep(HELD_MILLIS)
-                    assertFalse(it.isDone)
+    @Test fun `a picture drawn again while the engine runs a long job is drawn once it has ended, or the show asked meanwhile in its place`() {
+        for (asksToo in listOf(false, true)) {
+            val door = GpuStandIn().apply { answersRequests = true }
+            val (asking, noun) = gpuDoor(door)
+            val preview = drawnPreview(asking, noun)
+            val presents = door.presentsBegun.get()
+            val drawing =
+                door.duringJob {
+                    pigeon { asking.sizePreview(preview.preview, size(270, 480)) }
+                    askedAgain(door, 1.0)
+                    // The show has to take the picture's place while the job runs: one that came later would find the
+                    // picture drawn, and be a present of its own.
+                    if (asksToo) showing(preview, 2.0, 2, on = asking).also { askedAgain(door, 2.0) } else null
                 }
-            }
-        assertEquals(2.0, drawing.answer()!!.seconds, 0.0)
-        // The picture and then the frame asked for: a busy sender may tell Dart of the two as one, so they are counted here.
-        assertEquals(presents + 2, door.presentsBegun.get())
-        assertNull(statusOf(preview).failure)
-        // The picture's request alone waited: what asks its slot is refused as busy, never held with the feed's lock.
-        assertEquals(1, door.turns.count { it == PreviewTurn.IN_ORDER })
+            assertEquals(if (asksToo) 2.0 else null, drawing?.answer()?.seconds)
+            eventually("the texture's picture is drawn") { door.presentsBegun.get() > presents }
+            assertEquals(presents + 1, door.presentsBegun.get())
+            assertEquals(PixelSize(270, 480), surface.sizes.last())
+            assertNull(statusOf(preview).failure)
+        }
     }
 
-    @Test fun `a frame feed's request waits behind a long job as the engine's frame does, and is refused by nothing`() {
+    @Test fun `a frame feed asks no frame of an engine that runs a long job, and draws the one asked for once the job has ended`() {
         val door = GpuStandIn().apply { answersRequests = true }
-        door.refusesAttach = GpuException("no device", "the engine has no device", GpuRefusal.NO_DEVICE)
+        door.refusesAttach = noDevice
         val (asking, noun) = gpuDoor(door)
         val preview = drawnPreview(asking, noun)
         assertEquals(PreviewFeedMessage.FRAME, preview.feed)
-        val asked = door.taken.count { it == "request" }
         val drawing =
             door.duringJob {
-                CompletableFuture.supplyAsync { pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown }.also {
-                    eventually("the frame's request reached the engine") { door.taken.count { it == "request" } == asked + 1 }
+                showing(preview, 2.0, 2, on = asking).also {
+                    askedAgain(door, 2.0)
+                    assertEquals(1, door.frames.get())
                 }
             }
         assertEquals(2.0, drawing.answer()!!.seconds, 0.0)
@@ -3039,20 +3079,170 @@ class PreviewTest : HostTesting() {
         assertEquals(0, ending.windowsAskedAfterRelease.get())
     }
 
-    @Test fun `a GPU preview asked for while the engine runs a long job fails its create busy at once, and lets its texture go`() {
+    /** A preview of [noun]'s engine made while [door] runs a long job, sized anew then, and a frame asked of it. */
+    private fun madeDuringAJob(
+        door: GpuStandIn,
+        asking: CraftBridgeHost,
+        noun: String,
+    ): Pair<PreviewMessage, CompletableFuture<PreviewShownMessage?>> {
+        val handle = pigeon { asking.startEngine(noun, options) }
+        return door.duringJob { job ->
+            val preview = CompletableFuture.supplyAsync { created(of = handle, on = asking) }.answer()
+            CompletableFuture.supplyAsync { pigeon { asking.sizePreview(preview.preview, size(270, 480)) } }.answer()
+            val drawing = showing(preview, 1.0, 1, on = asking)
+            askedAgain(door, 1.0)
+            assertFalse(job.isCompleted)
+            assertTrue(door.slots.isEmpty())
+            assertEquals(PreviewFeedMessage.GPU, preview.feed)
+            preview to drawing
+        }
+    }
+
+    @Test fun `a GPU preview made while the engine runs a long job is answered at once, and attached by its first frame once the job has ended`() {
+        for (answers in listOf(true, false)) {
+            val door = GpuStandIn().apply { answersRequests = answers }
+            val (asking, noun) = gpuDoor(door)
+            val (preview, drawing) = madeDuringAJob(door, asking, noun)
+            assertEquals(1.0, drawing.answer()!!.seconds, 0.0)
+            assertEquals(PreviewFeedMessage.GPU, statusOf(preview).feed)
+            assertEquals(PixelSize(270, 480), surface.sizes.last())
+            assertEquals(1, door.held.single().presents.size)
+            // From then on it is the GPU feed of a preview made at any other time: a new size attaches once more, and
+            // the platform's taking of the surface lets the slot go.
+            pigeon { asking.sizePreview(preview.preview, size(540, 960)) }
+            assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
+            assertEquals(1, door.held.size)
+            main.call { surface.watching!!.onSurfaceCleanup() }
+            assertTrue(door.held.isEmpty())
+            assertEquals(0, door.frames.get())
+        }
+    }
+
+    @Test fun `a GPU preview made while the engine runs a long job draws frames on a fresh surface of its texture where the engine then refuses the surface`() {
+        val door = GpuStandIn().apply { answersRequests = true }
+        door.refusesAttach = noDevice
+        val (asking, noun) = gpuDoor(door)
+        val made = surfaces.made.size
+        val (preview, drawing) = madeDuringAJob(door, asking, noun)
+        assertEquals(1.0, drawing.answer()!!.seconds, 0.0)
+        assertEquals(PreviewFeedMessage.FRAME, statusOf(preview).feed)
+        assertNull(statusOf(preview).failure)
+        // Dart has the texture's id by then, so the surface changes under it, before anything is written.
+        assertEquals(made + 1, surfaces.made.size)
+        assertEquals(listOf("renew", "load", "post"), surface.calls.filter { it in setOf("renew", "load", "post") })
+        // Decided once: the engine is not offered the surface again.
+        assertNotNull(pigeon { asking.showPreview(preview.preview, 2, source(), 2.0) }.shown)
+        assertEquals(1, door.attachAttempts.get())
+        assertEquals(1, surface.calls.count { it == "renew" })
+    }
+
+    /**
+     * What [making] a preview began, whose first attach the engine held while [meanwhile] was done to it, and then
+     * answered: with a slot, or with [refusal].
+     */
+    private fun <T> heldAtItsFirstAttach(
+        door: GpuStandIn,
+        refusal: Exception?,
+        making: () -> T,
+        meanwhile: (T) -> Unit,
+    ): T {
+        val attaching = HeldPresent().also { held -> door.duringAttach = { held.pass() } }
+        val made = making()
+        attaching.awaitArrival()
+        try {
+            meanwhile(made)
+            door.refusesAttach = refusal
+        } finally {
+            attaching.open()
+        }
+        return made
+    }
+
+    @Test fun `ending a preview whose first attach the engine holds lets its texture go at once, and asks nothing more of it whatever the attach answers`() {
+        for (refusal in listOf(null, deadWindow)) {
+            val door = GpuStandIn()
+            val (asking, noun) = gpuDoor(door)
+            val (_, drawing) =
+                heldAtItsFirstAttach(door, refusal, { madeDuringAJob(door, asking, noun) }) { (preview, _) ->
+                    CompletableFuture.supplyAsync { pigeon { asking.endPreview(preview.preview) } }.answer()
+                    assertTrue(surface.released)
+                }
+            assertNull(drawing.answer())
+            // The slot of an attach that came too late goes as the attach ends, and a refused one holds none.
+            assertEquals(if (refusal == null) 1 else 0, door.slots.size)
+            assertTrue(door.held.isEmpty())
+            assertEquals("release", surface.calls.last())
+            assertEquals(0, door.presentsBegun.get() + door.frames.get())
+        }
+    }
+
+    @Test fun `a first attach refused for a surface the platform took meanwhile decides no feed, and the GPU draws once the surface is back`() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
-        val handle = pigeon { asking.startEngine(noun, options) }
-        door.duringJob { job ->
-            val error = failureWithin { asking.createPreview(SESSION, handle, size(540, 960)) }
-            assertEquals("busy", error.code)
-            assertFalse(job.isCompleted)
-            // Not on the frame feed for good: the texture offered is let go, and no other is made in its place.
-            assertEquals(1, surfaces.made.size)
-            assertTrue(surfaces.made.single().released)
-            assertTrue(door.slots.isEmpty())
+        val (preview, drawing) =
+            heldAtItsFirstAttach(door, deadWindow, { madeDuringAJob(door, asking, noun) }) {
+                main.call { surface.watching!!.onSurfaceCleanup() }
+            }
+        eventually("the draw has ended unwritten") { trace.notes.any { it.startsWith("a frame was not written") } }
+        door.refusesAttach = null
+        main.call { surface.watching!!.onSurfaceAvailable() }
+        assertEquals(1.0, drawing.answer()!!.seconds, 0.0)
+        assertEquals(PreviewFeedMessage.GPU, statusOf(preview).feed)
+        assertEquals(0, door.frames.get())
+        assertFalse("renew" in surface.calls)
+    }
+
+    @Test fun `a surface the platform takes while its preview is being made decides no feed, and the GPU draws once it is back`() {
+        for (refusal in listOf(deadWindow, null)) {
+            val door = GpuStandIn()
+            val (asking, noun) = gpuDoor(door)
+            val handle = pigeon { asking.startEngine(noun, options) }
+            val making =
+                heldAtItsFirstAttach(door, refusal, { CompletableFuture.supplyAsync { created(of = handle, on = asking) } }) {
+                    // The platform takes a surface whether or not somebody watches it.
+                    main.call { surface.watching?.onSurfaceCleanup() }
+                }
+            val preview = making.answer()
+            assertEquals(PreviewFeedMessage.GPU, preview.feed)
+            // The slot of an attach that came too late holds a surface that has gone.
+            assertTrue(door.held.isEmpty())
+            assertEquals(PreviewStateMessage.LOST, statusOf(preview).state)
+            door.refusesAttach = null
+            main.call { surface.watching!!.onSurfaceAvailable() }
+            assertEquals(1.0, pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown!!.seconds, 0.0)
+            assertEquals(PreviewFeedMessage.GPU, statusOf(preview).feed)
+            assertEquals(1, door.held.size)
+            assertEquals(0, door.frames.get())
+            assertFalse("renew" in surface.calls)
         }
-        assertEquals(PreviewFeedMessage.GPU, created(of = handle, on = asking).feed)
+    }
+
+    @Test fun `a surface taken before its engine is asked is not offered to it, and the GPU draws once it is back`() {
+        for (refusal in listOf(deadWindow, null)) {
+            val door = GpuStandIn().apply { refusesAttach = refusal }
+            // The platform takes each surface in the moment somebody watches it, which is before the engine is asked.
+            val taken =
+                PreviewSurfaces {
+                    val made = surfaces.make()
+                    object : PreviewSurface by made {
+                        override fun setCallback(callback: PreviewSurface.Callback?) {
+                            made.setCallback(callback)
+                            callback?.onSurfaceCleanup()
+                        }
+                    }
+                }
+            val asking = host(previews = PreviewHost(taken, sender, main, pacers, ParentGpuFeeds(trace), { clock.get() }, trace))
+            val preview = created(of = pigeon { asking.startEngine(gpuDoor(door).second, options) }, on = asking)
+            assertEquals(PreviewFeedMessage.GPU, preview.feed)
+            assertEquals(0, door.attachAttempts.get())
+            door.refusesAttach = null
+            main.call { surface.watching!!.onSurfaceAvailable() }
+            assertEquals(1.0, pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown!!.seconds, 0.0)
+            assertEquals(PreviewFeedMessage.GPU, statusOf(preview).feed)
+            assertEquals(1, door.held.size)
+            assertEquals(0, door.frames.get())
+            assertFalse("renew" in surface.calls)
+        }
     }
 
     @Test fun `an attach the engine fails for another reason fails the create and lets its texture go`() {
@@ -3115,6 +3305,31 @@ class PreviewTest : HostTesting() {
         eventually("the held present's draw let its slot go") { door.held.isEmpty() }
     }
 
+    @Test fun `a preview whose engine ends or whose host detaches while it is being made is refused, and nothing of it is left`() {
+        val ends =
+            listOf<(CraftBridgeHost, Long) -> Unit>(
+                { asking, handle -> pigeon { asking.shutDown(handle) } },
+                { asking, _ -> main.call { asking.detach() } },
+            )
+        for (end in ends) {
+            for (refusal in listOf(deadWindow, null)) {
+                val door = GpuStandIn()
+                val (asking, noun) = gpuDoor(door)
+                val handle = pigeon { asking.startEngine(noun, options) }
+                val making =
+                    heldAtItsFirstAttach(
+                        door,
+                        refusal,
+                        { CompletableFuture.supplyAsync { failure { asking.createPreview(SESSION, handle, size(540, 960)) } } },
+                    ) { end(asking, handle) }
+                assertEquals("not-started", making.answer().code)
+                assertEquals(1, surface.calls.count { it == "release" })
+                assertNull(surface.watching)
+                assertTrue(door.held.isEmpty())
+            }
+        }
+    }
+
     @Test fun `a frame that lands as its engine ends leaves the preview unavailable, and so does a surface that comes and goes after it`() {
         val door = GpuStandIn()
         val (asking, noun) = gpuDoor(door)
@@ -3152,10 +3367,10 @@ class PreviewTest : HostTesting() {
         assertEquals(PreviewStateMessage.UNAVAILABLE, states().last())
     }
 
-    @Test fun `an engine that refuses the GPU attach draws frames on a fresh texture, and the refusal reaches the log`() {
+    @Test fun `an engine that refuses the GPU attach draws frames on a fresh surface, and the refusal reaches the log`() {
         for (refusal in listOf(
             GpuException("no device to preview on", "the GPU has no device to preview on"),
-            InvalidParamsException("the surface is not a live window", "the surface is not a live window"),
+            deadWindow,
             UnsupportedException("no library for windows", "no library for windows"),
         )) {
             surfaces.made.clear()
@@ -3164,15 +3379,9 @@ class PreviewTest : HostTesting() {
             door.refusesAttach = refusal
             val (asking, noun) = gpuDoor(door)
             val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
-            assertEquals(PreviewFeedMessage.FRAME, preview.feed)
-            assertEquals(0, door.slots.size)
-            assertEquals(2, surfaces.made.size)
-            assertTrue(surfaces.made[0].released)
-            assertEquals(1, surfaces.made[1].textureId - surfaces.made[0].textureId)
-            assertEquals(preview.textureId, surfaces.made[1].textureId)
             // The frame feed draws: a refused attach sends the preview to frames for its whole life, and once, in the log.
-            assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
-            assertEquals(1, surfaces.made[1].posts.size)
+            assertDrawsFramesAfresh(preview, asking)
+            assertEquals(0, door.slots.size)
             assertEquals(1, trace.notes.count { "refused the preview attach" in it })
         }
     }
@@ -3180,14 +3389,8 @@ class PreviewTest : HostTesting() {
     @Test fun `an engine that has no GPU preview draws frames, and the log says why once`() {
         val frameless = ScriptedEngine()
         val (asking, noun) = gpuDoor(frameless)
-        val preview = created(of = pigeon { asking.startEngine(noun, options) }, on = asking)
-        assertEquals(PreviewFeedMessage.FRAME, preview.feed)
-        // No GPU preview is a refusal like any other: the offered surface goes and the frames draw on a fresh one.
-        assertEquals(2, surfaces.made.size)
-        assertTrue(surfaces.made[0].released)
-        assertEquals(surfaces.made[1].textureId, preview.textureId)
-        assertNotNull(pigeon { asking.showPreview(preview.preview, 1, source(), 1.0) }.shown)
-        assertEquals(1, surfaces.made[1].posts.size)
+        // No GPU preview is a refusal like any other.
+        assertDrawsFramesAfresh(created(of = pigeon { asking.startEngine(noun, options) }, on = asking), asking)
         assertEquals(1, trace.notes.count { "has no GPU preview" in it })
     }
 
@@ -3223,7 +3426,7 @@ class PreviewTest : HostTesting() {
         // Neither waits for the other: while the engine holds a present of the first, the second draws.
         val (holding, held) = heldAt(door) { pigeon { asking.showPreview(first.preview, 6, source(), 6.0) }.shown }
         try {
-            assertNotNull(CompletableFuture.supplyAsync { pigeon { asking.showPreview(second.preview, 7, source(), 7.0) }.shown }.answer())
+            assertNotNull(showing(second, 7.0, 7, on = asking).answer())
             assertFalse(held.isDone)
             assertEquals(2, door.mostPresentsAtOnce.get())
         } finally {

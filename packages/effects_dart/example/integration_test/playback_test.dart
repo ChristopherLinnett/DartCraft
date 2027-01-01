@@ -519,6 +519,75 @@ void main() {
   );
 
   boundedTestWidgets(
+    'a pause is answered while the engine exports, and of a bar dragged '
+    'meanwhile the preview shows where it was left once the export has ended',
+    (WidgetTester tester) async {
+      await start(tester, seconds: exported);
+      await answered(
+        playback.play(until: length, loop: true),
+        'the play started',
+      );
+      const double left = 3;
+      late final Future<PreviewShown?> last;
+      await exportingBeside((bool Function() going) async {
+        final PreviewShown? paused = await answered(
+          playback.pause(),
+          'the paused play',
+        );
+        expect(going(), isTrue, reason: 'the pause waited for the export');
+        expect(playback.playhead.value, paused!.seconds);
+        final List<Future<PreviewShown?>> passed = <Future<PreviewShown?>>[
+          playback.scrub(1),
+          playback.scrub(2),
+        ];
+        last = playback.scrub(left);
+        for (final Future<PreviewShown?> one in passed) {
+          expect(await answered(one, 'a place the bar passed'), isNull);
+        }
+        expect(going(), isTrue, reason: 'a passed place waited for the export');
+        expect(playback.playhead.value, left);
+      });
+      expect((await answered(last, 'the bar\'s last place'))?.seconds, left);
+      await expectInTexture(tester, left);
+      expect(reported.last.seconds, left);
+      expect(preview.handle.status.value.error, isNull);
+    },
+  );
+
+  boundedTestWidgets(
+    'while the engine exports a preview is disposed of and another made, '
+    'which draws once the export has ended',
+    (WidgetTester tester) async {
+      await start(tester, seconds: exported);
+      await answered(playback.seek(1), 'the frame shown');
+      final ItemReference comp = ItemReference.number(playback.composition!);
+      late final PreviewController another;
+      late final Future<PreviewShown?> asked;
+      await exportingBeside((bool Function() going) async {
+        await answered(preview.dispose(), 'the disposed preview');
+        expect(going(), isTrue, reason: 'the dispose waited for the export');
+        another = await made(
+          document.engine.startPreview(
+            pixelSize: Size(width.toDouble(), height.toDouble()),
+          ),
+          'the preview made during the export',
+          end: (held) => held.dispose(),
+        );
+        expect(going(), isTrue, reason: 'the preview waited for the export');
+        asked = another.showComp(comp: comp, seconds: 2);
+      });
+      expect((await answered(asked, 'its first frame'))?.seconds, 2);
+      await mountFrame(
+        tester,
+        textureOnScreen(another.handle.textureId),
+        'the new preview\'s texture laid out on the screen',
+      );
+      await expectInTexture(tester, 2);
+      expect(another.handle.status.value.error, isNull);
+    },
+  );
+
+  boundedTestWidgets(
     'a play goes on at its clock while the app works for forty '
     'milliseconds in every frame, and so does the playhead',
     (WidgetTester tester) async {

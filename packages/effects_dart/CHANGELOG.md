@@ -2,6 +2,7 @@
 
 ## 0.24.0
 
+- What an app asks of a preview while the engine exports is answered the same on both platforms. `PlaybackController.pause` and the preview's `dispose` are answered during the export, where iOS answered them only once it had ended, so a screen that disposes of its preview and then of its document no longer waits for the whole export. A `seek`, a `scrub` and a `showComp` are drawn once the export has ended, the last one asked for alone, where Android refused them with a `BusyException` and kept the old picture. `EffectsEngine.startPreview` answers a preview, where Android refused it. The documentation of `PreviewController` says the whole, and which frame can still wait the export out, with what waits for it.
 - An export ends no play of a preview of the same engine: on Android `PlaybackController.isPlaying` went `false` as the export began, and now the play and its playhead go on, as on iOS. The preview keeps its last picture until the export has ended, and then draws the frame the play has come to. The 0.24.0 of `dart_craft` tells the whole.
 - The README opens its "Using it" with a whole first example, from nothing to a movie, which the example app holds as `lib/first_film.dart`. It says where an export may be written, that a preview's texture holds the composition without its background colour, and what a play does beside an export.
 

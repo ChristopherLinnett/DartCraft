@@ -46,6 +46,12 @@ interface PreviewSurface {
      */
     fun window(): PreviewWindow
 
+    /**
+     * Puts a fresh surface under the same texture, for a feed that writes it another way than the one it was offered
+     * to. Called under the feed's lock, before anything was written. Without one of its own a surface is used as it is.
+     */
+    fun renew() = Unit
+
     /** Lets the texture go. */
     fun release()
 
@@ -173,6 +179,10 @@ private class ProducerSurface(
     override fun window(): PreviewWindow {
         val current = producer.surface
         return attachable?.takeIf { it.surface === current } ?: PlatformWindow(current).also { attachable = it }
+    }
+
+    override fun renew() {
+        producer.getForcedNewSurface()
     }
 
     override fun release() = producer.release()

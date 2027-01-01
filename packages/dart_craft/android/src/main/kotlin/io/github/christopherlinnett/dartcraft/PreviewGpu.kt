@@ -109,8 +109,8 @@ internal class GpuFeed(
         current: () -> Boolean,
     ): FrameWritten? =
         lock.withLock {
-            if (!current()) return@withLock null
             try {
+                if (!current()) return@withLock null
                 val began = microsNow()
                 present(params, current)?.let { FrameWritten(microsNow() - began, shown = it == Presented.SHOWN) }
             } finally {
@@ -200,10 +200,10 @@ internal class GpuFeed(
 /**
  * The GPU feed of an engine that has one: its [BridgeEngine.gpuPreview], in a slot of its own for each preview. An
  * engine with none draws frames, and the log says so. One whose attach is refused, because it has no device to preview
- * on, the surface will not take the alpha or the app holds no library for windows, also draws frames: the host lets
- * that surface go and makes a fresh one, so an app sees one texture id however the feed came out. Any other refusal of
- * the attach fails `create` with it, `BusyException` while the engine runs a long job among them: a feed is kept for
- * the preview's life, and a busy engine must not leave a preview on the frame feed for good.
+ * on, the surface will not take the alpha or the app holds no library for windows, also draws frames, on a fresh
+ * surface of the same texture. `BusyException` while the engine runs a long job says neither: a feed is kept for the
+ * preview's life, and a busy engine must not leave a preview on the frame feed for good, so the preview asks again at
+ * its first draw. Any other refusal of the attach fails `create` with it.
  */
 class ParentGpuFeeds(
     private val trace: PreviewTrace = LogTrace,

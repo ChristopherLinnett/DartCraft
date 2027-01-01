@@ -1,5 +1,6 @@
 package io.github.christopherlinnett.dartcraft
 
+import io.github.christopherlinnett.craftbridge.core.BusyException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,11 +18,12 @@ import kotlin.coroutines.resumeWithException
  * stand-ins of its own. Each preview has a texture of its own, made and let go on the main thread, where Flutter
  * insists a texture is, and drawn from workers.
  *
- * **The feed is chosen when a preview is made, and never again.** It is the frame feed for an engine started
- * without a GPU and on a host with no [gpu] feeds. Otherwise the new texture is offered to the engine: if it
- * attaches, the preview has the GPU feed, and if it refuses, that texture is let go and a fresh one made for the
- * frame feed before the preview is answered, so Dart sees one texture id. An offer that fails any other way lets the
- * texture go and fails the `create`. Nothing here asks an engine to find a device.
+ * **The feed is chosen when a preview is made, and never again.** It is the frame feed for an engine started without a
+ * GPU and on a host with no [gpu] feeds. Otherwise the new texture is offered to the engine: if it attaches, the
+ * preview has the GPU feed, and if it refuses, the frame feed draws on a fresh surface of the same texture. An engine
+ * busy with a long job answers the offer with neither, and its refusal of a surface the platform took meanwhile decides
+ * nothing: the preview is made all the same, and its first draw makes the offer again ([OfferedFeed]). One that fails
+ * any other way lets the texture go and fails the `create`. Nothing here asks an engine to find a device.
  *
  * **A session** is one Dart isolate's previews. A preview asked under a session this host has not seen ends every
  * preview of the one before: a Dart that restarted holds none of them any more, and their textures, plays and
@@ -48,8 +50,8 @@ class PreviewHost(
     private val session = AtomicLong(NO_SESSION)
 
     /**
-     * Makes a preview of [engine], held under [handle] and started without a GPU when [cpuOnly], asking a texture
-     * of [asked], for the Dart isolate [asking] names.
+     * Makes a preview of [engine], held under [handle] for as long as [running] says and started without a GPU when
+     * [cpuOnly], asking a texture of [asked], for the Dart isolate [asking] names.
      */
     internal suspend fun create(
         asking: Long,
@@ -57,6 +59,7 @@ class PreviewHost(
         engine: BridgeEngine,
         cpuOnly: Boolean,
         asked: PixelSize,
+        running: () -> Boolean,
     ): PreviewMessage {
         // A host with no texture registry, as a unit test's is, has nowhere to make a preview's texture.
         val surfaces =
@@ -71,35 +74,23 @@ class PreviewHost(
                 throw FlutterError("unsupported", words, mapOf("detail" to words))
             }
         val id = nextPreview.incrementAndGet()
-        var surface = main.run { surfaces.make() }
-        var feed: PreviewFeed? = null
-        if (gpu != null && !cpuOnly) {
-            feed =
-                try {
-                    gpu.attach(engine, surface)
-                } catch (
-                    @Suppress("TooGenericExceptionCaught") failure: Exception,
-                ) {
-                    val unattached = surface
-                    withContext(NonCancellable) { main.run { unattached.release() } }
-                    throw failure
-                }
-            if (feed == null) {
-                // The engine refused: a surface that was offered to it is not written another way.
-                val refused = surface
-                surface = main.run {
-                    refused.release()
-                    surfaces.make()
+        val surface = main.run { surfaces.make() }
+        val frames = { FrameFeed(id, engine, surface, now, trace) }
+        val offered =
+            gpu?.takeUnless { cpuOnly }?.let { gpu ->
+                OfferedFeed({ gpu.attach(engine, surface) }) {
+                    // A surface that was offered to the engine is not written another way.
+                    surface.renew()
+                    frames()
                 }
             }
-        }
         val preview =
             Preview(
                 id = id,
                 engineHandle = handle,
                 requests = requests,
                 surface = surface,
-                feed = feed ?: FrameFeed(id, engine, surface, now, trace),
+                feed = offered ?: frames(),
                 asked = asked,
                 events = events,
                 main = main,
@@ -108,12 +99,26 @@ class PreviewHost(
                 now = now,
                 trace = trace,
             )
-        previews[id] = preview
         main.run { surface.setCallback(preview) }
-        // The session moved on while this preview was being made: it belongs to an isolate that is gone.
-        if (session.get() != asking) {
+        try {
+            offered?.let { preview.decide(it) }
+        } catch (
+            @Suppress("SwallowedException") busy: BusyException,
+        ) {
+            // Left to the first draw.
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: Exception,
+        ) {
+            withContext(NonCancellable) { end(preview) }
+            throw failure
+        }
+        previews[id] = preview
+        // What ends the previews held did not find this one while it was being made: the end of its engine, a detach of
+        // the host, which ends its engines, and a newer session, whose isolate took the place of the one that asked.
+        val refusal = if (!running()) notStarted(handle) else unknownPreview(id).takeIf { session.get() != asking }
+        if (refusal != null) {
             end(id)
-            throw unknownPreview(id)
+            throw refusal
         }
         return preview.message
     }
@@ -143,8 +148,9 @@ class PreviewHost(
     }
 
     /** Ends the preview under [id] and lets its texture go. */
-    internal suspend fun end(id: Long) {
-        val ending = previews.remove(id) ?: throw unknownPreview(id)
+    internal suspend fun end(id: Long) = end(previews.remove(id) ?: throw unknownPreview(id))
+
+    private suspend fun end(ending: Preview) {
         ending.close()
         main.run { ending.release() }
     }

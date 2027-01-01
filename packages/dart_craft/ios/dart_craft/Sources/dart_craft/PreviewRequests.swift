@@ -1,3 +1,4 @@
+import CraftBridge
 import Foundation
 
 /// What a Craft plugin answers for a preview of its engine. An engine that can be previewed conforms to this beside
@@ -15,6 +16,20 @@ public protocol PreviewRequests: Sendable {
     /// fitted inside `width` x `height` and never above the content's own pixels, with the content's own pixel size.
     /// Called once per frame, from tasks that are never on the main actor.
     nonisolated func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams
+
+    /// The same, where what this asks the engine, it asks on `turn`, so that a frame that is not to wait behind a long
+    /// job of the engine's does not wait here either. This is the one the core calls.
+    nonisolated func previewParams(source: Data, seconds: Double, width: Int, height: Int, turn: PreviewTurn)
+        async throws -> PreviewParams
+}
+
+extension PreviewRequests {
+    /// What requests that know no turn answer: theirs, asked as they ask it.
+    public nonisolated func previewParams(
+        source: Data, seconds: Double, width: Int, height: Int, turn: PreviewTurn
+    ) async throws -> PreviewParams {
+        try await previewParams(source: source, seconds: seconds, width: width, height: height)
+    }
 }
 
 /// One frame's request as the engine's JSON text, `params`, and the pixel size of the content it draws, which sets
