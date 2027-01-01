@@ -34,7 +34,7 @@ import Testing
         return String(bare[..<cut])
     }
 
-    @Test func theCompiledPluginCallsTheCoreForItsRegistryAndItsAdapterAndTheParentForItsStartAndItsTenCalls() throws {
+    @Test func theCompiledPluginCallsTheCoreForItsRegistryAndItsAdapterAndTheParentForItsStartAndElevenCalls() throws {
         #expect(
             try referencesOfThePlugin() == [
                 // The core: where an engine is registered, how a started one is handed to the bridge.
@@ -42,12 +42,13 @@ import Testing
                 "dart_craft.EngineGpu.parentChoice.getter",
                 "dart_craft.ParentEngineDoor.init",
                 "dart_craft.ParentEngineDoor.asPreviewingBridgeEngine",
-                // The parent: its start, the six calls of its generic door, the two of its preview into a buffer, the
-                // one that hands a listener the words of its background tasks and the one that starts a job a task of
-                // the system holds. The controller handed over beside that one is a stored property of the engine's,
-                // which Swift reads without a symbol.
+                // The parent: its start, the six calls of its generic door, the one that sends a request on a turn,
+                // the two of its preview into a buffer, the one that hands a listener the words of its background
+                // tasks and the one that starts a job a task of the system holds. The controller handed over beside
+                // that one is a stored property of the engine's, which Swift reads without a symbol.
                 "CraftBridgeEffects.EffectsEngine.start",
                 "CraftBridgeEffects.EffectsEngine.requestJSON",
+                "CraftBridgeEffects.EffectsEngine.requestJSONWithTurn",
                 "CraftBridgeEffects.EffectsEngine.mcp",
                 "CraftBridgeEffects.EffectsEngine.frameJSON",
                 "CraftBridgeEffects.EffectsEngine.jobJSON",

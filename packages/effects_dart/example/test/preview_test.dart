@@ -37,13 +37,7 @@ const double start = 0;
 /// ticks, far finer than a frame.
 const double tick = 1e-3;
 
-/// What an Android preview refuses a shown frame with while the engine renders an export.
-const BusyException exporting = BusyException(
-  'export',
-  message: 'the engine is running export',
-);
-
-/// What ends a play whose frame the engine cannot draw. [exporting] ends none: the play goes on.
+/// What a preview refuses a frame with that the engine cannot draw, and what ends the play it is of.
 const InternalErrorException undrawn = InternalErrorException(
   'the frame',
   message: 'the engine could not draw the frame',
@@ -592,8 +586,8 @@ void main() {
                 switch (moment) {
                   case _Moment.refusal:
                     rig.drawing = null;
-                    if (again) rig.refuseShow = exporting;
-                    answer.completeError(exporting);
+                    if (again) rig.refuseShow = undrawn;
+                    answer.completeError(undrawn);
                     await drawUntil(tester, () => answer.isCompleted);
                     await drawAWhile(tester);
                   case _Moment.lift:
@@ -613,7 +607,7 @@ void main() {
                 again ? isEmpty : <Matcher>[closeTo(frame, tick)],
               );
               expect(
-                find.text(exporting.message),
+                find.text(undrawn.message),
                 again ? findsOneWidget : findsNothing,
               );
               expect(await asksUntilMoved(tester, asked), <Matcher>[
@@ -640,7 +634,7 @@ void main() {
       });
       await drawUntil(tester, () => rig.host.previewShows.length > asked);
       rig.drawing = null;
-      answer.completeError(exporting);
+      answer.completeError(undrawn);
       await drawUntil(tester, () => (rig.presented.last - 2).abs() < tick);
       expect(await asksUntilMoved(tester, asked), <Matcher>[closeTo(2, tick)]);
     });
@@ -667,7 +661,7 @@ void main() {
       expect(session.edits.value, isFalse);
       final int drawn = rig.host.previewShows.length;
       rig.drawing = null;
-      answer.completeError(exporting);
+      answer.completeError(undrawn);
       await drawAWhile(tester);
       expect(rig.host.previewShows, hasLength(drawn));
       await next.up();
@@ -689,7 +683,7 @@ void main() {
       final int asked = rig.host.previewShows.length;
       await tester.pumpWidget(const SizedBox());
       rig.drawing = null;
-      answer.completeError(exporting);
+      answer.completeError(undrawn);
       await drawAWhile(tester);
       expect(rig.host.previewShows, hasLength(asked));
       expect(tester.takeException(), isNull);
@@ -712,7 +706,7 @@ void main() {
       final int asked = rig.host.previewShows.length;
       final int drawn = rig.presented.length;
       rig.drawing = null;
-      answer.completeError(exporting);
+      answer.completeError(undrawn);
       await drawUntil(tester, () => rig.presented.length > drawn);
       await finger.up();
       await drawUntil(tester, () => session.edits.value);
@@ -1028,7 +1022,7 @@ void main() {
           if (settled) await settle();
           final int asked = rig.host.previewShows.length;
           final int drawn = rig.presented.length;
-          if (again) rig.refuseShow = exporting;
+          if (again) rig.refuseShow = undrawn;
           await tester.runAsync(() => rig.refusedPlay(undrawn));
           if (!settled) await settle();
           expect(rig.playheadSeconds, closeTo(lastFrame, tick));

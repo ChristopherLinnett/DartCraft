@@ -1,5 +1,6 @@
 package io.github.christopherlinnett.dartcraft
 
+import io.github.christopherlinnett.craftbridge.core.BusyException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,8 +21,9 @@ import kotlin.coroutines.resumeWithException
  * **The feed is chosen when a preview is made, and never again.** It is the frame feed for an engine started
  * without a GPU and on a host with no [gpu] feeds. Otherwise the new texture is offered to the engine: if it
  * attaches, the preview has the GPU feed, and if it refuses, that texture is let go and a fresh one made for the
- * frame feed before the preview is answered, so Dart sees one texture id. An offer that fails any other way lets the
- * texture go and fails the `create`. Nothing here asks an engine to find a device.
+ * frame feed before the preview is answered, so Dart sees one texture id. An engine busy with a long job answers the
+ * offer with neither: the preview is made all the same, and its first draw makes the offer again ([UndecidedFeed]). One
+ * that fails any other way lets the texture go and fails the `create`. Nothing here asks an engine to find a device.
  *
  * **A session** is one Dart isolate's previews. A preview asked under a session this host has not seen ends every
  * preview of the one before: a Dart that restarted holds none of them any more, and their textures, plays and
@@ -74,21 +76,27 @@ class PreviewHost(
         var surface = main.run { surfaces.make() }
         var feed: PreviewFeed? = null
         if (gpu != null && !cpuOnly) {
+            val offered = surface
             feed =
                 try {
-                    gpu.attach(engine, surface)
+                    gpu.attach(engine, offered)
+                } catch (
+                    @Suppress("SwallowedException") busy: BusyException,
+                ) {
+                    UndecidedFeed({ gpu.attach(engine, offered) }) {
+                        offered.renew()
+                        FrameFeed(id, engine, offered, now, trace)
+                    }
                 } catch (
                     @Suppress("TooGenericExceptionCaught") failure: Exception,
                 ) {
-                    val unattached = surface
-                    withContext(NonCancellable) { main.run { unattached.release() } }
+                    withContext(NonCancellable) { main.run { offered.release() } }
                     throw failure
                 }
             if (feed == null) {
                 // The engine refused: a surface that was offered to it is not written another way.
-                val refused = surface
                 surface = main.run {
-                    refused.release()
+                    offered.release()
                     surfaces.make()
                 }
             }

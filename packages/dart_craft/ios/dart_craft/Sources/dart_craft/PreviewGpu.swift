@@ -12,10 +12,6 @@ struct GpuPreview: Sendable {
     /// Lets go of the buffer the engine previews into.
     let end: ParentEngineDoor.EndPreviewCall
 
-    /// The turn each call of the engine's buffer preview takes: behind a long job of the engine's, as the frame feed's
-    /// frame waits, so a preview is drawn, or let go, once the job lets the engine draw again.
-    static let turn: PreviewTurn = .inOrder
-
     /// The engine's present of the request `params` into `buffer`, on the main actor, where the parent's call is, made
     /// only while the draw is `current`, which is read in the same step that makes the call: a draw that is no longer
     /// current throws `DrawNoLongerCurrent` and asks nothing of the engine.
@@ -36,17 +32,23 @@ struct GpuPreview: Sendable {
     ) async throws -> Presented {
         guard current() else { throw DrawNoLongerCurrent() }
         do {
-            return try await present(params, loan.buffer, Self.turn)
+            return try await present(params, loan.buffer, Preview.turn)
         } catch CraftError.Gpu where !current() {
             throw DrawNoLongerCurrent()
         }
     }
 
-    /// Lets the engine's preview go, in the preview's turn.
-    func ended() async throws {
-        try await end(Self.turn)
+    /// Lets the engine's preview go. An engine busy with a long job does so once the job has ended, which nobody waits
+    /// for: `refused` is then told what it refuses that with, if it does.
+    func ended(refused: @escaping @Sendable (any Error) -> Void) async throws {
+        do {
+            try await end(Preview.turn)
+        } catch CraftError.Busy {
+            Task {
+                do { try await end(.inOrder) } catch { refused(error) }
+            }
+        }
     }
-
 }
 
 /// A buffer of a preview's pool on its way to the main actor for the parent's present, and back. The engine writes it
@@ -82,7 +84,7 @@ protocol GpuPreviewing {
 /// `CraftError.Internal`, a pool or a buffer that cannot be made, or anything else; `trace` notes the move, the move
 /// counts the preview out of its engine's GPU previews in the same step (`leftGpu`), and the status names the feed that
 /// drew each frame shown. A first present of a draw no longer current decides nothing, where it was never made or where
-/// the GPU refused it.
+/// the GPU refused it, and nor does one the engine ran nothing of, busy with a long job (`CraftError.Busy`).
 ///
 /// One draw at a time uses it, as the pool says, so nothing guards what the first present decided.
 final class GpuFeed: PreviewFeed, @unchecked Sendable {
@@ -123,7 +125,7 @@ final class GpuFeed: PreviewFeed, @unchecked Sendable {
             guard let filled else { return nil }
             onGpu = true
             return filled
-        } catch let undecided as DrawNoLongerCurrent {
+        } catch let undecided where Self.decidesNothing(undecided) {
             throw undecided
         } catch let refusal as CraftError where Self.refusesTheFrame(refusal) {
             onGpu = true
@@ -134,6 +136,12 @@ final class GpuFeed: PreviewFeed, @unchecked Sendable {
             trace(preview, "the GPU preview could not be set up, so this preview draws frames from now on: \(error)")
             return try await frames.fill(params, size: size, spare: spare, from: buffers, current: current)
         }
+    }
+
+    /// Whether `failure` says nothing of how the engine draws into the buffer: the draw was overtaken, or the engine
+    /// was busy.
+    private static func decidesNothing(_ failure: any Error) -> Bool {
+        if case .Busy? = failure as? CraftError { true } else { failure is DrawNoLongerCurrent }
     }
 
     /// Whether `refusal` is the engine's refusal of the frame itself, which says the engine took the buffer.
@@ -196,7 +204,8 @@ final class EngineEnd: @unchecked Sendable {
 ///
 /// **A preview's end answers whether its target was released, by the one operation that released it,** chosen once,
 /// in the locked step after any draw of it that could reach the target has ended, and never again: the parent's end asked for this preview (by its
-/// move to frames, or by this end, where it was the last on the GPU feed); otherwise the engine's end, where the bridge
+/// move to frames, or by this end, where it was the last on the GPU feed), which an engine busy with a long job answers
+/// at once and does as the job ends (`GpuPreview.ended`); otherwise the engine's end, where the bridge
 /// took the engine out; otherwise none, done at once, as another preview still holds the target. It forwards that
 /// operation's answer, a refusal included, and nothing else gives it: the shutdown's own result is its caller's. So:
 /// an end whose parent end was asked before the engine was taken out answers as that call does, whether it released

@@ -2,6 +2,10 @@ package io.github.christopherlinnett.dartcraft
 
 import io.github.christopherlinnett.craftbridge.ffi.core.PixelFormat
 import io.github.christopherlinnett.craftbridge.ffi.core.PreviewTurn
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -19,9 +23,8 @@ interface PreviewFeed {
     val kind: PreviewFeedMessage
 
     /**
-     * The turn this feed's calls of the engine take behind a long job. The request of a frame someone asked for, which is
-     * asked before the feed draws it, takes the same: one asked in order would wait out the job ahead of a draw that does
-     * not wait.
+     * The turn this feed's calls of the engine take behind a long job. A frame's request, which is asked before the
+     * feed draws it, takes the same: one asked in order would wait out the job ahead of a draw that does not wait.
      */
     val turn: PreviewTurn
 
@@ -77,12 +80,61 @@ fun interface GpuFeeds {
     /**
      * The GPU feed of [engine] on [surface], or null when the engine refuses the attach, as one with no device
      * does. It only asks whether the engine can: it never asks the engine to find a device, which would be an
-     * action of its own and could take minutes. Anything else it throws fails the preview's `create`.
+     * action of its own and could take minutes. `BusyException` says that a long job kept the engine from answering,
+     * and it is asked again at the preview's first draw. Anything else it throws fails the preview's `create`.
      */
     suspend fun attach(
         engine: BridgeEngine,
         surface: PreviewSurface,
     ): PreviewFeed?
+}
+
+/**
+ * The feed of a preview made while the engine ran a long job, which refused the attach as busy and so said nothing of
+ * the surface. Each draw asks [attach], the [GpuFeeds.attach] of the preview's surface, until the engine answers it:
+ * with the GPU feed, or with none, and then [frames] makes the frame feed. What it answers first is the feed for the
+ * preview's whole life, except none for a surface that went while it was asked, which decides nothing. Until then this
+ * says that it is the GPU feed, which is what the preview was started on.
+ */
+internal class UndecidedFeed(
+    private val attach: suspend () -> PreviewFeed?,
+    private val frames: () -> PreviewFeed,
+) : PreviewFeed {
+    /** Guards the surface until the feed is decided, which has a lock of its own from then on. */
+    private val deciding = Mutex()
+
+    /** The feed the engine's answer decided, or null before. Set under [deciding]. */
+    @Volatile private var decided: PreviewFeed? = null
+
+    override val kind get() = decided?.kind ?: PreviewFeedMessage.GPU
+
+    override val turn get() = decided?.turn ?: PreviewTurn.UNLESS_BUSY
+
+    override fun <T> locked(work: () -> T): T =
+        runBlocking { deciding.withLock { decided.let { if (it == null) work() else it.locked(work) } } }
+
+    override fun settle(millis: Long): Boolean {
+        runBlocking { withTimeoutOrNull(millis) { deciding.withLock { } } } ?: return false
+        return decided?.settle(millis) ?: true
+    }
+
+    override suspend fun draw(
+        params: String,
+        size: PixelSize,
+        current: () -> Boolean,
+    ): FrameWritten? {
+        val feed =
+            deciding.withLock {
+                decided ?: run {
+                    if (!current()) return null
+                    val attached = attach()
+                    // A refusal of a surface taken or let go meanwhile tells of that surface alone, and not of the engine.
+                    if (attached == null && !current()) return null
+                    (attached ?: frames()).also { decided = it }
+                }
+            }
+        return feed.draw(params, size, current)
+    }
 }
 
 /**
@@ -102,8 +154,12 @@ internal class FrameFeed(
 
     override val kind = PreviewFeedMessage.FRAME
 
-    /** The engine's `frame` takes no turn: it waits for every call before it, a long job among them. */
-    override val turn = PreviewTurn.IN_ORDER
+    /**
+     * The engine's `frame` takes no turn: it waits for every call before it, a long job among them. So the request,
+     * which comes before it, is what keeps a frame from being asked for while such a job runs, where it asks the
+     * engine anything.
+     */
+    override val turn = PreviewTurn.UNLESS_BUSY
 
     override fun <T> locked(work: () -> T): T = lock.withLock(work)
 

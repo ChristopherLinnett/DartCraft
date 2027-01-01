@@ -22,26 +22,39 @@ public struct EnginePreviewRequests: PreviewRequests {
         let contentHeight: Int32
     }
 
-    private let ask: ParentEngineDoor.RequestCall
+    private let ask: ParentEngineDoor.RequestWithTurnCall
 
-    /// Requests that are asked of the engine through `ask`, which sends one request and answers its reply's JSON text.
+    /// Requests that are asked of the engine through `ask`, which sends one request and answers its reply's JSON text:
+    /// each in order, whatever turn it is asked on.
     public init(ask: @escaping ParentEngineDoor.RequestCall) {
-        self.ask = ask
+        self.init(askWithTurn: { method, params, _ in try await ask(method, params) })
     }
 
-    /// The engine's request for a frame of `source` at `seconds`, fitted inside `width` x `height`.
-    ///
-    /// - Throws: `CraftError.InvalidParams` for a source that is no text in braces or a time that is no finite number,
-    ///   `CraftError.Internal` for an answer without the request and the size, and whatever the engine refuses the
-    ///   request with, a source that is no JSON among it.
+    /// Requests that are asked of the engine through `askWithTurn`, each on the turn it is asked on.
+    public init(askWithTurn: @escaping ParentEngineDoor.RequestWithTurnCall) {
+        ask = askWithTurn
+    }
+
+    /// The engine's request for a frame of `source` at `seconds`, fitted inside `width` x `height`, asked in order.
     public nonisolated func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws
         -> PreviewParams
     {
+        try await previewParams(source: source, seconds: seconds, width: width, height: height, turn: .inOrder)
+    }
+
+    /// The engine's request for a frame of `source` at `seconds`, fitted inside `width` x `height`, asked on `turn`.
+    ///
+    /// - Throws: `CraftError.InvalidParams` for a source that is no text in braces or a time that is no finite number,
+    ///   `CraftError.Internal` for an answer without the request and the size, and whatever the engine refuses the
+    ///   request with, a source that is no JSON and `CraftError.Busy` as `turn` says among it.
+    public nonisolated func previewParams(
+        source: Data, seconds: Double, width: Int, height: Int, turn: PreviewTurn
+    ) async throws -> PreviewParams {
         guard seconds.isFinite else {
             throw CraftError.InvalidParams(detail: "a preview's time is no finite number")
         }
         let params = try Self.params(source: source, seconds: seconds, width: width, height: height)
-        let reply = try await ask(previewRequestMethod, params)
+        let reply = try await ask(previewRequestMethod, params, turn)
         guard let answer = try? JSONDecoder().decode(Answer.self, from: Data(reply.utf8)) else {
             // The words the parent's SDKs refuse such an answer with.
             throw CraftError.Internal(

@@ -168,8 +168,8 @@ final class PreviewHost: @unchecked Sendable {
             if let gpu = (engine as? any GpuPreviewing)?.gpuPreview {
                 return GpuFeed(
                     gpu: gpu, frames: frames, preview: preview, trace: trace,
-                    leftGpu: { [gpuPreviews, trace] in
-                        gpuPreviews.movedToFrames(handle, preview, end: { try await gpu.ended() }, trace: trace)
+                    leftGpu: { [gpuPreviews, trace, end = ending(gpu, of: preview)] in
+                        gpuPreviews.movedToFrames(handle, preview, end: end, trace: trace)
                     })
             } else {
                 trace(
@@ -178,6 +178,15 @@ final class PreviewHost: @unchecked Sendable {
             }
         }
         return frames
+    }
+
+    /// The parent's end of `gpu`, asked for the preview `preview`, which notes the refusal of one nobody waits for.
+    private func ending(_ gpu: GpuPreview, of preview: Int64) -> @Sendable () async throws -> Void {
+        { [trace] in
+            try await gpu.ended {
+                trace(preview, "letting the engine's preview go as its long job ended failed: \($0)")
+            }
+        }
     }
 
     /// The preview held under `id`, or the refusal that names it.
@@ -217,11 +226,10 @@ final class PreviewHost: @unchecked Sendable {
         for preview in previews { preview.close() }
         let ends = previews.map { preview -> Task<Result<Void, any Error>, Never> in
             guard let gpu = preview.engineGpu else { return Task { .success(()) } }
-            return Task { [gpuPreviews] () -> Result<Void, any Error> in
+            return Task { [gpuPreviews, end = ending(gpu, of: preview.id)] () -> Result<Void, any Error> in
                 do {
                     try await gpuPreviews.end(
-                        preview.engineHandle, preview.id, after: { await preview.drawEnded() },
-                        end: { try await gpu.ended() })
+                        preview.engineHandle, preview.id, after: { await preview.drawEnded() }, end: end)
                     return .success(())
                 } catch {
                     return .failure(error)

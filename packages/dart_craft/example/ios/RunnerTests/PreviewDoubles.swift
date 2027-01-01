@@ -3,6 +3,7 @@ import CraftBridge
 import Flutter
 import Foundation
 import IOSurface
+import Testing
 
 @testable import Runner
 @testable import dart_craft
@@ -418,8 +419,14 @@ final class StandInBufferPreview: @unchecked Sendable {
     let endHolding = Shared<Gate?>(nil)
     /// Where a frame the engine renders waits, once asked, when a test set a gate.
     let frameHolding = Shared<Gate?>(nil)
-    /// The turn each present and end was asked in, in order.
+    /// How many frames the engine was asked for, which a preview it draws into never asks.
+    let frames = Shared(0)
+    /// The turn each present and end was asked in, and each request where the engine answers them, in order.
     let turns = Shared<[PreviewTurn]>([])
+    /// How many calls a long job refused as busy.
+    let refusedBusy = Shared(0)
+    /// Set while the engine runs a long job (`duringJob`), and given as the job ends.
+    private let job = Shared<Answer<Void>?>(nil)
     /// What the engine's own end is refused with, when a test set it.
     let shutDownFailure = Shared<CraftError?>(nil)
     /// Where the engine's own end waits, once it has been asked, when a test set a gate.
@@ -427,9 +434,38 @@ final class StandInBufferPreview: @unchecked Sendable {
     let events = Shared<[String]>([])
     private let target = Shared<CVPixelBuffer?>(nil)
 
+    /// Runs `body` while the engine runs a long job, which ends as `body` does, or by itself ten seconds on, so that a
+    /// call of `body` that waits it out fails the test rather than hold it for good.
+    func duringJob<T>(_ body: () async throws -> T) async throws -> T {
+        let running = Answer<Void>()
+        job.value = running
+        let ending = Task { [job] in
+            try? await Task.sleep(for: .seconds(10))
+            job.value = nil
+            running.give(.success(()))
+        }
+        defer { ending.cancel() }
+        let answer = try await body()
+        #expect(job.value != nil, "a call waited for the job's end")
+        ending.cancel()
+        await ending.value
+        return answer
+    }
+
+    /// The turn a call took: a long job refuses one that does not wait for it a moment later, as at its next report,
+    /// and holds one that does until it has ended.
+    private func take(_ turn: PreviewTurn) async throws {
+        turns.change { $0.append(turn) }
+        guard let running = job.value else { return }
+        if turn == .inOrder { return try await running.value() }
+        try await Task.sleep(for: .milliseconds(2))
+        refusedBusy.change { $0 += 1 }
+        throw CraftError.Busy(detail: "export")
+    }
+
     var present: ParentEngineDoor.BufferPreviewCall {
         { [self] params, buffer, turn in
-            turns.change { $0.append(turn) }
+            try await take(turn)
             presents.change { $0.append((params, Self.surface(of: buffer))) }
             target.value = buffer
             events.change { $0.append("attach") }
@@ -449,7 +485,7 @@ final class StandInBufferPreview: @unchecked Sendable {
 
     var end: ParentEngineDoor.EndPreviewCall {
         { [self] turn in
-            turns.change { $0.append(turn) }
+            try await take(turn)
             ends.change { $0 += 1 }
             await endHolding.value?.pass()
             events.change { $0.append("end") }
@@ -459,12 +495,15 @@ final class StandInBufferPreview: @unchecked Sendable {
     }
 
     /// An engine whose door is handed this preview's calls, as `previewInto` and `endPreview` say, whose frame is two
-    /// by two transparent pixels, and whose preview's requests `requests` answers.
-    func engine(requests: any PreviewRequests, previewInto: Bool = true, endPreview: Bool = true) -> any BridgeEngine {
+    /// by two transparent pixels, and whose preview's requests `requests` answers, or, where a test gives none, the
+    /// engine itself, on the turn each is asked on.
+    func engine(requests: (any PreviewRequests)?, previewInto: Bool = true, endPreview: Bool = true) -> any BridgeEngine
+    {
         let unexpected = CraftError.Internal(detail: "a call the test did not expect")
-        return ParentEngineDoor(
+        let door = ParentEngineDoor(
             request: { _, _ in throw unexpected }, mcp: { _ in throw unexpected },
-            frame: { [frameHolding] _, _ in
+            frame: { [frameHolding, frames] _, _ in
+                frames.change { $0 += 1 }
                 await frameHolding.value?.pass()
                 return FrameBytes(width: 2, height: 2, format: .bgra8Premultiplied, data: Data(count: 16))
             },
@@ -473,8 +512,12 @@ final class StandInBufferPreview: @unchecked Sendable {
                 await shutDownHolding.value?.pass()
                 if let failure = shutDownFailure.value { throw failure }
             },
-            previewInto: previewInto ? present : nil, endPreview: endPreview ? end : nil
-        ).asBridgeEngine(previewRequests: requests)
+            previewInto: previewInto ? present : nil, endPreview: endPreview ? end : nil,
+            requestWithTurn: { [self] _, _, turn in
+                try await take(turn)
+                return #"{"requestText":"{}","contentWidth":2,"contentHeight":2}"#
+            })
+        return requests.map(door.asBridgeEngine(previewRequests:)) ?? door.asPreviewingBridgeEngine()
     }
 
     /// The id of the IOSurface under `buffer`, if it has one.

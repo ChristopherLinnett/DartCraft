@@ -315,7 +315,8 @@ final class PreviewHandle {
   /// The feed the preview started on: `gpu` for an engine started with a GPU that draws into the texture with the
   /// composition's alpha, `frame` otherwise. On iOS `gpu` is the feed the first frame tries: where that present fails
   /// for anything but the frame itself, the preview draws it, and every frame after, by `frame`, which this does not
-  /// change. [PreviewStatus.feed] names the feed that drew the last frame shown.
+  /// change. So it is on Android for a preview made while the engine ran a long job, such as an export, and could not
+  /// say. [PreviewStatus.feed] names the feed that drew the last frame shown.
   final PreviewFeed feed;
 
   final ValueNotifier<Size> _pixelSize;
@@ -367,9 +368,9 @@ final class PreviewController {
   ///
   /// Throws a [CraftException] when the preview cannot be made: an [UnsupportedException] for an engine whose
   /// plugin offers no preview, an [InvalidParamsException] for a size over [maxPreviewSide] a side or
-  /// [maxPreviewPixels] in all, an [InternalErrorException] whose message begins `not-started` for an engine
-  /// that has ended, and, on Android, a [BusyException] for an engine with a GPU that runs a long job, such as an
-  /// export: the app asks again once the job has ended.
+  /// [maxPreviewPixels] in all, and an [InternalErrorException] whose message begins `not-started` for an engine
+  /// that has ended. An engine that runs a long job, such as an export, makes the preview all the same, and draws into
+  /// it once the job has ended, as [show] says.
   static Future<PreviewController> create(
     CraftEngine engine, {
     required Size pixelSize,
@@ -408,13 +409,14 @@ final class PreviewController {
   /// request replaced it, when the frame reached no visible surface, when, on Android, the GPU was still at the frames
   /// before it after the engine's five seconds, or when the preview was disposed before it was drawn.
   ///
+  /// A frame asked for while the engine runs a long job, such as an export, is drawn once the job has ended, and the
+  /// texture keeps the picture before it until then. That is the newest one asked for: each before it is answered null
+  /// as the next is asked. So a scrub bar dragged during an export needs nothing of its own, and whoever awaits this
+  /// call waits for the job. Jobs that wait one behind another are one to a preview: it draws once the last has ended.
+  ///
   /// Throws a [CraftException] when the engine refuses the request, which leaves the status as it was, or when the
   /// feed could not draw: a [GpuException] where the GPU refused the frame, whose [GpuException.reason] says what to
-  /// do next, except an iOS preview's first, which the `frame` feed then draws ([PreviewHandle.feed]). On Android's
-  /// `gpu` feed a frame does not wait for a long job the engine runs, such as an export: it is refused with a
-  /// [BusyException], and the texture keeps the picture before it until the app asks again. One asked while the
-  /// preview waits to draw its picture again, at a new size or on the app's return, waits behind that for the job, as
-  /// every other frame does.
+  /// do next, except an iOS preview's first, which the `frame` feed then draws ([PreviewHandle.feed]).
   Future<PreviewShown?> show(
     PreviewSource source, {
     required double seconds,
@@ -586,6 +588,10 @@ final class PreviewController {
   /// what was stopped. Later reports of that play are dropped. A play asked before the stop does not start, unless its
   /// first frame is being drawn as the stop comes, which starts it where it lands; a play asked after the stop is not
   /// stopped. Whoever means one play stops that one: [PreviewPlay.stop], or [PreviewPlayback.stop] once it has started.
+  ///
+  /// A long job the engine runs, such as an export, holds up none of these stops: each is answered within a moment. On
+  /// the `frame` feed alone one frame can wait for the job, where the play asked for it just before the job began, or
+  /// while it ran in a preview whose plugin asks its engine nothing before a frame, and a stop then waits with it.
   Future<PreviewShown?> stop() {
     // A token of its own: every request made before the stop has a lower one, and every one made after a higher.
     final token = _nextToken++;
@@ -652,8 +658,10 @@ final class PreviewController {
   /// into a buffer, was let go, by the one operation that let it go: the parent's end asked for it, where it was the
   /// engine's last preview on the GPU (at its dispose, or as it moved to frames); otherwise the engine's end, where the
   /// engine was being shut down; otherwise none, and it completes at once, as another preview still holds the target.
-  /// It fails with that operation's refusal, once; a shut down's own result is the shut down's. The preview is disposed
-  /// either way, and disposing again does nothing more, even from a listener told of the disposal, which joins it.
+  /// It fails with that operation's refusal, once; a shut down's own result is the shut down's. An engine that runs a
+  /// long job, such as an export, lets the target go once the job has ended, which this does not wait for. The preview
+  /// is disposed either way, and disposing again does nothing more, even from a listener told of the disposal, which
+  /// joins it.
   ///
   /// A call asked before the dispose and not answered by then answers as if it had not been done: `show`, `stop`
   /// and `currentShown` with null, `setPixelSize` with the size left as it was; a `play` that had not started

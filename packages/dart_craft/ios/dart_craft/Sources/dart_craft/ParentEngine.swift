@@ -35,10 +35,10 @@ struct ParentJob: Sendable {
 
 /// The parent's generic engine door: the six calls of a CraftBridge engine that carry any of its methods, and the two
 /// of its preview into a pixel buffer, each over the types of the parent's core module and over nothing of a Craft
-/// app's, and the four that carry JSON carry it as text, and the one that hands a listener the words of the engine's
-/// background tasks, and the one that starts a job a task of the system holds, with the controller that takes the later
-/// words of such a hold. A Craft plugin hands its engine's methods over here as they are, and `asBridgeEngine()`
-/// answers the engine the bridge calls.
+/// app's, and the four that carry JSON carry it as text, and the one that sends a request on a turn, and the one that
+/// hands a listener the words of the engine's background tasks, and the one that starts a job a task of the system
+/// holds, with the controller that takes the later words of such a hold. A Craft plugin hands its engine's methods over
+/// here as they are, and `asBridgeEngine()` answers the engine the bridge calls.
 ///
 /// This is a value, not a protocol the plugin's engine conforms to: a conformance of a type of the parent's to a
 /// protocol of this package is a retroactive one, which the parent's own swift-format refuses.
@@ -46,6 +46,10 @@ public struct ParentEngineDoor: Sendable {
     /// Sends one request of the engine's method table with its parameters as JSON text, and answers the reply as the
     /// text the engine wrote.
     public typealias RequestCall = @Sendable (_ method: String, _ params: String) async throws -> String
+    /// Sends one request as `RequestCall` does, waiting behind a long job of the engine's as `turn` says (the parent's
+    /// `requestJSONWithTurn(_:params:turn:)`).
+    public typealias RequestWithTurnCall =
+        @Sendable (_ method: String, _ params: String, _ turn: PreviewTurn) async throws -> String
     /// Answers one line of an MCP transport with the line the engine replies with, or nil for none.
     public typealias McpCall = @Sendable (_ line: String) async throws -> String?
     /// Renders one frame as the request `params`, JSON text, asks, laid out as `format`.
@@ -76,6 +80,8 @@ public struct ParentEngineDoor: Sendable {
         -> ParentJob
 
     let request: RequestCall
+    /// Sends one request on a turn its caller names, when the plugin handed it over.
+    let requestWithTurn: RequestWithTurnCall?
     let mcp: McpCall
     let frame: FrameCall
     let job: ParentJobCall
@@ -98,11 +104,15 @@ public struct ParentEngineDoor: Sendable {
     /// `jobJSONHeld(_:params:progress:)`), and `background` is the engine's controller, which every later word of a hold
     /// is told. The two are one offer: a door that lacks either is of an engine that takes no word of a hold, and
     /// starts every job with `job`.
+    ///
+    /// `requestWithTurn` sends a request on a turn, which a preview's request for a frame is asked with
+    /// (`asPreviewingBridgeEngine()`). A door without it asks that one in order with `request`, so a frame asked for
+    /// during a long job waits the job out with its request, and a stop or an end of the preview waits with it.
     public init(
         request: @escaping RequestCall, mcp: @escaping McpCall, frame: @escaping FrameCall, job: @escaping JobCall,
         recovery: @escaping RecoveryCall, shutDown: @escaping ShutDownCall, previewInto: BufferPreviewCall? = nil,
         endPreview: EndPreviewCall? = nil, listenForTasks: ListenCall? = nil, jobHeld: JobCall? = nil,
-        background: BackgroundController? = nil
+        background: BackgroundController? = nil, requestWithTurn: RequestWithTurnCall? = nil
     ) {
         let told = jobHeld == nil ? nil : background
         var held: ParentJobCall?
@@ -113,7 +123,7 @@ public struct ParentEngineDoor: Sendable {
             request: request, mcp: mcp, frame: frame,
             parentJob: { try await ParentJob(job($0, $1, $2), background: told) }, recovery: recovery,
             shutDown: shutDown, previewInto: previewInto, endPreview: endPreview, listenForTasks: listenForTasks,
-            parentJobHeld: held)
+            parentJobHeld: held, requestWithTurn: requestWithTurn)
     }
 
     /// A door whose jobs are `ParentJob`s, which is what a test stands in for the parent's with.
@@ -121,9 +131,10 @@ public struct ParentEngineDoor: Sendable {
         request: @escaping RequestCall, mcp: @escaping McpCall, frame: @escaping FrameCall,
         parentJob: @escaping ParentJobCall, recovery: @escaping RecoveryCall, shutDown: @escaping ShutDownCall,
         previewInto: BufferPreviewCall? = nil, endPreview: EndPreviewCall? = nil, listenForTasks: ListenCall? = nil,
-        parentJobHeld: ParentJobCall? = nil
+        parentJobHeld: ParentJobCall? = nil, requestWithTurn: RequestWithTurnCall? = nil
     ) {
         self.request = request
+        self.requestWithTurn = requestWithTurn
         self.mcp = mcp
         self.frame = frame
         self.job = parentJob
@@ -166,7 +177,9 @@ public struct ParentEngineDoor: Sendable {
     /// `previewRequestMethod`: what a Craft plugin's starter answers for an engine whose method table has one, so the
     /// plugin writes no request and the core passes the engine's on as it is.
     public func asPreviewingBridgeEngine() -> any BridgeEngine {
-        asBridgeEngine(previewRequests: EnginePreviewRequests(ask: request))
+        asBridgeEngine(
+            previewRequests: requestWithTurn.map(EnginePreviewRequests.init(askWithTurn:))
+                ?? EnginePreviewRequests(ask: request))
     }
 }
 
@@ -193,6 +206,12 @@ private struct PreviewingDoorEngine: DoorCalls, PreviewRequests {
     nonisolated func previewParams(source: Data, seconds: Double, width: Int, height: Int) async throws -> PreviewParams
     {
         try await requests.previewParams(source: source, seconds: seconds, width: width, height: height)
+    }
+
+    nonisolated func previewParams(
+        source: Data, seconds: Double, width: Int, height: Int, turn: PreviewTurn
+    ) async throws -> PreviewParams {
+        try await requests.previewParams(source: source, seconds: seconds, width: width, height: height, turn: turn)
     }
 }
 
